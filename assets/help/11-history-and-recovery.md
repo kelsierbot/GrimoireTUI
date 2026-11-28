@@ -32,4 +32,4 @@ Choose with `↑` `↓` and press `Enter`; no other key decides, so a stray keys
 
 Deleting moves things to the **Trash** section at the bottom of the outline, and `Ctrl-Z` brings them back to where they were. Only deleting something that is already in the Trash removes it for good, and Grimoire asks first.
 
-If you ask to empty the Trash, anything that arrives while you have the question open stays there. You can still restore it.
+If you ask to empty the Trash, the question counts hidden files too. Anything that arrives while you have the question open stays there. You can still restore it.

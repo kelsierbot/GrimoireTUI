@@ -3626,21 +3626,26 @@ impl App {
     /// Ask before emptying the Trash: the one delete that can't be undone.
     pub fn start_empty_trash(&mut self) {
         let trash = project::trash_dir(&self.project.root);
-        let Some(idx) = self.project.nodes.iter().position(|n| n.path == trash) else {
-            self.msg = "the Trash is already empty".into();
-            return;
+        let entries = match project::trash_entries(&trash)
+            .and_then(Iterator::collect::<std::io::Result<Vec<_>>>)
+        {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => {
+                self.msg = format!("couldn't read the Trash: {e}");
+                return;
+            }
         };
-        let entries: Vec<_> = self
-            .project
-            .nodes
-            .iter()
-            .filter(|n| n.path.parent() == Some(trash.as_path()))
-            .map(|n| n.path.clone())
-            .collect();
         if entries.is_empty() {
             self.msg = "the Trash is already empty".into();
             return;
         }
+        let words = self
+            .project
+            .nodes
+            .iter()
+            .position(|n| n.path == trash)
+            .map_or(0, |idx| self.project.subtree_words(idx));
         self.overlay = Overlay::Confirm {
             path: trash,
             name: match entries.len() {
@@ -3648,7 +3653,7 @@ impl App {
                 n => format!("all {n} things in the Trash"),
             },
             noun: "the trash".into(),
-            words: self.project.subtree_words(idx),
+            words,
             permanent: true,
             trash_entries: Some(entries),
         };

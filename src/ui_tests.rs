@@ -3520,6 +3520,25 @@ fn empty_trash_deletes_only_what_the_prompt_named() {
     assert_eq!(fs::read_dir(project::trash_dir(&root)).unwrap().count(), 0);
 }
 
+#[test]
+fn empty_trash_deletes_hidden_entries() {
+    let root = book("empty-trash-hidden", true);
+    let old = project::trash(&root, &first_scene(&root)).unwrap();
+    let trash = project::trash_dir(&root);
+    let hidden = trash.join(".DS_Store");
+    fs::write(&hidden, "Finder settings").unwrap();
+    let mut d = Desk::open(root, 120, 44);
+
+    d.app.start_empty_trash();
+    assert!(matches!(d.app.overlay, Overlay::Confirm { .. }));
+    d.key(KeyCode::Char('y'));
+
+    assert_eq!(d.app.msg, "the Trash is empty");
+    assert!(!old.exists());
+    assert!(!hidden.exists());
+    assert_eq!(fs::read_dir(trash).unwrap().count(), 0);
+}
+
 /// A word taught by mistake can be taken back: Settings lists every word
 /// "Always ignore" added, and `d` removes one.
 #[test]

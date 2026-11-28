@@ -13,7 +13,7 @@
 //! - a book kept somewhere else can be **moved** into the books folder.
 
 use anyhow::{Context, Result, bail};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
@@ -74,19 +74,19 @@ pub fn is_copy(p: &Path) -> bool {
 /// `dir/name`, or `dir/name 2`, `name 3`… when that's taken: something new
 /// never lands on something that's there.
 pub fn unique(dir: &Path, name: &str) -> PathBuf {
+    numbered_paths(dir, name)
+        .find(|path| !path.exists())
+        .unwrap()
+}
+
+fn numbered_paths<'a>(dir: &'a Path, name: &str) -> impl Iterator<Item = PathBuf> + 'a {
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() && e.eq_ignore_ascii_case("zip") => {
             (s.to_string(), format!(".{e}"))
         }
         _ => (name.to_string(), String::new()),
     };
-    let mut path = dir.join(name);
-    let mut n = 2;
-    while path.exists() {
-        path = dir.join(format!("{stem} {n}{ext}"));
-        n += 1;
-    }
-    path
+    std::iter::once(dir.join(name)).chain((2..).map(move |n| dir.join(format!("{stem} {n}{ext}"))))
 }
 
 /// What a book is on disk, in numbers a person can check.
@@ -230,6 +230,7 @@ pub fn save_copy(
             &dated_name,
             unique(into, &dated_name),
             |from, to| fs::hard_link(from, to),
+            |from, to| fs::rename(from, to),
         )
     })();
     let _ = fs::remove_file(&tmp);
@@ -259,6 +260,7 @@ fn publish_copy(
     name: &str,
     mut dest: PathBuf,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
+    rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> Result<PathBuf> {
     loop {
         // A hard link never replaces an existing file, so a copy saved at the same moment keeps
@@ -268,12 +270,41 @@ fn publish_copy(
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => dest = unique(into, name),
             Err(_) => {
                 // Some filesystems don't support hard links.
-                let dest = unique(into, name);
-                fs::rename(tmp, &dest).with_context(|| format!("naming {}", dest.display()))?;
-                return Ok(dest);
+                return publish_copy_by_rename(tmp, into, name, rename);
             }
         }
     }
+}
+
+fn publish_copy_by_rename(
+    tmp: &Path,
+    into: &Path,
+    name: &str,
+    rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<PathBuf> {
+    for dest in numbered_paths(into, name).filter(|path| !path.exists()) {
+        let claim = dest.with_extension("lck");
+        // Claim each name before checking it and renaming. A stale claim left by a
+        // crash only makes later saves skip that number.
+        match fs::create_dir(&claim) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("claiming {}", dest.display())),
+        }
+        let Err(e) = dest.symlink_metadata() else {
+            let _ = fs::remove_dir(&claim);
+            continue;
+        };
+        let result = if e.kind() == io::ErrorKind::NotFound {
+            rename(tmp, &dest)
+        } else {
+            Err(e)
+        };
+        let _ = fs::remove_dir(&claim);
+        result.with_context(|| format!("naming {}", dest.display()))?;
+        return Ok(dest);
+    }
+    bail!("there's no free name for {name}")
 }
 
 /// The newest copy of this book in `dir`, if there is one: its file and
@@ -367,9 +398,11 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
             }
         }
     }
-    // Older copies of an empty book may have only its settings to identify
-    // it. The wrapper may itself be named "manuscript".
+    // Older copies of an empty book may have only its settings to identify it.
     let wrapped = wrapped.or(wrapped_settings);
+    // Grimoire wraps each copy in the book's folder. With no novel.toml at the
+    // ZIP root, a lone manuscript/ that contains manuscript/ is the wrapper
+    // for a book named "manuscript".
     let top = if flat_settings || (flat && !(only_manuscript && wrapped.is_some())) {
         PathBuf::new()
     } else {
@@ -389,18 +422,17 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
     let staging = home.join(format!(".opening-{}-{}", std::process::id(), name));
     let _ = fs::remove_dir_all(&staging);
     let result = (|| -> Result<()> {
+        fs::create_dir(&staging)?;
+        let mut directories = HashMap::new();
         for (at, (i, path, directory, name)) in entries.iter().enumerate() {
             let Ok(rel) = path.strip_prefix(&top) else {
                 continue;
             };
-            let to = staging.join(rel);
+            create_copy_directories(&staging, rel, name, *directory, &mut directories)?;
             if *directory {
-                fs::create_dir_all(&to)?;
                 continue;
             }
-            if let Some(dir) = to.parent() {
-                fs::create_dir_all(dir)?;
-            }
+            let to = staging.join(rel);
             let mut out = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -432,6 +464,66 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
         return Err(e);
     }
     Ok(dest)
+}
+
+fn create_copy_directories<'a>(
+    staging: &Path,
+    rel: &Path,
+    name: &'a str,
+    directory: bool,
+    created: &mut HashMap<&'a str, PathBuf>,
+) -> Result<()> {
+    let dir = if directory { Some(rel) } else { rel.parent() };
+    let Some(dir) = dir.filter(|p| !p.as_os_str().is_empty()) else {
+        return Ok(());
+    };
+
+    // The enclosed path says where to extract. Keep the ZIP spelling as well,
+    // since enclosed_name has already folded things like doubled slashes.
+    let name = name.strip_suffix(['/', '\\']).unwrap_or(name);
+    let mut prefixes = Vec::new();
+    let mut start = 0;
+    for end in name
+        .match_indices(['/', '\\'])
+        .map(|(end, _)| end)
+        .chain(std::iter::once(name.len()))
+    {
+        match &name[start..end] {
+            "" | "." => {}
+            ".." => {
+                prefixes.pop();
+            }
+            _ => prefixes.push(&name[..end]),
+        }
+        start = end + 1;
+    }
+    prefixes.pop();
+    if directory {
+        prefixes.push(name);
+    }
+
+    let pending: Vec<_> = dir
+        .ancestors()
+        .take_while(|p| !p.as_os_str().is_empty())
+        .zip(prefixes.into_iter().rev())
+        .take_while(|(_, spelling)| !created.contains_key(spelling))
+        .collect();
+    for (path, spelling) in pending.into_iter().rev() {
+        let to = staging.join(path);
+        fs::create_dir(&to).with_context(|| {
+            if let Some((first, _)) = created
+                .iter()
+                .find(|(_, path)| crate::names::same_file(path, &to))
+            {
+                return format!(
+                    "copy entries \"{first}/\" and \"{spelling}/\" would make the same folder"
+                );
+            }
+            format!("creating {}", to.display())
+        })?;
+        created.insert(spelling, to);
+    }
+    Ok(())
 }
 
 /// ZipArchive's name index hides repeats. Check the central directory before
@@ -581,6 +673,28 @@ mod tests {
     }
 
     #[test]
+    fn open_copy_refuses_two_paths_for_one_directory() {
+        let d = tmp("copy-dir-clash");
+        let home = d.join("Grimoire Books");
+        let copy = d.join("Ash.zip");
+        let first = "manuscript/Dawn/";
+        let second = "manuscript//Dawn/";
+        let opts = zip::write::SimpleFileOptions::default();
+        let mut zip = zip::ZipWriter::new(fs::File::create(&copy).unwrap());
+        zip.start_file("manuscript/Dawn/01-Scene.md", opts).unwrap();
+        zip.write_all(b"Dawn").unwrap();
+        // The first entry names the same folder as the scene's implicit parent.
+        zip.add_directory(first, opts).unwrap();
+        // This spelling lands on the same directory even on a case-sensitive disk.
+        zip.add_directory(second, opts).unwrap();
+        drop(zip.finish().unwrap());
+
+        let error = open_copy(&copy, &home).unwrap_err().to_string();
+        assert!(error.contains(first) && error.contains(second), "{error}");
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+    }
+
+    #[test]
     fn copy_publish_never_replaces_an_existing_copy() {
         let d = tmp("copy-publish");
         for hard_links in [true, false] {
@@ -592,17 +706,105 @@ mod tests {
             fs::write(&tmp, "new copy").unwrap();
             // A second writer claims the name once the first has chosen it.
             fs::write(&dest, "existing copy").unwrap();
-            let published = publish_copy(&tmp, &copies, name, dest.clone(), |from, to| {
-                if hard_links {
-                    fs::hard_link(from, to)
-                } else {
-                    Err(io::ErrorKind::Unsupported.into())
-                }
-            })
+            let published = publish_copy(
+                &tmp,
+                &copies,
+                name,
+                dest.clone(),
+                |from, to| {
+                    if hard_links {
+                        fs::hard_link(from, to)
+                    } else {
+                        Err(io::ErrorKind::Unsupported.into())
+                    }
+                },
+                |from, to| fs::rename(from, to),
+            )
             .unwrap();
             assert_eq!(fs::read_to_string(dest).unwrap(), "existing copy");
             assert_eq!(published, copies.join("Ash 2026-11-16 2.zip"));
             assert_eq!(fs::read_to_string(published).unwrap(), "new copy");
+        }
+    }
+
+    #[test]
+    fn two_copies_survive_overlapping_fallback_renames() {
+        let copies = tmp("fallback-publish");
+        let name = "Ash 2026-11-16.zip";
+        let first = copies.join(".first.tmp");
+        let second = copies.join(".second.tmp");
+        fs::write(&first, "first copy").unwrap();
+        fs::write(&second, "second copy").unwrap();
+        let no_links = |_: &Path, _: &Path| Err(io::ErrorKind::Unsupported.into());
+
+        let mut other = None;
+        let published = publish_copy(
+            &first,
+            &copies,
+            name,
+            unique(&copies, name),
+            no_links,
+            |from, to| {
+                // The second writer starts after the first has picked a name to rename to.
+                let chosen = unique(&copies, name);
+                assert_eq!(chosen, to);
+                other = Some(
+                    publish_copy(&second, &copies, name, chosen, no_links, |from, to| {
+                        fs::rename(from, to)
+                    })
+                    .unwrap(),
+                );
+                fs::rename(from, to)
+            },
+        )
+        .unwrap();
+        let other = other.unwrap();
+        assert_eq!(published, copies.join(name));
+        assert_eq!(other, copies.join("Ash 2026-11-16 2.zip"));
+        assert_eq!(fs::read_to_string(published).unwrap(), "first copy");
+        assert_eq!(fs::read_to_string(other).unwrap(), "second copy");
+        assert_eq!(fs::read_dir(copies).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_nested_manuscript_uses_the_book_folder_unless_flat_settings_identify_it() {
+        let d = tmp("nested-manuscript");
+        let home = d.join("Grimoire Books");
+        let root = d.join("manuscript");
+        let scene = "manuscript/01-Dawn.md";
+        fs::create_dir_all(root.join("manuscript")).unwrap();
+        fs::write(root.join(scene), "Saved draft.").unwrap();
+        let copy = save_copy(&root, "manuscript", &copies_dir(&home), day()).unwrap();
+        let opened = open_copy(&copy, &home).unwrap();
+        assert_eq!(opened, home.join("manuscript"));
+        assert_eq!(
+            fs::read_to_string(opened.join(scene)).unwrap(),
+            "Saved draft."
+        );
+
+        let hand = d.join("Hand-packed.zip");
+        let nested_scene = format!("manuscript/{scene}");
+        for flat_settings in [false, true] {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&hand).unwrap());
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file(&nested_scene, opts).unwrap();
+            zip.write_all(b"Hand-packed draft.").unwrap();
+            if flat_settings {
+                zip.start_file("novel.toml", opts).unwrap();
+                zip.write_all(b"title = \"Hand-packed\"\n").unwrap();
+            }
+            drop(zip.finish().unwrap());
+            let opened = open_copy(&hand, &home).unwrap();
+            let (folder, scene) = if flat_settings {
+                ("Hand-packed", nested_scene.as_str())
+            } else {
+                ("manuscript 2", scene)
+            };
+            assert_eq!(opened, home.join(folder));
+            assert_eq!(
+                fs::read_to_string(opened.join(scene)).unwrap(),
+                "Hand-packed draft."
+            );
         }
     }
 
