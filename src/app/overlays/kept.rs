@@ -112,6 +112,10 @@ impl App {
         if !self.commit_saves() {
             return;
         }
+        if let SaveState::Waiting(why) = &self.save_state {
+            self.msg = format!("Save is waiting: {why}; copy not made");
+            return;
+        }
         let into = shelf::copies_dir(&self.books_home);
         let today = chrono::Local::now().date_naive();
         self.msg =

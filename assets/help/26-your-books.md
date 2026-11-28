@@ -27,9 +27,15 @@ From a terminal, `grimoire where` says the same without opening anything.
 
 When you want *a file* (to back the book up, put it on a stick, or send it to someone), *Esc › This book › Save a copy* makes one. *Save a copy of this book* in `Ctrl-K` does too, and so does `grimoire copy` from a terminal.
 
-A copy is a single `.zip` named for the book and the day, like `The Long Night 2026-11-16.zip`. It goes in `Documents/Grimoire Books/Copies`, and holds everything: the manuscript, your notes, the settings and each scene's history. Saving another on the same day never replaces the first.
+If Grimoire is still waiting to save a scene, it tells you and skips the copy. Try again once the scene is saved.
+
+A copy is a single `.zip` named for the book and the day, like `The Long Night 2026-11-16.zip`. It goes in `Documents/Grimoire Books/Copies`, and holds everything: the manuscript, your notes, the settings and each scene's history. It keeps empty folders too, so you can open it even if every scene is in the Trash.
+
+Saving another copy on the same day adds a number to its name. If two copies are saved at once, they each get their own file.
 
 **To open a copy**, on this computer or any other: *Esc › Open another book… › A book in another folder…* and type or drop in the `.zip`, or run `grimoire "The Long Night 2026-11-16.zip"`. It's unpacked into your books folder as a book of its own and opened. The copy itself stays as it was, and nothing already in your books folder is touched: a second book of the same name gets a number.
+
+If two files in a copy would go in the same place, Grimoire stops and tells you which ones. This can happen when moving a copy to a disk that treats upper- and lowercase names alike.
 
 A copy is an ordinary zip, too. Unpack it by hand and the book's folder is inside, readable without Grimoire.
 

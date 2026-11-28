@@ -549,6 +549,8 @@ pub enum Overlay {
         words: usize,
         /// It's already in the trash, so this one really is the end of it.
         permanent: bool,
+        /// The top-level items named by an Empty the Trash prompt.
+        trash_entries: Option<Vec<PathBuf>>,
     },
     /// Words that couldn't be saved last time, offered back on launch.
     Recover {
@@ -3617,6 +3619,7 @@ impl App {
             noun: self.noun_of(idx),
             words: self.project.subtree_words(idx),
             permanent: self.project.in_trash(idx),
+            trash_entries: None,
         };
     }
 
@@ -3627,35 +3630,49 @@ impl App {
             self.msg = "the Trash is already empty".into();
             return;
         };
-        let holds = self
+        let entries: Vec<_> = self
             .project
             .nodes
             .iter()
             .filter(|n| n.path.parent() == Some(trash.as_path()))
-            .count();
-        if holds == 0 {
+            .map(|n| n.path.clone())
+            .collect();
+        if entries.is_empty() {
             self.msg = "the Trash is already empty".into();
             return;
         }
         self.overlay = Overlay::Confirm {
             path: trash,
-            name: match holds {
+            name: match entries.len() {
                 1 => "the 1 thing in the Trash".into(),
                 n => format!("all {n} things in the Trash"),
             },
             noun: "the trash".into(),
             words: self.project.subtree_words(idx),
             permanent: true,
+            trash_entries: Some(entries),
         };
     }
 
-    fn finish_delete(&mut self, path: PathBuf, name: String, permanent: bool) {
+    fn finish_delete(
+        &mut self,
+        path: PathBuf,
+        name: String,
+        permanent: bool,
+        trash_entries: Option<Vec<PathBuf>>,
+    ) {
         let before = self.project.total_words();
-        self.delete_path(path, name, permanent);
+        self.delete_path(path, name, permanent, trash_entries);
         self.keep_today(before);
     }
 
-    fn delete_path(&mut self, path: PathBuf, name: String, permanent: bool) {
+    fn delete_path(
+        &mut self,
+        path: PathBuf,
+        name: String,
+        permanent: bool,
+        trash_entries: Option<Vec<PathBuf>>,
+    ) {
         self.flush();
         if !self.commit_saves() {
             return;
@@ -3663,27 +3680,40 @@ impl App {
         let root = self.project.root.clone();
         // Close the editor if what's going is the scene it's showing, or holds it.
         let open_path = self.open.map(|i| self.project.nodes[i].path.clone());
-        if let Some(open) = open_path.filter(|p| p.starts_with(&path)) {
+        if let Some(open) = open_path.filter(|p| match &trash_entries {
+            Some(entries) => entries.iter().any(|entry| p.starts_with(entry)),
+            None => p.starts_with(&path),
+        }) {
             // Its undo goes with it, so Ctrl-Z on the delete brings that back too.
             self.undo_stash.insert(open, self.editor.take_history());
             self.open = None;
             self.editor = Editor::from_text("");
             self.focus = Focus::Tree;
         }
-        let emptying = path == project::trash_dir(&root);
-        let done = if emptying {
-            // The Trash itself stays; everything in it goes, and its record
-            // of where things came from with them.
-            let mut gone = Ok(());
-            for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
-                if let Err(e) = project::destroy(&entry.path()) {
-                    gone = Err(e);
+        let emptying = trash_entries.is_some();
+        let done = if let Some(entries) = trash_entries {
+            // Keep anything that arrived after the question was asked.
+            (|| -> Result<String> {
+                anyhow::ensure!(
+                    fs::symlink_metadata(&path)?.is_dir(),
+                    "the Trash folder changed"
+                );
+                for entry in entries {
+                    if let Err(err) = project::destroy(&entry)
+                        && !err
+                            .downcast_ref::<std::io::Error>()
+                            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    {
+                        return Err(err);
+                    }
+                    self.undo_stash.retain(|p, _| !p.starts_with(&entry));
                 }
-            }
-            gone.map(|_| {
-                self.undo_stash.retain(|p, _| !p.starts_with(&path));
-                String::new()
-            })
+                Ok(if project::finish_emptying_trash(&path)? {
+                    "the Trash is empty".into()
+                } else {
+                    "deleted the items named in the prompt · other items remain in the Trash".into()
+                })
+            })()
         } else if permanent {
             project::destroy(&path).map(|_| {
                 self.undo_stash.retain(|p, _| !p.starts_with(&path));
@@ -3732,7 +3762,7 @@ impl App {
                     return;
                 }
                 self.msg = if emptying {
-                    "the Trash is empty".into()
+                    where_to
                 } else {
                     format!("deleted {name}{where_to}")
                 };

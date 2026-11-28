@@ -3489,6 +3489,37 @@ fn a_scene_comes_back_out_of_a_deleted_chapter() {
     );
 }
 
+#[test]
+fn empty_trash_deletes_only_what_the_prompt_named() {
+    let root = book("empty-trash-after-prompt", true);
+    let scene = first_scene(&root);
+    let old = project::trash(&root, &scene).unwrap();
+    let gone = old.with_file_name("02-gone.md");
+    fs::write(&gone, "Already in the Trash when asked.").unwrap();
+    let mut d = Desk::open(root.clone(), 120, 44);
+    d.app.start_empty_trash();
+    d.draw();
+    assert!(d.shows("all 2 things in the Trash"));
+    fs::remove_file(&gone).unwrap();
+
+    fs::write(&scene, "Words parked by sync after the prompt.").unwrap();
+    let arrived = project::trash(&root, &scene).unwrap();
+    d.key(KeyCode::Char('y'));
+
+    assert!(!old.exists());
+    assert_eq!(
+        fs::read_to_string(&arrived).unwrap(),
+        "Words parked by sync after the prompt."
+    );
+    assert_eq!(project::trashed_from(&root, &arrived), Some(scene));
+    assert!(d.app.msg.contains("other items remain in the Trash"));
+
+    d.app.start_empty_trash();
+    d.key(KeyCode::Char('y'));
+    assert_eq!(d.app.msg, "the Trash is empty");
+    assert_eq!(fs::read_dir(project::trash_dir(&root)).unwrap().count(), 0);
+}
+
 /// A word taught by mistake can be taken back: Settings lists every word
 /// "Always ignore" added, and `d` removes one.
 #[test]
@@ -3522,6 +3553,25 @@ fn a_taught_word_can_be_taken_back() {
         panic!("the list stays up");
     };
     assert_eq!(words, &vec![("Oren".to_string(), true)]);
+}
+
+/// With nothing taught yet, the list says how a word gets there, whole.
+#[test]
+fn an_empty_taught_list_says_how_words_get_there() {
+    let root = book("taught-none", true);
+    let mut d = Desk::open(root, 120, 40);
+    d.key(KeyCode::Esc);
+    d.choose("Settings");
+    d.choose("Words spellcheck was taught…");
+    let Overlay::Taught { words, .. } = &d.app.overlay else {
+        panic!("the list is up");
+    };
+    assert!(words.is_empty(), "{words:?}");
+    assert!(
+        d.shows("None yet. Always ignore, on a word's spellings,") && d.shows("adds one."),
+        "{}",
+        d.rows().join("\n")
+    );
 }
 
 /// `f` on a Template Sheet makes a note that starts as a copy of the form,
@@ -3738,6 +3788,33 @@ fn a_book_moves_to_the_books_folder_and_new_ones_start_there() {
         fs::canonicalize(home.join("The Long Night")).unwrap()
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn save_a_copy_waits_for_pending_saves() {
+    let root = book("copy-waiting", true);
+    let mut d = Desk::open(root.clone(), 120, 40);
+    let home = root.join("Grimoire Books");
+    d.app.books_home = home.clone();
+    d.key(KeyCode::Tab);
+    d.app.paste("Words waiting to be saved.");
+    assert!(d.app.project.dirty_count() > 0);
+    let scene = first_scene(&root);
+    // A sync client can leave the file temporarily absent during replacement.
+    fs::rename(&scene, scene.with_extension("kept")).unwrap();
+
+    d.key(KeyCode::Esc);
+    d.choose("This book");
+    d.choose("Save a copy");
+
+    assert!(matches!(d.app.save_state, app::SaveState::Waiting(_)));
+    assert!(!home.join("Copies").exists(), "{}", d.app.msg);
+    assert!(d.app.msg.starts_with("Save is waiting: ") && d.app.msg.ends_with("; copy not made"));
+    assert!(
+        fs::read_to_string(recovery::dir(&root).join(scene.strip_prefix(&root).unwrap()))
+            .unwrap()
+            .contains("Words waiting to be saved.")
+    );
 }
 
 /// The rule: what the app can do, the help says. Every row of the menu,
