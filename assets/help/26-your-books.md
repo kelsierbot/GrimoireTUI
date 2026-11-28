@@ -31,7 +31,7 @@ If Grimoire is still waiting to save a scene, it tells you and skips the copy. T
 
 A copy is a single `.zip` named for the book and the day, like `The Long Night 2026-11-16.zip`. It goes in `Documents/Grimoire Books/Copies`, and holds everything: the manuscript, your notes, the settings and each scene's history. It keeps empty folders too, so you can open it even if every scene is in the Trash.
 
-Saving another copy on the same day adds a number to its name. If two copies are saved at once, they each get their own file.
+If a copy's name is already taken, Grimoire adds a number. If two copies are saved at once, they each get their own file.
 
 **To open a copy**, on this computer or any other: *Esc › Open another book… › A book in another folder…* and type or drop in the `.zip`, or run `grimoire "The Long Night 2026-11-16.zip"`. It's unpacked into your books folder as a book of its own and opened. The copy itself stays as it was, and nothing already in your books folder is touched: a second book of the same name gets a number.
 

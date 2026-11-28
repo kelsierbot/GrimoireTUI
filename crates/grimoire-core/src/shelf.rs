@@ -74,11 +74,10 @@ pub fn is_copy(p: &Path) -> bool {
 /// `dir/name`, or `dir/name 2`, `name 3`… when that's taken: something new
 /// never lands on something that's there.
 pub fn unique(dir: &Path, name: &str) -> PathBuf {
-    numbered_paths(dir, name)
-        .find(|path| !path.exists())
-        .unwrap()
+    numbered_paths(dir, name).next().unwrap()
 }
 
+/// Numbered names that aren't taken, including by a dangling symlink.
 fn numbered_paths<'a>(dir: &'a Path, name: &str) -> impl Iterator<Item = PathBuf> + 'a {
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() && e.eq_ignore_ascii_case("zip") => {
@@ -86,7 +85,9 @@ fn numbered_paths<'a>(dir: &'a Path, name: &str) -> impl Iterator<Item = PathBuf
         }
         _ => (name.to_string(), String::new()),
     };
-    std::iter::once(dir.join(name)).chain((2..).map(move |n| dir.join(format!("{stem} {n}{ext}"))))
+    std::iter::once(dir.join(name))
+        .chain((2..).map(move |n| dir.join(format!("{stem} {n}{ext}"))))
+        .filter(|path| path.symlink_metadata().is_err())
 }
 
 /// What a book is on disk, in numbers a person can check.
@@ -230,7 +231,7 @@ pub fn save_copy(
             &dated_name,
             unique(into, &dated_name),
             |from, to| fs::hard_link(from, to),
-            |from, to| fs::rename(from, to),
+            create_new_file,
         )
     })();
     let _ = fs::remove_file(&tmp);
@@ -242,16 +243,19 @@ fn copy_temp(into: &Path) -> Result<(PathBuf, fs::File)> {
     loop {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let tmp = into.join(format!(".copy-{}-{n}.tmp", std::process::id()));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-        {
+        match create_new_file(&tmp) {
             Ok(file) => return Ok((tmp, file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e).with_context(|| format!("creating {}", tmp.display())),
         }
     }
+}
+
+fn create_new_file(path: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
 }
 
 fn publish_copy(
@@ -260,7 +264,7 @@ fn publish_copy(
     name: &str,
     mut dest: PathBuf,
     link: impl Fn(&Path, &Path) -> io::Result<()>,
-    rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    create: impl FnMut(&Path) -> io::Result<fs::File>,
 ) -> Result<PathBuf> {
     loop {
         // A hard link never replaces an existing file, so a copy saved at the same moment keeps
@@ -270,38 +274,33 @@ fn publish_copy(
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => dest = unique(into, name),
             Err(_) => {
                 // Some filesystems don't support hard links.
-                return publish_copy_by_rename(tmp, into, name, rename);
+                return publish_copy_by_writing(tmp, into, name, create);
             }
         }
     }
 }
 
-fn publish_copy_by_rename(
+fn publish_copy_by_writing(
     tmp: &Path,
     into: &Path,
     name: &str,
-    rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    mut create: impl FnMut(&Path) -> io::Result<fs::File>,
 ) -> Result<PathBuf> {
-    for dest in numbered_paths(into, name).filter(|path| !path.exists()) {
-        let claim = dest.with_extension("lck");
-        // Claim each name before checking it and renaming. A stale claim left by a
-        // crash only makes later saves skip that number.
-        match fs::create_dir(&claim) {
-            Ok(()) => {}
+    let mut input = fs::File::open(tmp).context("reading the temporary copy")?;
+    for dest in numbered_paths(into, name) {
+        // A hard link or another fallback can still win the name after the check.
+        let mut out = match create(&dest) {
+            Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e).with_context(|| format!("claiming {}", dest.display())),
+            Err(e) => {
+                return Err(e).with_context(|| format!("saving a copy to {}", dest.display()));
+            }
+        };
+        if let Err(e) = io::copy(&mut input, &mut out).and_then(|_| out.sync_all()) {
+            drop(out);
+            let _ = fs::remove_file(&dest);
+            return Err(e).with_context(|| format!("saving a copy to {}", dest.display()));
         }
-        let Err(e) = dest.symlink_metadata() else {
-            let _ = fs::remove_dir(&claim);
-            continue;
-        };
-        let result = if e.kind() == io::ErrorKind::NotFound {
-            rename(tmp, &dest)
-        } else {
-            Err(e)
-        };
-        let _ = fs::remove_dir(&claim);
-        result.with_context(|| format!("naming {}", dest.display()))?;
         return Ok(dest);
     }
     bail!("there's no free name for {name}")
@@ -718,7 +717,7 @@ mod tests {
                         Err(io::ErrorKind::Unsupported.into())
                     }
                 },
-                |from, to| fs::rename(from, to),
+                create_new_file,
             )
             .unwrap();
             assert_eq!(fs::read_to_string(dest).unwrap(), "existing copy");
@@ -727,8 +726,66 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
-    fn two_copies_survive_overlapping_fallback_renames() {
+    fn a_dangling_symlink_takes_its_copy_name() {
+        let d = tmp("dangling-copy-name");
+        let root = book(&d, "Ash");
+        let copies = d.join("Copies");
+        fs::create_dir(&copies).unwrap();
+        let name = "Ash 2026-11-16.zip";
+        let link = copies.join(name);
+        let missing = copies.join("missing.zip");
+        std::os::unix::fs::symlink(&missing, &link).unwrap();
+
+        let next = copies.join("Ash 2026-11-16 2.zip");
+        // Check the choice first so a regression fails instead of hanging in save_copy.
+        assert_eq!(unique(&copies, name), next);
+        assert_eq!(save_copy(&root, "Ash", &copies, day()).unwrap(), next);
+        assert_eq!(fs::read_link(link).unwrap(), missing);
+    }
+
+    #[test]
+    fn the_fallback_never_replaces_a_copy_a_hard_link_made() {
+        let copies = tmp("mixed-copy-publish");
+        let name = "Ash 2026-11-16.zip";
+        let chosen = copies.join(name);
+        let fallback = copies.join(".fallback.tmp");
+        let hard_link = copies.join(".hard-link.tmp");
+        fs::write(&fallback, "fallback copy").unwrap();
+        fs::write(&hard_link, "hard-linked copy").unwrap();
+
+        let published = publish_copy(
+            &fallback,
+            &copies,
+            name,
+            chosen.clone(),
+            |_, _| Err(io::ErrorKind::Unsupported.into()),
+            |to| {
+                // The hard link wins after the fallback has picked this name.
+                if to == chosen {
+                    let other = publish_copy(
+                        &hard_link,
+                        &copies,
+                        name,
+                        chosen.clone(),
+                        |from, to| fs::hard_link(from, to),
+                        |_| panic!("the hard link should succeed"),
+                    )
+                    .unwrap();
+                    assert_eq!(other, chosen);
+                }
+                create_new_file(to)
+            },
+        )
+        .unwrap();
+        assert_eq!(fs::read(chosen).unwrap(), b"hard-linked copy");
+        assert_eq!(published, copies.join("Ash 2026-11-16 2.zip"));
+        assert_eq!(fs::read(published).unwrap(), b"fallback copy");
+    }
+
+    #[test]
+    fn two_copies_survive_overlapping_fallback_writes() {
         let copies = tmp("fallback-publish");
         let name = "Ash 2026-11-16.zip";
         let first = copies.join(".first.tmp");
@@ -744,17 +801,15 @@ mod tests {
             name,
             unique(&copies, name),
             no_links,
-            |from, to| {
-                // The second writer starts after the first has picked a name to rename to.
+            |to| {
+                // The second writer starts after the first creates its file, before it writes.
+                let out = create_new_file(to)?;
                 let chosen = unique(&copies, name);
-                assert_eq!(chosen, to);
                 other = Some(
-                    publish_copy(&second, &copies, name, chosen, no_links, |from, to| {
-                        fs::rename(from, to)
-                    })
-                    .unwrap(),
+                    publish_copy(&second, &copies, name, chosen, no_links, create_new_file)
+                        .unwrap(),
                 );
-                fs::rename(from, to)
+                Ok(out)
             },
         )
         .unwrap();
@@ -763,6 +818,9 @@ mod tests {
         assert_eq!(other, copies.join("Ash 2026-11-16 2.zip"));
         assert_eq!(fs::read_to_string(published).unwrap(), "first copy");
         assert_eq!(fs::read_to_string(other).unwrap(), "second copy");
+        // save_copy removes each publisher's temporary file.
+        fs::remove_file(first).unwrap();
+        fs::remove_file(second).unwrap();
         assert_eq!(fs::read_dir(copies).unwrap().count(), 2);
     }
 
