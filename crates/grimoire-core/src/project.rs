@@ -19,6 +19,7 @@ use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2347,6 +2348,26 @@ pub fn restore_with_note(root: &Path, trashed: &Path) -> Result<(PathBuf, Option
         let _ = crate::atomic::write_text(&origins, &kept);
     }
     Ok((target, note))
+}
+
+/// Everything directly in the Trash except its own restore record.
+pub fn trash_entries(trash: &Path) -> io::Result<impl Iterator<Item = io::Result<PathBuf>>> {
+    Ok(fs::read_dir(trash)?
+        .filter(|entry| !entry.as_ref().is_ok_and(|e| e.file_name() == ORIGINS))
+        .map(|entry| entry.map(|e| e.path())))
+}
+
+/// Remove the restore record only when the Trash contains nothing else.
+pub fn finish_emptying_trash(trash: &Path) -> Result<bool> {
+    if trash_entries(trash)?.next().transpose()?.is_some() {
+        return Ok(false);
+    }
+    match fs::remove_file(trash.join(ORIGINS)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(true)
 }
 
 /// Remove something for good. Only ever reached for what is already in the
