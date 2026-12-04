@@ -27,6 +27,7 @@ use grimoire_core::search;
 use grimoire_core::sessions;
 use grimoire_core::settings::Settings;
 use grimoire_core::spell;
+use grimoire_core::sync::{self, Fingerprint, SaveOutcome};
 
 mod aids;
 pub(crate) mod overlays;
@@ -526,6 +527,8 @@ pub enum Overlay {
     /// One copy, shown beside its scene: take it, keep the scene, or keep both.
     Settle {
         copy: PathBuf,
+        original_seen: Option<Fingerprint>,
+        copy_seen: Option<Fingerprint>,
         sel: usize,
     },
     /// The help: a topic list and the article picked from it. Typing
@@ -1139,10 +1142,28 @@ impl App {
         // goes into history, so "how it was this morning" is never lost.
         for &i in &dirty {
             let path = self.project.nodes[i].path.clone();
-            if self.pre_snapshotted.insert(path.clone())
+            if !self.pre_snapshotted.contains(&path)
                 && let Ok(old) = fs::read_to_string(&path)
             {
-                let _ = history::snapshot(&root, &path, &old, None);
+                if let Err(e) = history::snapshot(&root, &path, &old, None) {
+                    let mut kept = true;
+                    for &j in &dirty {
+                        let n = &self.project.nodes[j];
+                        kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
+                    }
+                    let advice = if kept {
+                        "Drafts are in recovery. Retry Save."
+                    } else {
+                        "Keep this desk open and copy your drafts."
+                    };
+                    self.msg = format!(
+                        "Couldn't keep history for {}: {e}. {advice}",
+                        self.project.nodes[i].title
+                    );
+                    self.save_state = SaveState::Failed(self.msg.clone());
+                    return false;
+                }
+                self.pre_snapshotted.insert(path);
             }
         }
         let report = self.project.save_dirty();
@@ -2172,7 +2193,13 @@ impl App {
         let text = lines.join("\n");
         let root = self.project.root.clone();
         let path = self.project.nodes[i].path.clone();
-        let _ = history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None);
+        if let Err(e) = history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None) {
+            self.msg = format!(
+                "Couldn't keep history for {}: {e}. Replace stopped before changing any scene.",
+                path.display()
+            );
+            return;
+        }
         if self.open == Some(i) {
             self.editor.set_text(&text);
         }
@@ -2224,6 +2251,7 @@ impl App {
         self.flush();
         let root = self.project.root.clone();
         let mut changed = Vec::new();
+        let mut planned = Vec::new();
         let mut total = 0;
         for i in 0..self.project.nodes.len() {
             if self.project.nodes[i].kind != Kind::Scene
@@ -2239,7 +2267,18 @@ impl App {
             }
             // Every scene's version from before goes into its history.
             let path = self.project.nodes[i].path.clone();
-            let _ = history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None);
+            if let Err(e) =
+                history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None)
+            {
+                self.msg = format!(
+                    "Couldn't keep history for {}: {e}. Replace stopped before changing any scene.",
+                    path.display()
+                );
+                return;
+            }
+            planned.push((i, path, before, text, n));
+        }
+        for (i, path, before, text, n) in planned {
             if self.open == Some(i) {
                 self.editor.set_text(&text);
             }
@@ -2249,12 +2288,29 @@ impl App {
             total += n;
         }
         let scenes = changed.len();
-        self.commit_saves();
+        let ok = self.commit_saves();
+        let pending: Vec<_> = changed
+            .iter()
+            .filter_map(|(path, _, after)| {
+                let n = self.project.nodes.iter().find(|n| &n.path == path)?;
+                (n.dirty || &n.body != after).then(|| n.title.clone())
+            })
+            .collect();
         if scenes > 0 {
             self.record(TreeStep::Replaced {
                 what: format!("replace “{query}” with “{with}”"),
                 scenes: changed,
             });
+        }
+        if !pending.is_empty() || !ok {
+            self.msg = format!(
+                "{} saved, {} pending or in conflict copies. {}. {}",
+                scenes - pending.len(),
+                pending.len(),
+                pending.first().map(String::as_str).unwrap_or("Check Save"),
+                self.msg
+            );
+            return;
         }
         let m = self.mod_label();
         self.msg = format!(
@@ -2284,14 +2340,15 @@ impl App {
                 } else {
                     (before, after)
                 };
-                let now = std::fs::read_to_string(path).unwrap_or_default();
-                if &now != expect {
+                if !matches!(
+                    sync::save_guarded(path, write, Some(Fingerprint::of(expect)))?,
+                    SaveOutcome::Written
+                ) {
                     anyhow::bail!(
                         "{} has changed since",
                         path.file_name().unwrap_or_default().to_string_lossy()
                     );
                 }
-                project::write_atomic(path, write)?;
             }
             Ok(())
         };
@@ -3340,17 +3397,45 @@ impl App {
         let Some(idx) = self.project.nodes.iter().position(|n| n.path == scene) else {
             return;
         };
-        // What's there now goes into history first, so restoring is undoable
-        // from the history list as well as with Ctrl-Z.
-        let _ = history::snapshot(&root, scene, &self.project.nodes[idx].file_text(), None);
-        let (front, body) = grimoire_core::project::split_frontmatter(text);
-        if self.open != Some(idx) {
-            self.open_scene(idx);
+        if !self.commit_saves() || self.project.nodes[idx].dirty {
+            return;
         }
-        self.project.nodes[idx].front = front;
-        self.editor.set_text(&body);
-        self.flush();
-        self.mark_changed(idx);
+        let restore = || -> Result<String> {
+            let before = fs::read_to_string(scene)?;
+            let seen = Some(Fingerprint::of(&before));
+            anyhow::ensure!(
+                seen == self.project.nodes[idx].seen,
+                "scene changed. Read it again"
+            );
+            history::snapshot(&root, scene, &before, None)?;
+            anyhow::ensure!(
+                matches!(sync::save_guarded(scene, text, seen)?, SaveOutcome::Written),
+                "scene changed. Read it again"
+            );
+            Ok(before)
+        };
+        let before = match restore() {
+            Ok(before) => before,
+            Err(e) => {
+                self.msg = format!("Couldn't restore {}: {e}", scene.display());
+                return;
+            }
+        };
+        self.record(TreeStep::Settled {
+            what: "restore scene version".into(),
+            moves: vec![],
+            texts: vec![(scene.to_owned(), before, text.to_owned())],
+            links: false,
+        });
+        if let Err(e) = self.reload_tree() {
+            self.msg = format!("Restored on disk. Couldn't refresh: {e}");
+            return;
+        }
+        if let Some(i) = self.project.nodes.iter().position(|n| n.path == scene)
+            && self.open != Some(i)
+        {
+            self.open_scene(i);
+        }
         self.focus = Focus::Editor;
         self.msg = format!("restored · {}Z undoes it", self.mod_label());
     }

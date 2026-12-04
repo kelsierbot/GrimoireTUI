@@ -3875,3 +3875,123 @@ fn review_refresh_keeps_unrecoverable_node() {
     assert!(d.app.open.is_some());
     assert_eq!(d.app.project.dirty_count(), 1);
 }
+
+#[test]
+fn review_conflict_requires_the_displayed_revision() {
+    let (root, scene, _) = conflicted("displayed");
+    let mut d = Desk::open(root, 120, 35);
+    d.app.open_conflicts();
+    d.key(KeyCode::Enter);
+    fs::write(&scene, "A third unseen revision.").unwrap();
+    d.app.sync_tick();
+    d.key(KeyCode::Enter);
+    assert_eq!(
+        fs::read_to_string(scene).unwrap(),
+        "A third unseen revision."
+    );
+    assert!(matches!(d.app.overlay, Overlay::Settle { .. }));
+}
+
+#[test]
+fn review_partial_settlement_can_be_undone() {
+    let (root, scene, copy) = conflicted("partial-settle");
+    let old = fs::read_to_string(&scene).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.app.open_conflicts();
+    d.key(KeyCode::Enter);
+    let bin = project::trash_dir(&root);
+    if bin.is_dir() {
+        fs::remove_dir_all(&bin).unwrap();
+    }
+    fs::write(bin, "blocked").unwrap();
+    d.key(KeyCode::Enter);
+    assert!(copy.exists());
+    assert!(!d.app.msg.contains("left both as they were"));
+    d.ctrl('z');
+    assert_eq!(fs::read_to_string(scene).unwrap(), old);
+}
+
+#[test]
+fn review_restoring_metadata_is_one_undo_step() {
+    let root = book("restore-metadata", true);
+    let scene = first_scene(&root);
+    let old = fs::read_to_string(&scene).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    grimoire_core::history::snapshot(
+        &root,
+        &scene,
+        "---\ntitle: Earlier\ncompile: false\n---\n\nEarlier draft.\n",
+        None,
+    )
+    .unwrap();
+    d.app.open_history();
+    d.key(KeyCode::Enter);
+    let n = &d.app.project.nodes[d.app.open.unwrap()];
+    assert!(!n.compile);
+    assert_eq!(n.title, "Earlier");
+    d.ctrl('z');
+    assert_eq!(fs::read_to_string(&scene).unwrap(), old);
+    assert!(d.app.project.nodes[d.app.open.unwrap()].compile);
+}
+
+#[test]
+fn review_failed_history_keeps_original_until_retry() {
+    let root = book("failed-history", true);
+    let scene = first_scene(&root);
+    let old = fs::read_to_string(&scene).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    let h = root.join(".grimoire/history");
+    if h.is_dir() {
+        fs::remove_dir_all(&h).unwrap();
+    }
+    fs::write(&h, "blocked").unwrap();
+    d.key(KeyCode::Tab);
+    d.typed("new words");
+    assert!(!d.app.commit_saves());
+    assert_eq!(fs::read_to_string(&scene).unwrap(), old);
+    fs::remove_file(h).unwrap();
+    assert!(d.app.commit_saves());
+    assert!(
+        grimoire_core::history::versions(&root, &scene)
+            .iter()
+            .any(|v| v.text == old)
+    );
+}
+
+fn confirm_book_replace(d: &mut Desk) {
+    d.app.open_find_book("oldname".into());
+    if let Overlay::FindBook { confirm, with, .. } = &mut d.app.overlay {
+        *confirm = true;
+        *with = Some("newname".into());
+    }
+    d.key(KeyCode::Char('y'));
+}
+
+#[test]
+fn review_replace_counts_pending_scenes() {
+    let root = book("pending-replace", true);
+    let scene = first_scene(&root);
+    fs::write(&scene, "oldname").unwrap();
+    let mut d = Desk::open(root, 120, 35);
+    fs::remove_file(&scene).unwrap();
+    confirm_book_replace(&mut d);
+    assert!(d.app.msg.contains("pending"), "{}", d.app.msg);
+    assert!(d.app.msg.contains("0 saved"), "{}", d.app.msg);
+}
+
+#[test]
+fn review_bulk_replace_requires_every_before_copy() {
+    let root = book("history-replace", true);
+    let scene = first_scene(&root);
+    fs::write(&scene, "oldname").unwrap();
+    let other = scene.with_file_name("02-Other.md");
+    fs::write(&other, "oldname").unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    let h = grimoire_core::history::dir_for(&root, &other);
+    fs::create_dir_all(h.parent().unwrap()).unwrap();
+    fs::write(h, "blocked").unwrap();
+    confirm_book_replace(&mut d);
+    assert_eq!(d.app.project.dirty_count(), 0);
+    assert_eq!(d.app.editor.text(), "oldname");
+    assert!(d.app.msg.contains("history"));
+}

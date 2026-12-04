@@ -72,11 +72,24 @@ impl App {
             self.reveal(copy);
             self.open_scene(copy);
         }
-        self.overlay = Overlay::Settle { copy: path, sel: 0 };
+        self.overlay = Overlay::Settle {
+            original_seen: self
+                .original_of(copy)
+                .and_then(|i| self.project.nodes[i].seen),
+            copy_seen: self.project.nodes[copy].seen,
+            copy: path,
+            sel: 0,
+        };
     }
 
     pub(super) fn on_settle_key(&mut self, key: Key) {
-        let Overlay::Settle { copy, sel } = &mut self.overlay else {
+        let Overlay::Settle {
+            copy,
+            sel,
+            original_seen,
+            copy_seen,
+        } = &mut self.overlay
+        else {
             return;
         };
         if list_nav(key, sel, CHOICES.len(), RING) {
@@ -89,7 +102,8 @@ impl App {
         };
         let copy = copy.clone();
         if let Some(i) = pick {
-            self.settle_copy(copy, CHOICES[i]);
+            let seen = (*original_seen, *copy_seen);
+            self.settle_copy(copy, CHOICES[i], seen);
             return;
         }
         if key == Key::Esc {
@@ -105,7 +119,12 @@ impl App {
     }
 
     /// Settle the copy at `copy` the way chosen, and make it one undo step.
-    pub(crate) fn settle_copy(&mut self, copy: PathBuf, how: Settle) {
+    pub(crate) fn settle_copy(
+        &mut self,
+        copy: PathBuf,
+        how: Settle,
+        displayed: (Option<Fingerprint>, Option<Fingerprint>),
+    ) {
         self.flush();
         if !self.commit_saves() {
             return;
@@ -125,14 +144,33 @@ impl App {
             || self.project.nodes[ci].title.clone(),
             |o| self.project.nodes[o].title.clone(),
         );
-        let seen = original.and_then(|o| self.project.nodes[o].seen);
+        let seen = displayed.0;
+        let Some(of) = &self.project.nodes[ci].copy_of else {
+            self.overlay = Overlay::None;
+            return;
+        };
+        let original_path = copy.with_file_name(format!("{}.md", of.original));
+        if (Fingerprint::read(&original_path), Fingerprint::read(&copy)) != displayed {
+            self.overlay = Overlay::Conflicts { sel: 0 };
+            if self.reload_tree().is_ok()
+                && let Some(index) = self
+                    .project
+                    .nodes
+                    .iter()
+                    .position(|n| n.path == copy && n.copy_of.is_some())
+            {
+                self.show_conflict(index);
+            }
+            self.msg = "A version changed. Compare the current scenes and choose again.".into();
+            return;
+        }
         let root = self.project.root.clone();
         self.close_beside_of(&copy);
-        let done = match project::settle(&root, &copy, how, seen) {
+        let done = match project::settle_compared(&root, &copy, how, seen, displayed.1) {
             Ok(done) => done,
             Err(e) => {
                 self.overlay = Overlay::None;
-                self.msg = format!("left both as they were: {e}");
+                self.msg = format!("Couldn't finish settling: {e}");
                 return;
             }
         };
@@ -172,12 +210,12 @@ impl App {
             self.reveal(i);
         }
         // More to settle: back to the list; otherwise done.
-        self.overlay = if self.conflicts().is_empty() {
+        self.overlay = if done.warning.is_some() || self.conflicts().is_empty() {
             Overlay::None
         } else {
             Overlay::Conflicts { sel: 0 }
         };
-        self.msg = said;
+        self.msg = done.warning.unwrap_or(said);
     }
 }
 
@@ -267,7 +305,7 @@ pub(super) fn draw_conflicts(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
 }
 
 pub(super) fn draw_settle(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
-    let Overlay::Settle { copy, sel } = &app.overlay else {
+    let Overlay::Settle { copy, sel, .. } = &app.overlay else {
         return;
     };
     let Some(ci) = app.project.nodes.iter().position(|n| &n.path == copy) else {

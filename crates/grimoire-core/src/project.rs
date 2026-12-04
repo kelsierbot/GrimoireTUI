@@ -2770,6 +2770,7 @@ pub enum Settle {
 /// back: files moved (the trash counts), and files whose text changed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settled {
+    pub warning: Option<String>,
     pub moves: Vec<(PathBuf, PathBuf)>,
     /// (file, text before, text after) — at the file's path after the moves.
     pub texts: Vec<(PathBuf, String, String)>,
@@ -2785,6 +2786,16 @@ pub struct Settled {
 /// never overwritten. Nothing is ever deleted: what's let go goes to the
 /// trash, and the original's text to its history.
 pub fn settle(root: &Path, copy: &Path, how: Settle, seen: Option<Fingerprint>) -> Result<Settled> {
+    settle_compared(root, copy, how, seen, Fingerprint::read(copy))
+}
+
+pub fn settle_compared(
+    root: &Path,
+    copy: &Path,
+    how: Settle,
+    seen: Option<Fingerprint>,
+    copy_seen: Option<Fingerprint>,
+) -> Result<Settled> {
     let of = sync::copy_of_path(copy).context("that isn't a conflict copy")?;
     let dir = copy.parent().context("it has no folder")?;
     let original = dir.join(format!("{}.md", of.original));
@@ -2797,6 +2808,10 @@ pub fn settle(root: &Path, copy: &Path, how: Settle, seen: Option<Fingerprint>) 
         Settle::TakeCopy => {
             let theirs =
                 fs::read_to_string(copy).with_context(|| format!("reading {}", copy.display()))?;
+            anyhow::ensure!(
+                Some(Fingerprint::of(&theirs)) == copy_seen,
+                "the copy changed. Compare it again"
+            );
             let ours = fs::read_to_string(&original)
                 .with_context(|| format!("reading {}", original.display()))?;
             crate::history::snapshot(root, &original, &ours, None)?;
@@ -2809,8 +2824,14 @@ pub fn settle(root: &Path, copy: &Path, how: Settle, seen: Option<Fingerprint>) 
                 ),
             }
             out.texts.push((original.clone(), ours, theirs));
-            let to = trash(root, copy)?;
-            out.moves.push((copy.to_path_buf(), to));
+            match trash(root, copy) {
+                Ok(to) => out.moves.push((copy.to_path_buf(), to)),
+                Err(e) => {
+                    out.warning = Some(format!(
+                        "Scene replaced. Its earlier text is in history. The conflict copy remains beside it. Undo restores the scene. Trash: {e}"
+                    ))
+                }
+            }
         }
         Settle::KeepBoth => {
             let label = format!("{} copy", of.source.name());

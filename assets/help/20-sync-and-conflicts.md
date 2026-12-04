@@ -39,3 +39,5 @@ Everything Grimoire names is safe on every service and computer: no characters W
 - Let the service finish syncing before you open the book on another device.
 
 At launch the status bar says which service the book is in.
+
+If a version changes while you compare, read both again before choosing. If Trash cannot take a copy, the desk tells you which file changed. Undo returns the earlier scene.
