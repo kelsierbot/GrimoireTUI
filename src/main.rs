@@ -119,6 +119,7 @@ fn main() -> Result<()> {
         println!("  grimoire import <draft>     bring in a draft (Word, Markdown or");
         println!("                              text) as a new book beside it");
         println!("  grimoire where              say where your book is kept");
+        println!("  Save copies outside the book. Download online-only files first.");
         println!("  grimoire copy [dir]         the whole book as one .zip, to keep or");
         println!("                              send; add --to <folder> to choose where");
         println!("  grimoire <copy.zip>         open a copy as a book of its own");
@@ -165,7 +166,7 @@ fn main() -> Result<()> {
         let copies = grimoire_core::shelf::copies_dir(&grimoire_core::shelf::home());
         match grimoire_core::shelf::newest_copy(&copies, &title, &root) {
             Some((file, _)) => println!("  newest copy: {}", file.display()),
-            None => println!("  no copy saved yet · grimoire copy makes one"),
+            None => println!("  no verified copy from this folder yet · grimoire copy makes one"),
         }
         return Ok(());
     }

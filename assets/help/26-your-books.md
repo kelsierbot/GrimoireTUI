@@ -86,3 +86,5 @@ Your music keeps playing, the Pomodoro keeps counting, and the theme stays just 
 The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, it makes **My First Book** in `Documents/Grimoire Books` and opens it on the page that shows how a book is laid out. Rename it whenever you like: it's the `title` line in the book's `novel.toml`.
 
 On a phone, moving a shelf between storage volumes copies each book. The original stays on its old volume so a late sync cannot erase words. Choose a destination outside your books. A name already in use or a linked research folder stops the transfer and tells you where to look.
+
+Copies include recovery drafts and empty chapters. Download online-only scenes first. Keep the backup folder outside the book. A copy can hold up to 4 GiB before compression. The last-copy date counts verified archives made from this book folder. Older archives still open.

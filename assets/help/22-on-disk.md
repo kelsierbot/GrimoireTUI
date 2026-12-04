@@ -50,3 +50,5 @@ Kept in `~/.config/grimoire/`: `settings.toml`, `theme.toml`, `music.toml`, and 
 Moving a phone shelf across storage volumes keeps the source books. The new shelf receives complete copies. Shared folders linked inside a book stay at their original paths.
 
 Scene saves keep private file permissions. A version displaced during the final save stays beside the scene so you can compare both texts.
+
+Book ZIPs include empty folders and recovery drafts. Store them outside the book.
