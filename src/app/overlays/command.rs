@@ -12,18 +12,17 @@ impl App {
         else {
             return;
         };
+        let before = query.clone();
+        if line::edit(query, &mut self.caret, key, usize::MAX, |_| true) {
+            if *query != before {
+                *sel = 0;
+            }
+            return;
+        }
         if list_nav(key, sel, palette::filter(entries, query).len(), TYPED) {
             return;
         }
         match key {
-            Key::Char(c) if !c.is_control() => {
-                query.push(c);
-                *sel = 0;
-            }
-            Key::Backspace => {
-                query.pop();
-                *sel = 0;
-            }
             Key::Enter => {
                 let hits = palette::filter(entries, query);
                 if let Some(e) = hits.get((*sel).min(hits.len().saturating_sub(1))) {
@@ -47,9 +46,8 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         return;
     };
     let hits = crate::palette::filter(entries, query);
-    let rows = 14usize;
     let w = area.width.saturating_sub(4).min(84);
-    let h = rows as u16 + 5;
+    let h = 19;
     let box_area = Rect {
         x: area.x + (area.width - w) / 2,
         y: area.y + 2.min(area.height.saturating_sub(h)),
@@ -60,15 +58,22 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let block = pane_block("FIND ANYTHING", true, t);
     let inner = block.inner(box_area);
     f.render_widget(block, box_area);
+    let rows = usize::from(inner.height.saturating_sub(3));
     let iw = inner.width as usize;
     let dim = Style::default().fg(t.dim);
     let sel = (*sel).min(hits.len().saturating_sub(1));
     let mut lines = vec![
-        Line::from(vec![
-            Span::styled(" › ", Style::default().fg(t.accent)),
-            Span::styled(query.clone(), Style::default().fg(t.text)),
-            Span::styled("█", Style::default().fg(t.accent)),
-        ]),
+        Line::from({
+            let mut field = vec![Span::styled(" › ", Style::default().fg(t.accent))];
+            field.extend(line::spans(
+                query,
+                app.caret,
+                iw.saturating_sub(3),
+                Style::default().fg(t.text),
+                t,
+            ));
+            field
+        }),
         Line::from(Span::styled("─".repeat(iw), Style::default().fg(t.border))),
     ];
     let start = sel.saturating_sub(rows.saturating_sub(1));

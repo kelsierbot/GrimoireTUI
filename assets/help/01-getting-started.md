@@ -42,3 +42,5 @@ Click a row in the menu to choose it. Right-click a row in the outline to open *
 Grimoire is free, and a donation is never required. It's always appreciated, though, and it all goes toward Grimoire's development. *Esc › Help & about › Donate…* (or `Ctrl-K` › *Donate (Ko-fi)*, or `d` in *About Grimoire…*) opens the Ko-fi page in your browser.
 
 On a narrow desk the status bar keeps the menu and help keys in view. Press `F10` on the desk to read the full status message. Use the arrows or Page Up and Page Down to scroll. Press Esc to return. On the website, Tab and Shift-Tab move between page controls. The arrow keys move between topics when the outline has focus.
+
+Find anything keeps the selected result in view as you move down a short window. Use the arrow keys to edit your search. F1 opens help over that search. Close help to return to the same results.

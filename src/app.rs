@@ -543,6 +543,7 @@ pub enum Overlay {
     /// Supporting Grimoire's development, on Ko-fi.
     Donate,
     Help {
+        back_caret: Option<usize>,
         query: String,
         sel: usize,
         reading: bool,

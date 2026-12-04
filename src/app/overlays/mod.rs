@@ -62,6 +62,7 @@ impl App {
             | Overlay::Find { .. }
             | Overlay::Author { .. } => true,
             Overlay::FindBook { confirm, .. } => !confirm,
+            Overlay::Look { sel, .. } => *sel == readers::KEYWORD_ROW,
             Overlay::Help { reading, .. } => !reading,
             Overlay::Cork { typing, .. } => typing.is_some(),
             Overlay::Player { typing, .. } => *typing,
@@ -71,10 +72,11 @@ impl App {
 
     /// A key while an overlay is up goes to that overlay alone.
     pub fn on_overlay_key(&mut self, key: Key) {
+        let closing_help = matches!(self.overlay, Overlay::Help { .. });
         let was = std::mem::discriminant(&self.overlay);
         self.route_overlay_key(key);
         // A different box starts with its caret at the end of its words.
-        if std::mem::discriminant(&self.overlay) != was {
+        if !closing_help && std::mem::discriminant(&self.overlay) != was {
             self.caret = None;
         }
         // A card named, renamed or deleted from the corkboard: back to it.

@@ -35,3 +35,5 @@ A PDF is made with **LibreOffice** (free, from libreoffice.org). Without it, exp
 From the command line: `grimoire export --docx --pdf --chapters 1-3` (or `--words 10000`, `--parts 1,3`, `--epub`, `--md`).
 
 Compile and export stop if a required chapter, scene or edition page cannot be read. The message names its path. Convert an older text file to UTF-8 first. If a requested PDF fails, the terminal command reports failure and keeps the Word file.
+
+On the Header keyword row, type or paste your text. Use the arrows, Home or End to edit it.

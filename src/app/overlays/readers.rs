@@ -384,7 +384,13 @@ impl App {
         };
         let rows = look_rows(look).len() + 1; // + Done
         // Letters are for typing the keyword, so j/k don't move here.
+        if *sel == KEYWORD_ROW
+            && line::edit(&mut look.header_keyword, &mut self.caret, key, 40, |_| true)
+        {
+            return;
+        }
         if list_nav(key, sel, rows, TYPED) {
+            self.caret = None;
             return;
         }
         let done = rows - 1;
@@ -400,14 +406,6 @@ impl App {
                     5 => look.ending = look.ending.step(fwd),
                     _ => look.spaced_hyphen = look.spaced_hyphen.step(fwd),
                 }
-            }
-            Key::Char(c) if *sel == KEYWORD_ROW && !c.is_control() => {
-                if look.header_keyword.chars().count() < 40 {
-                    look.header_keyword.push(c);
-                }
-            }
-            Key::Backspace if *sel == KEYWORD_ROW => {
-                look.header_keyword.pop();
             }
             Key::Enter if *sel == KEYWORD_ROW => *sel += 1,
             Key::Enter | Key::Esc if *sel == done || key == Key::Esc => {
@@ -480,8 +478,8 @@ impl App {
     }
 }
 
-pub(super) fn draw_look(f: &mut Frame, _app: &App, area: Rect, t: &Theme) {
-    let Overlay::Look { sel, look, .. } = &_app.overlay else {
+pub(super) fn draw_look(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
+    let Overlay::Look { sel, look, .. } = &app.overlay else {
         return;
     };
     let rows = look_rows(look);
@@ -497,14 +495,7 @@ pub(super) fn draw_look(f: &mut Frame, _app: &App, area: Rect, t: &Theme) {
     lines.push(Line::from(""));
     for (i, (label, value)) in rows.iter().enumerate() {
         let on = i == *sel;
-        let value = if i == KEYWORD_ROW && on {
-            format!("{}▏", look.header_keyword)
-        } else if i < KEYWORD_ROW && on {
-            format!("◂ {value} ▸")
-        } else {
-            value.clone()
-        };
-        let l = Line::from(vec![
+        let mut field = vec![
             Span::styled(
                 if on { " ▸ " } else { "   " },
                 Style::default().fg(t.accent),
@@ -513,11 +504,20 @@ pub(super) fn draw_look(f: &mut Frame, _app: &App, area: Rect, t: &Theme) {
                 format!("{label:<18}"),
                 Style::default().fg(if on { t.accent } else { t.text }),
             ),
-            Span::styled(
-                value,
-                Style::default().fg(if on { t.accent } else { t.dim }),
-            ),
-        ]);
+        ];
+        let style = Style::default().fg(if on { t.accent } else { t.dim });
+        if i == KEYWORD_ROW && on {
+            let room = usize::from(inner.width).saturating_sub(21);
+            field.extend(line::spans(&look.header_keyword, app.caret, room, style, t));
+        } else {
+            let value = if i < KEYWORD_ROW && on {
+                format!("◂ {value} ▸")
+            } else {
+                value.clone()
+            };
+            field.push(Span::styled(value, style));
+        }
+        let l = Line::from(field);
         lines.push(if on {
             l.style(Style::default().bg(t.sel))
         } else {

@@ -56,22 +56,50 @@ pub(crate) fn spans(
     words: Style,
     t: &Theme,
 ) -> Vec<Span<'static>> {
-    let chars: Vec<char> = buf.chars().collect();
-    let len = chars.len();
-    let at = caret.unwrap_or(len).min(len);
-    let room = room.max(2);
-    let start = (at + 1).saturating_sub(room);
-    let end = len.min(start + room - usize::from(at == len));
-    let text = |a: usize, b: usize| chars[a.min(b)..b].iter().collect::<String>();
-    let mut out = vec![Span::styled(text(start, at), words)];
-    if at < len {
+    use unicode_segmentation::UnicodeSegmentation;
+    let groups: Vec<_> = buf.graphemes(true).collect();
+    let byte = caret
+        .and_then(|i| buf.char_indices().nth(i))
+        .map_or(buf.len(), |(b, _)| b);
+    let at = buf
+        .grapheme_indices(true)
+        .position(|(b, g)| byte < b + g.len())
+        .unwrap_or(groups.len());
+    let current = groups.get(at).copied().unwrap_or("█");
+    let mut used = Span::raw(current).width();
+    if used > room || room == 0 {
+        return vec![Span::styled(
+            "█".repeat(room.min(1)),
+            Style::default().fg(t.accent),
+        )];
+    }
+    let mut start = at;
+    while start > 0 {
+        let width = Span::raw(groups[start - 1]).width();
+        if used + width > room {
+            break;
+        }
+        used += width;
+        start -= 1;
+    }
+    let mut end = (at + 1).min(groups.len());
+    while end < groups.len() {
+        let width = Span::raw(groups[end]).width();
+        if used + width > room {
+            break;
+        }
+        used += width;
+        end += 1;
+    }
+    let mut out = vec![Span::styled(groups[start..at].concat(), words)];
+    if at == groups.len() {
+        out.push(Span::styled("█", Style::default().fg(t.accent)));
+    } else {
         out.push(Span::styled(
-            chars[at].to_string(),
+            current.to_owned(),
             Style::default().fg(t.sel).bg(t.accent),
         ));
-        out.push(Span::styled(text(at + 1, end.max(at + 1)), words));
-    } else {
-        out.push(Span::styled("█", Style::default().fg(t.accent)));
+        out.push(Span::styled(groups[at + 1..end].concat(), words));
     }
     out
 }

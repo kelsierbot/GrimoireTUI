@@ -4117,3 +4117,78 @@ fn review_later_history_failure_keeps_the_new_draft_pending() {
     assert_eq!(fs::read_to_string(scene).unwrap(), original);
     assert!(d.app.editor.text().contains("second"));
 }
+
+#[test]
+fn review_palette_fits_short_window() {
+    let mut d = Desk::open(book("review-short-palette", true), 55, 12);
+    d.ctrl('k');
+    for _ in 0..12 {
+        d.key(KeyCode::Down);
+    }
+    let Overlay::Palette {
+        entries,
+        query,
+        sel,
+    } = &d.app.overlay
+    else {
+        panic!()
+    };
+    let hits = palette::filter(entries, query);
+    assert!(d.shows(&format!("▸ {}", hits[*sel].label)));
+    assert!(d.shows("do it"));
+}
+
+#[test]
+fn review_find_scrolls_to_wide_search_caret() {
+    let mut d = Desk::open(book("review-find-width", true), 55, 16);
+    d.ctrl('f');
+    d.typed(&"界é".repeat(35));
+    for _ in 0..2 {
+        d.typed("Q");
+        assert!(d.shows("Q█"), "{}", d.rows().join("\n"));
+        d.ctrl('f');
+    }
+}
+
+#[test]
+fn review_modal_text_keys() {
+    let mut d = Desk::open(book("review-modal-edit", true), 80, 24);
+    d.ctrl('k');
+    d.typed("ave");
+    d.key(KeyCode::Home);
+    d.typed("s");
+    assert!(matches!(&d.app.overlay, Overlay::Palette{query,..} if query == "save"));
+    d.key(KeyCode::Esc);
+    d.ctrl('f');
+    d.ctrl('f');
+    d.typed("ats");
+    d.key(KeyCode::Home);
+    d.typed("c");
+    assert!(matches!(&d.app.overlay, Overlay::FindBook{query,..} if query == "cats"));
+    d.app.open_look(None);
+    for _ in 0..7 {
+        d.key(KeyCode::Down);
+    }
+    assert!(d.app.overlay_takes_text());
+    d.typed("AB");
+    d.key(KeyCode::Left);
+    d.typed("C");
+    assert!(
+        matches!(&d.app.overlay, Overlay::Look{look,..} if look.header_keyword.ends_with("ACB"))
+    );
+}
+
+#[test]
+fn review_context_help_returns_to_filtered_palette() {
+    let mut d = Desk::open(book("review-help-back", true), 55, 16);
+    d.ctrl('k');
+    d.typed("save");
+    d.key(KeyCode::Left);
+    let caret = d.app.caret;
+    let back = d.app.overlay.clone();
+    d.key(KeyCode::F(1));
+    assert!(matches!(d.app.overlay, Overlay::Help { reading: true, .. }));
+    d.key(KeyCode::F(1));
+    assert_eq!(d.app.overlay, back);
+    assert_eq!(d.app.caret, caret);
+}

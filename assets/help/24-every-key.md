@@ -76,9 +76,9 @@
 
 Click to place the cursor, drag to select, double-click for a word and click once more for the paragraph. Click or right-click an underlined word for its spellings.
 
-## In any box you type in
+## Editing a text field
 
-Renaming, a synopsis, an author's details, find and replace, a book's path: `←` and `→` move through what's typed, `Home` and `End` go to its ends, and `Backspace` and `Delete` take a letter away either side. `Ctrl-V` pastes into it.
+Renaming, a synopsis, an author's details, find and replace, a book's path, Find anything and the running header keyword: `←` and `→` move through what's typed, `Home` and `End` go to its ends, and `Backspace` and `Delete` take a letter away either side. `Ctrl-V` pastes into it.
 
 ## Reading aloud
 
@@ -139,4 +139,8 @@ A click on a menu row chooses it. A right-click on a row of the outline opens *T
 | `←` | back to the topics; `h` too |
 | `F1` | close the help |
 
-Type to search every topic. `Esc` clears the search, then closes the help. In a narrow window the article has the whole box, and `Esc` steps back from it to the topics first.
+Type to search every topic. `Esc` clears the search, then closes the help. In a narrow window help opens directly on the current article. The article has the whole box, and `Esc` steps back from it to the topics first.
+
+In filter lists such as help and Notes & TKs, type to extend the filter. Backspace removes its last letter. The arrows navigate the list or article.
+
+In the music search, type the search words and use Backspace to shorten them. Sprint and goal fields accept digits. In a hex colour field, type hex digits. In the export sample row, type the number you want.

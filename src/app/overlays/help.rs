@@ -17,16 +17,19 @@ impl App {
     /// help closes.
     pub fn open_help(&mut self, topic: Option<&str>) {
         let id = topic.unwrap_or_else(|| self.help_context());
-        let back = match std::mem::replace(&mut self.overlay, Overlay::None) {
-            Overlay::None | Overlay::Palette { .. } => None,
-            Overlay::Help { back, .. } => back,
-            other => Some(Box::new(other)),
+        let (back, back_caret) = match std::mem::replace(&mut self.overlay, Overlay::None) {
+            Overlay::None => (None, None),
+            Overlay::Help {
+                back, back_caret, ..
+            } => (back, back_caret),
+            other => (Some(Box::new(other)), self.caret.take()),
         };
         self.help_fit.set(HelpFit::default());
         self.overlay = Overlay::Help {
+            back_caret,
             query: String::new(),
             sel: help::index(id),
-            reading: topic.is_some(),
+            reading: topic.is_some() || self.screen.0.saturating_sub(6) < SIDE_BY_SIDE,
             scroll: 0,
             back,
         };
@@ -122,7 +125,12 @@ impl App {
 
     fn close_help(&mut self) {
         let back = match std::mem::replace(&mut self.overlay, Overlay::None) {
-            Overlay::Help { back, .. } => back,
+            Overlay::Help {
+                back, back_caret, ..
+            } => {
+                self.caret = back_caret;
+                back
+            }
             _ => None,
         };
         if let Some(b) = back {

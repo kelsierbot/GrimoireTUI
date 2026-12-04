@@ -80,8 +80,13 @@ impl App {
         }
         let mut changed = false;
         match key {
-            // Home and End stay with the list of matches underneath.
-            Key::Char(_) | Key::Backspace | Key::Delete | Key::Left | Key::Right => {
+            Key::Char(_)
+            | Key::Backspace
+            | Key::Delete
+            | Key::Left
+            | Key::Right
+            | Key::Home
+            | Key::End => {
                 if *on_with {
                     let w = with.get_or_insert_with(String::new);
                     line::edit(w, &mut self.caret, key, 200, |_| true);
@@ -171,7 +176,7 @@ pub(super) fn draw_find(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
             Style::default().fg(if active { t.accent } else { t.dim }),
         )];
         if active {
-            let room = text.chars().count() + 1;
+            let room = usize::from(inner.width).saturating_sub(spans[0].width());
             spans.extend(line::spans(
                 text,
                 app.caret,
@@ -260,7 +265,7 @@ pub(super) fn draw_find_book(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
             Style::default().fg(if active { t.accent } else { t.dim }),
         )];
         if active {
-            let room = text.chars().count() + 1;
+            let room = usize::from(inner.width).saturating_sub(spans[0].width());
             spans.extend(line::spans(
                 text,
                 app.caret,
