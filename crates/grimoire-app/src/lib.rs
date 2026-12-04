@@ -135,6 +135,9 @@ pub fn books(base: &Path) -> Vec<Book> {
         return out;
     };
     for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
         let dir = entry.path();
         if !dir.join("novel.toml").is_file() {
             continue;
@@ -524,93 +527,83 @@ pub mod shelf {
     /// book is left alone: the new folder may be someone else's vault, full of
     /// notes that are none of Grimoire's business.
     pub fn move_books(from: &Path, to: &Path) -> Result<usize> {
+        fs::create_dir_all(to)?;
+        let to = fs::canonicalize(to)?;
+        let from = fs::canonicalize(from)?;
         if from == to {
             return Ok(0);
         }
-        fs::create_dir_all(to)?;
-        let mut moved = 0;
-        for book in books(from) {
-            let Some(name) = book.path.file_name() else {
-                continue;
-            };
-            let target = to.join(name);
-            if target.exists() {
-                continue; // never write over a book already standing there
+        let books = books(&from);
+        // Check the whole batch before moving the first book.
+        for book in &books {
+            if to.starts_with(fs::canonicalize(&book.path)?) {
+                anyhow::bail!("choose a shelf outside {}", book.path.display());
             }
+            let target = to.join(book.path.file_name().context("missing book name")?);
+            if target.symlink_metadata().is_ok() {
+                anyhow::bail!(
+                    "{} already exists. Choose another shelf or move that folder aside.",
+                    target.display()
+                );
+            }
+        }
+        for book in &books {
+            let target = to.join(book.path.file_name().context("missing book name")?);
             match fs::rename(&book.path, &target) {
-                Ok(()) => moved += 1,
-                // across devices rename fails; a phone's private folder and a
-                // vault on shared storage are exactly that case
-                Err(_) => {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
                     move_by_copy(&book.path, &target)?;
-                    moved += 1;
                 }
+                Err(e) => return Err(e).with_context(|| format!("moving {}", book.path.display())),
             }
         }
-        Ok(moved)
+        Ok(books.len())
     }
 
-    /// Copy `from` to `to`, then take away from `from` only what the copy
-    /// holds byte for byte. A file a sync client drops in, or changes, while
-    /// the copy runs is copied then; one that keeps changing is left behind,
-    /// and so is its folder, renamed to say so — nothing is removed that
-    /// isn't safe at `to`. True when nothing was left behind.
-    pub(crate) fn move_by_copy(from: &Path, to: &Path) -> Result<bool> {
-        copy_dir(from, to)?;
-        let left = take_copied(from, to)?;
-        if left == 0 {
-            // only empty folders remain
-            let _ = fs::remove_dir_all(from);
-            return Ok(true);
+    /// On another volume there is no atomic copy-and-remove. Keep the original.
+    pub(crate) fn move_by_copy(from: &Path, to: &Path) -> Result<()> {
+        let parent = to.parent().context("missing destination folder")?;
+        fs::create_dir_all(parent)?;
+        if fs::canonicalize(parent)?.starts_with(fs::canonicalize(from)?) {
+            anyhow::bail!("choose a destination outside the book");
         }
-        let name = from
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let kept = from.with_file_name(format!("{name} (left behind while moving)"));
-        if !kept.exists() {
-            let _ = fs::rename(from, &kept);
+        let staging = parent.join(format!(".grimoire-copying-{}", std::process::id()));
+        // Never remove another transfer's staging area.
+        fs::create_dir(&staging).context("starting the book copy")?;
+        let result = (|| {
+            copy_dir(from, &staging)?;
+            // Refresh the snapshot if sync delivered new words during the first pass.
+            copy_dir(from, &staging)?;
+            if to.symlink_metadata().is_ok() {
+                anyhow::bail!("{} is already in use", to.display());
+            }
+            fs::rename(&staging, to).context("finishing the book copy")
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&staging);
         }
-        Ok(false)
-    }
-
-    /// Remove each file of `from` whose bytes `to` already holds (copying it
-    /// first if it arrived or changed after the copy). Returns how many
-    /// files stayed.
-    fn take_copied(from: &Path, to: &Path) -> Result<usize> {
-        let mut left = 0;
-        for entry in fs::read_dir(from)?.flatten() {
-            let path = entry.path();
-            let target = to.join(entry.file_name());
-            if path.is_dir() {
-                fs::create_dir_all(&target)?;
-                left += take_copied(&path, &target)?;
-                let _ = fs::remove_dir(&path); // only if now empty
-                continue;
-            }
-            if fs::read(&target).ok() != fs::read(&path).ok() {
-                fs::copy(&path, &target)?;
-            }
-            if fs::read(&target).ok() == fs::read(&path).ok() {
-                fs::remove_file(&path)?;
-            } else {
-                left += 1;
-            }
-        }
-        Ok(left)
+        result
     }
 
     fn copy_dir(from: &Path, to: &Path) -> Result<()> {
-        fs::create_dir_all(to)?;
-        for entry in fs::read_dir(from)?.flatten() {
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
             let path = entry.path();
             let target = to.join(entry.file_name());
-            if path.is_dir() {
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                fs::create_dir_all(&target)?;
                 copy_dir(&path, &target)?;
-            } else {
+            } else if kind.is_file() {
                 fs::copy(&path, &target)?;
+                fs::File::open(&target)?.sync_all()?;
                 #[cfg(test)]
                 super::tests::copied(&path);
+            } else {
+                anyhow::bail!(
+                    "{} is a link or special file. The original book is safe.",
+                    path.display()
+                );
             }
         }
         Ok(())
@@ -696,7 +689,7 @@ mod tests {
             }))
         });
         let target = to.join(book.path.file_name().unwrap());
-        let clean = shelf::move_by_copy(&book.path, &target).unwrap();
+        shelf::move_by_copy(&book.path, &target).unwrap();
         COPIED.with(|h| *h.borrow_mut() = None);
         let rel = scene.strip_prefix(&book.path).unwrap();
         assert!(
@@ -709,12 +702,60 @@ mod tests {
             fs::read_to_string(target.join("manuscript/arrived-while-moving.md")).unwrap(),
             "arrived mid-copy\n"
         );
-        assert!(clean, "nothing was left behind");
+
         assert!(
-            !book.path.exists(),
-            "and the old place is gone only once it's all across"
+            book.path.exists(),
+            "the source stays safe if sync keeps writing"
         );
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn review_cross_volume_retains_source() {
+        let base = shelf("retain-source");
+        let source = create_book(&base.join("old"), "Novel").unwrap().path;
+        let dest = base.join("new/Novel");
+        shelf::move_by_copy(&source, &dest).unwrap();
+        assert!(source.join("novel.toml").is_file());
+        assert!(dest.join("novel.toml").is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_cross_volume_refuses_links_without_touching_targets() {
+        let base = shelf("linked-research");
+        let source = create_book(&base.join("old"), "Novel").unwrap().path;
+        let research = base.join("shared");
+        fs::create_dir(&research).unwrap();
+        fs::write(research.join("draft.md"), "original").unwrap();
+        std::os::unix::fs::symlink(&research, source.join("linked")).unwrap();
+        let dest = base.join("new/Novel");
+        let result = shelf::move_by_copy(&source, &dest);
+        assert!(research.join("draft.md").exists());
+        assert!(result.is_err());
+        assert!(!dest.exists());
+    }
+
+    #[test]
+    fn review_shelf_collision_keeps_current_shelf() {
+        let base = shelf("partial-destination");
+        let from = base.join("old");
+        let to = base.join("new");
+        create_book(&from, "Novel").unwrap();
+        fs::create_dir_all(to.join("Novel")).unwrap();
+        fs::write(to.join("Novel/incomplete"), "partial").unwrap();
+        assert!(shelf::move_books(&from, &to).is_err());
+        assert!(from.join("Novel/novel.toml").is_file());
+    }
+
+    #[test]
+    fn review_shelf_rejects_nested_destination_before_copy() {
+        let base = shelf("nested-destination");
+        let from = base.join("old");
+        let source = create_book(&from, "Novel").unwrap().path;
+        let to = source.join("new");
+        assert!(shelf::move_books(&from, &to).is_err());
+        assert!(!to.join("Novel").exists());
     }
 
     fn shelf(tag: &str) -> PathBuf {

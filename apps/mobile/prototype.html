@@ -1016,6 +1016,7 @@
       el("bring-ask").textContent = one
         ? `Bring your book to ${name_of(dir)}, or leave it where it is?`
         : `Bring all ${home_.books} of your books to ${name_of(dir)}, or leave them where they are?`;
+      el("bring-ask").textContent += " Across storage volumes, the originals stay where they are.";
       el("bring-yes").textContent = one ? "Move it" : "Move them";
       el("bring-no").textContent = one ? "Leave it" : "Leave them";
       el("bring").hidden = false;
