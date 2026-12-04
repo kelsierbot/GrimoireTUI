@@ -1157,7 +1157,13 @@ impl App {
         // closes before the file comes back.
         for &i in &report.waiting {
             let n = &self.project.nodes[i];
-            let _ = recovery::keep(&root, &n.path, &n.file_text());
+            if let Err(error) = recovery::keep(&root, &n.path, &n.file_text()) {
+                let why = format!("couldn't keep {} in recovery: {error}", n.title);
+                self.save_state = SaveState::Failed(why.clone());
+                self.msg =
+                    format!("{why}. Keep this desk open and copy your words somewhere safe.");
+                return false;
+            }
         }
         let notes_changed = report
             .saved
@@ -1491,8 +1497,9 @@ impl App {
 
     /// Last resort after a crash: keep every unsaved scene in recovery rather
     /// than trusting a half-broken state to write the real files.
-    pub fn rescue(&mut self) {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.flush()));
+    pub fn rescue(&mut self) -> bool {
+        let mut kept =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.flush())).is_ok();
         let root = self.project.root.clone();
         for n in self
             .project
@@ -1500,8 +1507,9 @@ impl App {
             .iter()
             .filter(|n| n.dirty && n.kind == Kind::Scene)
         {
-            let _ = recovery::keep(&root, &n.path, &n.file_text());
+            kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
         }
+        kept
     }
 
     // ---- undo, cut and paste -------------------------------------------
@@ -3814,7 +3822,13 @@ impl App {
         if !stranded.is_empty() {
             self.msg = Self::stranded_note(&stranded);
         }
-        self.project = Project::load(&root)?;
+        let next = Project::load(&root)?;
+        for old in &unsaved {
+            if !next.nodes.iter().any(|n| n.path == old.path) {
+                recovery::keep(&root, &old.path, &old.file_text())?;
+            }
+        }
+        self.project = next;
         for n in &mut self.project.nodes {
             if let Some(&(_, open)) = collapsed.iter().find(|(p, _)| *p == n.path) {
                 n.expanded = open;
@@ -3823,20 +3837,13 @@ impl App {
         self.parents = self.project.parents();
         self.open = open_path.and_then(|p| self.project.nodes.iter().position(|n| n.path == p));
         for old in unsaved {
-            match self.project.nodes.iter().position(|n| n.path == old.path) {
-                Some(i) => {
-                    let n = &mut self.project.nodes[i];
-                    n.front = old.front;
-                    n.body = old.body;
-                    n.seen = old.seen;
-                    n.stat = None;
-                    self.mark_changed(i);
-                }
-                // Gone from where it was: keep its words where the next launch
-                // looks for them rather than let them drop.
-                None => {
-                    let _ = recovery::keep(&root, &old.path, &old.file_text());
-                }
+            if let Some(i) = self.project.nodes.iter().position(|n| n.path == old.path) {
+                let n = &mut self.project.nodes[i];
+                n.front = old.front;
+                n.body = old.body;
+                n.seen = old.seen;
+                n.stat = None;
+                self.mark_changed(i);
             }
         }
         // Nothing unsaved in the editor, and the file says something else (a

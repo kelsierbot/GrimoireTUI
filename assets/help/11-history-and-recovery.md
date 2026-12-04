@@ -18,7 +18,7 @@ The copies live in `.grimoire/history/`, as plain Markdown.
 
 ## Recovery
 
-If a save fails (a full disk, a file another program has locked) or Grimoire stops unexpectedly, the words go to `.grimoire/recovery/`. Next time the book opens, Grimoire offers them back:
+If a save fails (a full disk, a file another program has locked) or Grimoire stops unexpectedly, Grimoire tries to keep your words in `.grimoire/recovery/`. Next time the book opens, Grimoire offers them back:
 
 - **Restore them**: the saved versions go into each scene's history first.
 - **Keep the saved versions**: the recovered words go to the Trash, not away.
@@ -31,3 +31,5 @@ Choose with `↑` `↓` and press `Enter`; no other key decides, so a stray keys
 ## The Trash
 
 Deleting moves things to the **Trash** section at the bottom of the outline, and `Ctrl-Z` brings them back to where they were. Only deleting something that is already in the Trash removes it for good, and Grimoire asks first.
+
+If the scene and its recovery folder both refuse a write, the desk stays open. Copy your text to another file. You can also free space or restore folder access and save again. A tree refresh keeps your open draft until its missing scene has a recovery copy.

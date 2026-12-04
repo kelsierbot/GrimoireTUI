@@ -1060,7 +1060,16 @@ fn on_key(app: &mut App, k: KeyEvent, confirm_quit: &mut bool) -> bool {
 /// Grimoire open and arms `armed`, so the next Ctrl-Q leaves anyway — the
 /// words that couldn't be written are in recovery by then.
 fn quit_or_arm(app: &mut App, armed: &mut bool) -> bool {
-    if *armed || app.try_quit() {
+    if app.try_quit() {
+        return true;
+    }
+    if !app.rescue() {
+        *armed = false;
+        app.msg = "Couldn't save or keep a recovery copy. Copy your text elsewhere before closing."
+            .into();
+        return false;
+    }
+    if *armed {
         return true;
     }
     *armed = true;

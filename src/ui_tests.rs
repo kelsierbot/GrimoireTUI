@@ -3845,3 +3845,33 @@ fn every_command_is_explained_in_the_help() {
         "no help topic mentions these commands: {missing:?}"
     );
 }
+
+#[test]
+fn review_waiting_quit_needs_a_durable_copy() {
+    let root = book("undurable", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Tab);
+    d.typed("My only words");
+    fs::remove_file(scene).unwrap();
+    fs::write(root.join(".grimoire/recovery"), "blocked").unwrap();
+    d.ctrl('q');
+    assert!(!d.left);
+    d.ctrl('q');
+    assert!(!d.left);
+    assert!(d.app.editor.text().contains("My only words"));
+}
+
+#[test]
+fn review_refresh_keeps_unrecoverable_node() {
+    let root = book("refresh-failed", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Tab);
+    d.typed("My only words");
+    fs::remove_file(scene).unwrap();
+    fs::write(root.join(".grimoire/recovery"), "blocked").unwrap();
+    d.app.reload_for_shots();
+    assert!(d.app.open.is_some());
+    assert_eq!(d.app.project.dirty_count(), 1);
+}
