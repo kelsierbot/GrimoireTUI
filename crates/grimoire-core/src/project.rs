@@ -2119,6 +2119,9 @@ pub fn create(dir: &Path, name: &str, folder: bool) -> Result<PathBuf> {
 /// nothing else in the folder shifts. A scene's frontmatter `title:` is
 /// rewritten to match, because that is the name the tree shows.
 pub fn rename(path: &Path, name: &str) -> Result<PathBuf> {
+    rename_with_links(path, name).map(|(path, _)| path)
+}
+pub fn rename_with_links(path: &Path, name: &str) -> Result<(PathBuf, Vec<PathBuf>)> {
     let name = name.trim();
     if name.is_empty() {
         anyhow::bail!("it needs a name");
@@ -2166,16 +2169,24 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf> {
         && let Ok(raw) = fs::read_to_string(&target)
         && let Some(updated) = retitle(&raw, name)
     {
-        write_atomic(&target, &updated)?;
+        anyhow::ensure!(
+            matches!(
+                sync::save_guarded(&target, &updated, Some(Fingerprint::of(&raw)))?,
+                SaveOutcome::Written
+            ),
+            "file renamed but its title changed on disk. Check {}",
+            target.display()
+        );
     }
     // `[[links]]` to it follow, as they do for a move; renaming it back
     // brings them back.
+    let mut pending = Vec::new();
     if !renamed.is_empty()
         && let Some(root) = book_root(parent)
     {
-        rewrite_links(&root, &renamed);
+        rewrite_links_checked(&root, &renamed, &mut pending);
     }
-    Ok(target)
+    Ok((target, pending))
 }
 
 /// The book `dir` is in: the nearest folder above it (or it) with a
@@ -2264,6 +2275,27 @@ pub(crate) fn note_trash_origin(root: &Path, went: &Path, from: &Path) {
 
 /// The Trash's record of where each thing in it came from.
 const ORIGINS: &str = ".origins";
+
+pub fn empty_trash(root: &Path) -> Result<()> {
+    let dir = trash_dir(root);
+    let entries = fs::read_dir(&dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    let mut failures = Vec::new();
+    for entry in entries {
+        if entry.file_name() != ORIGINS
+            && let Err(e) = destroy(&entry.path())
+        {
+            failures.push(e.to_string());
+        }
+    }
+    anyhow::ensure!(failures.is_empty(), "{}", failures.join(", "));
+    // Retain the index if another desk added a scene during this pass.
+    if fs::read_dir(&dir)?.all(|e| e.is_ok_and(|e| e.file_name() == ORIGINS))
+        && dir.join(ORIGINS).exists()
+    {
+        fs::remove_file(dir.join(ORIGINS))?;
+    }
+    Ok(())
+}
 
 /// Where something in the Trash was before it was deleted, if the Trash
 /// remembers (things deleted before 0.7.3 have no record).
@@ -2936,7 +2968,24 @@ const MOVING: &str = ".grimoire-moving-";
 /// Rename in two passes through temporary names, so a swap (or a shift along)
 /// never collides with itself. All or nothing: if any rename fails, the ones
 /// already made are undone, so nothing is left hidden under a temporary name.
+fn outline_lock(root: &Path) -> Result<fs::File> {
+    let dir = root.join(".grimoire");
+    fs::create_dir_all(&dir)?;
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("outline.lock"))?;
+    file.try_lock()
+        .context("another desk is changing the outline")?;
+    Ok(file)
+}
+
 fn rename_all(renames: &[(PathBuf, PathBuf)]) -> Result<()> {
+    let Some(parent) = renames.first().and_then(|(from, _)| from.parent()) else {
+        return Ok(());
+    };
+    let _lock = outline_lock(&book_root(parent).unwrap_or_else(|| parent.to_owned()))?;
     let renames = &with_copies(renames);
     let pid = std::process::id();
     // (where it was, where it waits, where it's going)
@@ -2993,6 +3042,14 @@ fn rename_all(renames: &[(PathBuf, PathBuf)]) -> Result<()> {
 /// been taken). Returns where they went.
 pub fn restore_stranded(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
+    find_stranded(root, &mut found);
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let Ok(_lock) = outline_lock(root) else {
+        return Vec::new();
+    };
+    found.clear();
     find_stranded(root, &mut found);
     let mut out = Vec::new();
     for tmp in found {
@@ -3083,6 +3140,13 @@ fn process_alive(pid: u32) -> bool {
 /// (`[[manuscript/01-Act-One/02-Low-Tide|Low Tide]]`), including paths through
 /// a renamed folder. Returns how many files changed.
 pub fn rewrite_links(root: &Path, renames: &[(PathBuf, PathBuf)]) -> usize {
+    rewrite_links_checked(root, renames, &mut Vec::new())
+}
+fn rewrite_links_checked(
+    root: &Path,
+    renames: &[(PathBuf, PathBuf)],
+    pending: &mut Vec<PathBuf>,
+) -> usize {
     let rel = |p: &Path| -> String {
         let r = p
             .strip_prefix(root)
@@ -3115,8 +3179,11 @@ pub fn rewrite_links(root: &Path, renames: &[(PathBuf, PathBuf)]) -> usize {
             continue;
         }
         let new = relink(&text, &pairs);
-        if new != text && write_atomic(&file, &new).is_ok() {
-            changed += 1;
+        if new != text {
+            match sync::save_guarded(&file, &new, Some(Fingerprint::of(&text))) {
+                Ok(SaveOutcome::Written) => changed += 1,
+                _ => pending.push(file),
+            }
         }
     }
     changed
@@ -3130,9 +3197,10 @@ fn collect_md(dir: &Path, out: &mut Vec<PathBuf>) {
         if name.starts_with('.') {
             continue;
         }
-        if p.is_dir() {
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() {
             collect_md(&p, out);
-        } else if name.ends_with(".md") {
+        } else if kind.is_file() && name.ends_with(".md") {
             out.push(p);
         }
     }

@@ -3665,7 +3665,7 @@ impl App {
             .find(|n| n.path == path)
             .map(|n| n.title.clone())
             .unwrap_or_default();
-        let to = match project::rename(&path, &name) {
+        let (to, pending) = match project::rename_with_links(&path, &name) {
             Ok(p) => p,
             Err(e) => {
                 self.msg = format!("couldn't rename it: {e}");
@@ -3688,6 +3688,10 @@ impl App {
                 self.sel = pos;
             }
             self.msg = format!("renamed to {}", self.project.nodes[i].title);
+            for file in pending {
+                self.msg
+                    .push_str(&format!(" · check links in {}", file.display()));
+            }
         }
     }
 
@@ -3765,15 +3769,7 @@ impl App {
         }
         let emptying = path == project::trash_dir(&root);
         let done = if emptying {
-            // The Trash itself stays; everything in it goes, and its record
-            // of where things came from with them.
-            let mut gone = Ok(());
-            for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
-                if let Err(e) = project::destroy(&entry.path()) {
-                    gone = Err(e);
-                }
-            }
-            gone.map(|_| {
+            project::empty_trash(&root).map(|_| {
                 self.undo_stash.retain(|p, _| !p.starts_with(&path));
                 String::new()
             })
@@ -3830,7 +3826,12 @@ impl App {
                     format!("deleted {name}{where_to}")
                 };
             }
-            Err(e) => self.msg = format!("couldn't delete it: {e}"),
+            Err(e) => {
+                if emptying {
+                    let _ = self.reload_tree();
+                }
+                self.msg = format!("couldn't delete it: {e}");
+            }
         }
     }
 

@@ -3995,3 +3995,19 @@ fn review_bulk_replace_requires_every_before_copy() {
     assert_eq!(d.app.editor.text(), "oldname");
     assert!(d.app.msg.contains("history"));
 }
+
+#[cfg(unix)]
+#[test]
+fn review_partial_trash_preserves_survivor_origin() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = book("partial-trash", true);
+    let original = first_scene(&root).parent().unwrap().to_owned();
+    let item = project::trash(&root, &original).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    fs::set_permissions(&item, fs::Permissions::from_mode(0o555)).unwrap();
+    d.app.start_empty_trash();
+    d.key(KeyCode::Char('y'));
+    fs::set_permissions(&item, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(project::trashed_from(&root, &item), Some(original));
+    assert!(d.app.msg.contains("couldn't"), "{}", d.app.msg);
+}
