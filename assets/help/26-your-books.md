@@ -11,7 +11,7 @@ A book isn't one file. It's a **folder of plain text files**: every scene and ev
 *Esc › This book › Where this book is kept…* (or *Where this book is kept* in `Ctrl-K`) shows:
 
 - the folder this book is, how many files it is, and how much room it takes;
-- whether it's in a synced folder, or only on this computer;
+- which sync folder the desk recognizes. Check the provider for upload status;
 - when you last saved a copy of it.
 
 From there:

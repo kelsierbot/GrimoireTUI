@@ -2082,6 +2082,7 @@ fn noticed(d: &Desk) -> String {
 const EVERY_KEY: &[(&str, &str, &[&str])] = &[
     ("Everywhere", "Esc", &[]),
     ("Everywhere", "F1", &[]),
+    ("Everywhere", "F10", &[]),
     ("Everywhere", "?", &[]),
     ("Everywhere", "Ctrl-K", &[]),
     ("Everywhere", "Tab", &[]),
@@ -4063,4 +4064,38 @@ fn review_cleanup_releases_frame_keyboard_and_cursor() {
     let mut plain = Vec::new();
     reset_terminal_modes(&mut plain, false);
     assert!(!String::from_utf8(plain).unwrap().contains("\x1b[<1u"));
+}
+
+#[test]
+fn review_storage_location_never_claims_a_completed_sync() {
+    let mut d = Desk::open(book("sync-location", true), 100, 32);
+    d.app.open_kept();
+    d.draw();
+    assert!(d.shows("Sync status unknown"), "{}", d.rows().join("\n"));
+    d.app.cloud = Some(grimoire_core::cloud::Client::Dropbox);
+    d.draw();
+    assert!(d.shows("Dropbox folder"));
+    assert!(d.shows("Sync status unknown"));
+}
+
+#[test]
+fn review_narrow_status_keeps_navigation_and_full_error() {
+    let mut d = Desk::open(book("narrow-status", false), 80, 24);
+    d.app.msg = format!(
+        "Could not save {}. Copy your draft to safety.",
+        "long folder name ".repeat(15)
+    );
+    d.draw();
+    let bar = d.status();
+    for hint in ["Esc menu", "F1 help", "F10"] {
+        assert!(bar.contains(hint), "{bar}");
+    }
+    d.key(KeyCode::F(10));
+    assert!(
+        d.shows("Copy your draft to") && d.shows("safety."),
+        "{}",
+        d.rows().join("\n")
+    );
+    d.key(KeyCode::Esc);
+    assert!(matches!(d.app.overlay, Overlay::None));
 }

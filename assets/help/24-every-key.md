@@ -32,6 +32,7 @@
 | `F7` | the music player |
 | `F8` | spelling suggestions |
 | `F9` | themes |
+| `F10` | read the full status message from the desk |
 
 ## The outline
 

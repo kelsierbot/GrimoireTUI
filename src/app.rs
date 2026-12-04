@@ -536,6 +536,10 @@ pub enum Overlay {
     /// it was opened over, put back when it closes.
     /// Which version this is and who made it.
     About,
+    StatusMessage {
+        text: String,
+        scroll: usize,
+    },
     /// Supporting Grimoire's development, on Ko-fi.
     Donate,
     Help {
@@ -1004,6 +1008,17 @@ impl App {
             6 => self.music.send(music::Cmd::Next),
             7 => self.open_player(),
             8 => self.spelling(),
+            10 => {
+                let text = if self.msg.is_empty() {
+                    match &self.save_state {
+                        SaveState::Failed(s) | SaveState::Waiting(s) => s.clone(),
+                        _ => "No current message.".into(),
+                    }
+                } else {
+                    self.msg.clone()
+                };
+                self.overlay = Overlay::StatusMessage { text, scroll: 0 };
+            }
             _ => {}
         }
     }
