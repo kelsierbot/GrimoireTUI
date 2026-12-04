@@ -2082,6 +2082,7 @@ fn noticed(d: &Desk) -> String {
 const EVERY_KEY: &[(&str, &str, &[&str])] = &[
     ("Everywhere", "Esc", &[]),
     ("Everywhere", "F1", &[]),
+    ("Everywhere", "F10", &[]),
     ("Everywhere", "?", &[]),
     ("Everywhere", "Ctrl-K", &[]),
     ("Everywhere", "Tab", &[]),
@@ -3844,4 +3845,275 @@ fn every_command_is_explained_in_the_help() {
         missing.is_empty(),
         "no help topic mentions these commands: {missing:?}"
     );
+}
+
+#[test]
+fn review_waiting_quit_needs_a_durable_copy() {
+    let root = book("undurable", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Tab);
+    d.typed("My only words");
+    fs::remove_file(scene).unwrap();
+    fs::write(root.join(".grimoire/recovery"), "blocked").unwrap();
+    d.ctrl('q');
+    assert!(!d.left);
+    d.ctrl('q');
+    assert!(!d.left);
+    assert!(d.app.editor.text().contains("My only words"));
+}
+
+#[test]
+fn review_refresh_keeps_unrecoverable_node() {
+    let root = book("refresh-failed", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Tab);
+    d.typed("My only words");
+    fs::remove_file(scene).unwrap();
+    fs::write(root.join(".grimoire/recovery"), "blocked").unwrap();
+    d.app.reload_for_shots();
+    assert!(d.app.open.is_some());
+    assert_eq!(d.app.project.dirty_count(), 1);
+}
+
+#[test]
+fn review_conflict_requires_the_displayed_revision() {
+    let (root, scene, _) = conflicted("displayed");
+    let mut d = Desk::open(root, 120, 35);
+    d.app.open_conflicts();
+    d.key(KeyCode::Enter);
+    fs::write(&scene, "A third unseen revision.").unwrap();
+    d.app.sync_tick();
+    d.key(KeyCode::Enter);
+    assert_eq!(
+        fs::read_to_string(scene).unwrap(),
+        "A third unseen revision."
+    );
+    assert!(matches!(d.app.overlay, Overlay::Settle { .. }));
+}
+
+#[test]
+fn review_partial_settlement_can_be_undone() {
+    let (root, scene, copy) = conflicted("partial-settle");
+    let old = fs::read_to_string(&scene).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.app.open_conflicts();
+    d.key(KeyCode::Enter);
+    let bin = project::trash_dir(&root);
+    if bin.is_dir() {
+        fs::remove_dir_all(&bin).unwrap();
+    }
+    fs::write(bin, "blocked").unwrap();
+    d.key(KeyCode::Enter);
+    assert!(copy.exists());
+    assert!(!d.app.msg.contains("left both as they were"));
+    d.ctrl('z');
+    assert_eq!(fs::read_to_string(scene).unwrap(), old);
+}
+
+#[test]
+fn review_restoring_metadata_is_one_undo_step() {
+    let root = book("restore-metadata", true);
+    let scene = first_scene(&root);
+    let old = fs::read_to_string(&scene).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    grimoire_core::history::snapshot(
+        &root,
+        &scene,
+        "---\ntitle: Earlier\ncompile: false\n---\n\nEarlier draft.\n",
+        None,
+    )
+    .unwrap();
+    d.app.open_history();
+    d.key(KeyCode::Enter);
+    let n = &d.app.project.nodes[d.app.open.unwrap()];
+    assert!(!n.compile);
+    assert_eq!(n.title, "Earlier");
+    d.ctrl('z');
+    assert_eq!(fs::read_to_string(&scene).unwrap(), old);
+    assert!(d.app.project.nodes[d.app.open.unwrap()].compile);
+}
+
+#[test]
+fn review_failed_history_keeps_original_until_retry() {
+    let root = book("failed-history", true);
+    let scene = first_scene(&root);
+    let old = fs::read_to_string(&scene).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    let h = root.join(".grimoire/history");
+    if h.is_dir() {
+        fs::remove_dir_all(&h).unwrap();
+    }
+    fs::write(&h, "blocked").unwrap();
+    d.key(KeyCode::Tab);
+    d.typed("new words");
+    assert!(!d.app.commit_saves());
+    assert_eq!(fs::read_to_string(&scene).unwrap(), old);
+    fs::remove_file(h).unwrap();
+    assert!(d.app.commit_saves());
+    assert!(
+        grimoire_core::history::versions(&root, &scene)
+            .iter()
+            .any(|v| v.text == old)
+    );
+}
+
+fn confirm_book_replace(d: &mut Desk) {
+    d.app.open_find_book("oldname".into());
+    if let Overlay::FindBook { confirm, with, .. } = &mut d.app.overlay {
+        *confirm = true;
+        *with = Some("newname".into());
+    }
+    d.key(KeyCode::Char('y'));
+}
+
+#[test]
+fn review_replace_counts_pending_scenes() {
+    let root = book("pending-replace", true);
+    let scene = first_scene(&root);
+    fs::write(&scene, "oldname").unwrap();
+    let mut d = Desk::open(root, 120, 35);
+    fs::remove_file(&scene).unwrap();
+    confirm_book_replace(&mut d);
+    assert!(d.app.msg.contains("pending"), "{}", d.app.msg);
+    assert!(d.app.msg.contains("0 saved"), "{}", d.app.msg);
+}
+
+#[test]
+fn review_bulk_replace_requires_every_before_copy() {
+    let root = book("history-replace", true);
+    let scene = first_scene(&root);
+    fs::write(&scene, "oldname").unwrap();
+    let other = scene.with_file_name("02-Other.md");
+    fs::write(&other, "oldname").unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    let h = grimoire_core::history::dir_for(&root, &other);
+    fs::create_dir_all(h.parent().unwrap()).unwrap();
+    fs::write(h, "blocked").unwrap();
+    confirm_book_replace(&mut d);
+    assert_eq!(d.app.project.dirty_count(), 0);
+    assert_eq!(d.app.editor.text(), "oldname");
+    assert!(d.app.msg.contains("history"));
+}
+
+#[cfg(unix)]
+#[test]
+fn review_partial_trash_preserves_survivor_origin() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = book("partial-trash", true);
+    let original = first_scene(&root).parent().unwrap().to_owned();
+    let item = project::trash(&root, &original).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    fs::set_permissions(&item, fs::Permissions::from_mode(0o555)).unwrap();
+    d.app.start_empty_trash();
+    d.key(KeyCode::Char('y'));
+    fs::set_permissions(&item, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(project::trashed_from(&root, &item), Some(original));
+    assert!(d.app.msg.contains("couldn't"), "{}", d.app.msg);
+}
+
+#[test]
+fn review_unchanged_sync_does_not_recount_prose() {
+    let mut d = Desk::open(book("sync-count", true), 120, 35);
+    let mut reads = 0;
+    d.app.sync_tick_counted(|p, i| {
+        reads += 1;
+        p.nodes[i].words()
+    });
+    assert_eq!(reads, 0);
+}
+
+#[test]
+fn review_matching_words_share_one_paragraph() {
+    let root = book("find-memory", true);
+    fs::write(first_scene(&root), "needle ".repeat(512)).unwrap();
+    let d = Desk::open(root, 120, 35);
+    let p = &d.app.project;
+    let hits = grimoire_core::search::book(p, &p.parents(), "needle", Default::default());
+    assert_eq!(hits.len(), 512);
+    assert!(
+        hits.iter()
+            .all(|hit| hit.text.as_ptr() == hits[0].text.as_ptr())
+    );
+}
+
+#[test]
+fn review_large_scene_undo_uses_a_byte_budget() {
+    let text = "a".repeat(512 * 1024);
+    let mut e = grimoire_core::editor::Editor::from_text(&text);
+    for i in 0..48 {
+        e.set_text(&format!("{text}{i}"));
+    }
+    let mut steps = 0;
+    while e.undo() {
+        steps += 1;
+    }
+    assert!((1..=32).contains(&steps), "kept {steps} full copies");
+}
+
+#[cfg(unix)]
+#[test]
+fn review_cleanup_releases_frame_keyboard_and_cursor() {
+    let mut out = Vec::new();
+    reset_terminal_modes(&mut out, true);
+    let s = String::from_utf8(out).unwrap();
+    for mode in ["\x1b[?2026l", "\x1b[<1u", "\x1b[?25h", "\x1b[?2004l"] {
+        assert!(s.contains(mode), "missing {mode:?}");
+    }
+    let mut plain = Vec::new();
+    reset_terminal_modes(&mut plain, false);
+    assert!(!String::from_utf8(plain).unwrap().contains("\x1b[<1u"));
+}
+
+#[test]
+fn review_storage_location_never_claims_a_completed_sync() {
+    let mut d = Desk::open(book("sync-location", true), 100, 32);
+    d.app.open_kept();
+    d.draw();
+    assert!(d.shows("Sync status unknown"), "{}", d.rows().join("\n"));
+    d.app.cloud = Some(grimoire_core::cloud::Client::Dropbox);
+    d.draw();
+    assert!(d.shows("Dropbox folder"));
+    assert!(d.shows("Sync status unknown"));
+}
+
+#[test]
+fn review_narrow_status_keeps_navigation_and_full_error() {
+    let mut d = Desk::open(book("narrow-status", false), 80, 24);
+    d.app.msg = format!(
+        "Could not save {}. Copy your draft to safety.",
+        "long folder name ".repeat(15)
+    );
+    d.draw();
+    let bar = d.status();
+    for hint in ["Esc menu", "F1 help", "F10"] {
+        assert!(bar.contains(hint), "{bar}");
+    }
+    d.key(KeyCode::F(10));
+    assert!(
+        d.shows("Copy your draft to") && d.shows("safety."),
+        "{}",
+        d.rows().join("\n")
+    );
+    d.key(KeyCode::Esc);
+    assert!(matches!(d.app.overlay, Overlay::None));
+}
+
+#[test]
+fn review_later_history_failure_keeps_the_new_draft_pending() {
+    let root = book("late-history", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Tab);
+    d.typed("first");
+    assert!(d.app.commit_saves());
+    let original = fs::read_to_string(&scene).unwrap();
+    let h = root.join(".grimoire/history");
+    fs::rename(&h, root.join(".grimoire/earlier-history")).unwrap();
+    fs::write(&h, "unavailable").unwrap();
+    d.typed(" second");
+    assert!(!d.app.commit_saves());
+    assert_eq!(fs::read_to_string(scene).unwrap(), original);
+    assert!(d.app.editor.text().contains("second"));
 }

@@ -61,9 +61,11 @@ impl App {
             }
             Overlay::Find { .. } | Overlay::FindBook { .. } => "find",
             Overlay::Create { .. } | Overlay::Rename { .. } | Overlay::Confirm { .. } => "outline",
-            Overlay::Help { .. } | Overlay::Palette { .. } | Overlay::About | Overlay::Donate => {
-                "getting-started"
-            }
+            Overlay::Help { .. }
+            | Overlay::Palette { .. }
+            | Overlay::About
+            | Overlay::StatusMessage { .. }
+            | Overlay::Donate => "getting-started",
             Overlay::None => match self.focus {
                 Focus::Tree => "outline",
                 Focus::Editor if self.focus_mode => "focus",

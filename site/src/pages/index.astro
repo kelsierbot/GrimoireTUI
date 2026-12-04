@@ -543,7 +543,7 @@ const DEFAULT_THEME = 'Rainbow';
         <span class="pos" id="pos">1/{flat.length}</span>
         <span class="keys-hint">
           <span class="hint"><kbd>j</kbd>/<kbd>k</kbd> move</span>
-          <span class="hint"><kbd>Tab</kbd> pane</span>
+          <span class="hint"><kbd>Tab</kbd> next control</span>
           <span class="hint"><kbd>t</kbd> theme</span>
           <span class="hint"><kbd>g</kbd> github</span>
         </span>
@@ -582,12 +582,12 @@ const DEFAULT_THEME = 'Rainbow';
 
       tabs.forEach((t, n) => t.addEventListener('click', () => { setPane('tree'); show(n, true); }));
 
-      let pane = 'doc';
       function setPane(p) {
-        pane = p;
         tree.dataset.focused = String(p === 'tree');
         doc.dataset.focused = String(p === 'doc');
       }
+      tree.addEventListener('focusin', () => setPane('tree'));
+      doc.addEventListener('focusin', () => setPane('doc'));
       setPane('doc');
 
       addEventListener('keydown', (e) => {
@@ -595,13 +595,11 @@ const DEFAULT_THEME = 'Rainbow';
         const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
         if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
 
-        if (e.key === 'Tab') { e.preventDefault(); setPane(pane === 'tree' ? 'doc' : 'tree'); return; }
         if (e.key === 'g') { location.href = REPO; return; }
 
         const down = e.key === 'j' || e.key === 'ArrowDown';
         const up = e.key === 'k' || e.key === 'ArrowUp';
-        if (down || up) {
-          if (pane === 'doc' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) return; // let it scroll
+        if ((down || up) && tabs.includes(e.target)) {
           e.preventDefault();
           setPane('tree');
           show(i + (down ? 1 : -1), true);

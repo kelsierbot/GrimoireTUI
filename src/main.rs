@@ -119,6 +119,8 @@ fn main() -> Result<()> {
         println!("  grimoire import <draft>     bring in a draft (Word, Markdown or");
         println!("                              text) as a new book beside it");
         println!("  grimoire where              say where your book is kept");
+        println!("  A failed PDF export reports failure. Any Word file is kept.");
+        println!("  Save copies outside the book. Download online-only files first.");
         println!("  grimoire copy [dir]         the whole book as one .zip, to keep or");
         println!("                              send; add --to <folder> to choose where");
         println!("  grimoire <copy.zip>         open a copy as a book of its own");
@@ -165,7 +167,7 @@ fn main() -> Result<()> {
         let copies = grimoire_core::shelf::copies_dir(&grimoire_core::shelf::home());
         match grimoire_core::shelf::newest_copy(&copies, &title, &root) {
             Some((file, _)) => println!("  newest copy: {}", file.display()),
-            None => println!("  no copy saved yet · grimoire copy makes one"),
+            None => println!("  no verified copy from this folder yet · grimoire copy makes one"),
         }
         return Ok(());
     }
@@ -302,43 +304,63 @@ fn main() -> Result<()> {
     // Mouse capture goes in a call of its own, first. Windows refuses the
     // keyboard flags outright, and inside one execute! that error would stop
     // the mouse being turned on at all.
+    let mut modes = DeskTerminalModes { enhanced: false };
     let _ = execute!(std::io::stdout(), EnableMouseCapture);
     // A paste arrives as one piece instead of a burst of keystrokes, so it
     // lands as one undo step. Windows' legacy console refuses this; that's fine.
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
-    let _ = execute!(
+    modes.enhanced = execute!(
         std::io::stdout(),
-        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES),
-    );
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+    )
+    .is_ok();
     app.super_keys = cmd_is_reachable();
 
     shutdown::install();
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run(&mut terminal, &mut app)
     }));
-    let res = match res {
-        Ok(r) => r,
-        Err(_) => {
-            // ratatui's panic hook has already put the terminal back and
-            // printed the panic. Keep every unsaved word before leaving.
-            app.rescue();
-            let _ = execute!(
-                std::io::stdout(),
-                DisableBracketedPaste,
-                DisableMouseCapture
-            );
-            ratatui::restore();
-            eprintln!("\nGrimoire hit a bug and closed. Anything unsaved was kept, and will be");
-            eprintln!("offered back the next time you open this book.");
-            std::process::exit(101);
+    drop(modes);
+    match res {
+        Ok(Ok(())) => Ok(()),
+        other => {
+            let kept = app.rescue();
+            let recovery = if kept {
+                "Unsaved drafts were kept in recovery."
+            } else {
+                "Recovery could not keep every draft. Check the scene files and recovery folder."
+            };
+            match other {
+                Ok(Err(error)) => Err(error.context(recovery)),
+                Err(_) => {
+                    eprintln!("Grimoire hit a bug and closed. {recovery}");
+                    std::process::exit(101);
+                }
+                Ok(Ok(())) => Ok(()),
+            }
         }
-    };
+    }
+}
 
-    let _ = execute!(std::io::stdout(), DisableBracketedPaste);
-    let _ = execute!(std::io::stdout(), DisableMouseCapture);
-    let _ = execute!(std::io::stdout(), PopKeyboardEnhancementFlags);
-    ratatui::restore();
-    res
+struct DeskTerminalModes {
+    enhanced: bool,
+}
+impl Drop for DeskTerminalModes {
+    fn drop(&mut self) {
+        reset_terminal_modes(&mut std::io::stdout(), self.enhanced);
+        ratatui::restore();
+    }
+}
+
+fn reset_terminal_modes(out: &mut impl std::io::Write, enhanced: bool) {
+    use ratatui::crossterm::{cursor::Show, terminal::EndSynchronizedUpdate};
+    let _ = execute!(out, EndSynchronizedUpdate);
+    let _ = execute!(out, DisableBracketedPaste);
+    let _ = execute!(out, DisableMouseCapture);
+    if enhanced {
+        let _ = execute!(out, PopKeyboardEnhancementFlags);
+    }
+    let _ = execute!(out, Show);
 }
 
 const EXPORT_USAGE: &str = "grimoire export [dir] [--docx] [--pdf] [--paperback [--trim 6x9]] \
@@ -458,9 +480,7 @@ fn export_command(mut args: impl Iterator<Item = String>) -> Result<()> {
     for f in &out.files {
         println!("Wrote {}", pretty(f));
     }
-    if let Some(why) = &out.pdf_error {
-        eprintln!("No PDF: {why}");
-    }
+
     for n in &out.notes {
         eprintln!("{n}");
     }
@@ -481,6 +501,12 @@ fn export_command(mut args: impl Iterator<Item = String>) -> Result<()> {
         manuscript::commas(manuscript::rounded_words(out.words)),
         plural(out.pages, "page")
     );
+    if let Some(why) = out.pdf_error {
+        anyhow::bail!("No PDF: {why}");
+    }
+    if paperback && !out.notes.is_empty() {
+        anyhow::bail!("Paperback PDF was not written");
+    }
     Ok(())
 }
 
@@ -654,8 +680,9 @@ fn cmd_is_reachable() -> bool {
 fn draw_frame(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
     use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
     execute!(terminal.backend_mut(), BeginSynchronizedUpdate)?;
-    terminal.hide_cursor()?;
-    let drawn = terminal.draw(|f| ui::draw(f, app)).map(|_| ());
+    let drawn = terminal
+        .hide_cursor()
+        .and_then(|()| terminal.draw(|f| ui::draw(f, app)).map(|_| ()));
     // Always handed back, or a terminal would go on holding the screen.
     execute!(terminal.backend_mut(), EndSynchronizedUpdate)?;
     drawn?;
@@ -1060,7 +1087,16 @@ fn on_key(app: &mut App, k: KeyEvent, confirm_quit: &mut bool) -> bool {
 /// Grimoire open and arms `armed`, so the next Ctrl-Q leaves anyway — the
 /// words that couldn't be written are in recovery by then.
 fn quit_or_arm(app: &mut App, armed: &mut bool) -> bool {
-    if *armed || app.try_quit() {
+    if app.try_quit() {
+        return true;
+    }
+    if !app.rescue() {
+        *armed = false;
+        app.msg = "Couldn't save or keep a recovery copy. Copy your text elsewhere before closing."
+            .into();
+        return false;
+    }
+    if *armed {
         return true;
     }
     *armed = true;

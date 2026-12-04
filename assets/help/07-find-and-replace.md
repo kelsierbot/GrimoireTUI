@@ -28,3 +28,5 @@ The bar shows which is on.
 ## Undoing a replace
 
 A replace across the whole book, of one match or all of them, is **one step**: `Ctrl-Z` puts every scene back (from the outline, or from the page if you haven't typed since). Each scene's previous version also goes to its history first.
+
+Book-wide replace first keeps every changed scene in history. If a file cannot be saved, the desk counts the scenes saved and those still pending or in conflict copies. Save again to retry pending edits. Undo still covers the group.

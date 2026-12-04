@@ -27,6 +27,7 @@ use grimoire_core::search;
 use grimoire_core::sessions;
 use grimoire_core::settings::Settings;
 use grimoire_core::spell;
+use grimoire_core::sync::{self, Fingerprint, SaveOutcome};
 
 mod aids;
 pub(crate) mod overlays;
@@ -526,6 +527,8 @@ pub enum Overlay {
     /// One copy, shown beside its scene: take it, keep the scene, or keep both.
     Settle {
         copy: PathBuf,
+        original_seen: Option<Fingerprint>,
+        copy_seen: Option<Fingerprint>,
         sel: usize,
     },
     /// The help: a topic list and the article picked from it. Typing
@@ -533,6 +536,10 @@ pub enum Overlay {
     /// it was opened over, put back when it closes.
     /// Which version this is and who made it.
     About,
+    StatusMessage {
+        text: String,
+        scroll: usize,
+    },
     /// Supporting Grimoire's development, on Ko-fi.
     Donate,
     Help {
@@ -1001,6 +1008,17 @@ impl App {
             6 => self.music.send(music::Cmd::Next),
             7 => self.open_player(),
             8 => self.spelling(),
+            10 => {
+                let text = if self.msg.is_empty() {
+                    match &self.save_state {
+                        SaveState::Failed(s) | SaveState::Waiting(s) => s.clone(),
+                        _ => "No current message.".into(),
+                    }
+                } else {
+                    self.msg.clone()
+                };
+                self.overlay = Overlay::StatusMessage { text, scroll: 0 };
+            }
             _ => {}
         }
     }
@@ -1078,6 +1096,28 @@ impl App {
         );
     }
 
+    fn park_editor_history(&mut self, path: PathBuf) {
+        const STASH_BYTES: usize = 16 * 1024 * 1024;
+        self.undo_stash.insert(path, self.editor.take_history());
+        while self
+            .undo_stash
+            .values()
+            .map(editor::History::bytes)
+            .sum::<usize>()
+            > STASH_BYTES
+        {
+            let Some(oldest) = self
+                .undo_stash
+                .iter()
+                .min_by_key(|(_, h)| h.parked_at())
+                .map(|(p, _)| p.clone())
+            else {
+                break;
+            };
+            self.undo_stash.remove(&oldest);
+        }
+    }
+
     fn open_scene(&mut self, idx: usize) {
         self.flush();
         // Always the file as it is now: something else may have written it
@@ -1094,7 +1134,7 @@ impl App {
         // Park this scene's undo so coming back to it still undoes.
         if let Some(i) = self.open {
             let path = self.project.nodes[i].path.clone();
-            self.undo_stash.insert(path, self.editor.take_history());
+            self.park_editor_history(path);
         }
         self.editor = Editor::from_text(&self.project.nodes[idx].body);
         if let Some(h) = self.undo_stash.remove(&self.project.nodes[idx].path) {
@@ -1139,10 +1179,39 @@ impl App {
         // goes into history, so "how it was this morning" is never lost.
         for &i in &dirty {
             let path = self.project.nodes[i].path.clone();
-            if self.pre_snapshotted.insert(path.clone())
-                && let Ok(old) = fs::read_to_string(&path)
-            {
-                let _ = history::snapshot(&root, &path, &old, None);
+            let protect = (|| -> Result<()> {
+                if !self.pre_snapshotted.contains(&path) {
+                    let Ok(old) = fs::read_to_string(&path) else {
+                        return Ok(());
+                    };
+                    history::snapshot(&root, &path, &old, None)?;
+                    self.pre_snapshotted.insert(path.clone());
+                }
+                history::snapshot(
+                    &root,
+                    &path,
+                    &self.project.nodes[i].file_text(),
+                    Some(history::GAP),
+                )?;
+                Ok(())
+            })();
+            if let Err(e) = protect {
+                let mut kept = true;
+                for &j in &dirty {
+                    let n = &self.project.nodes[j];
+                    kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
+                }
+                let advice = if kept {
+                    "Drafts are in recovery. Retry Save."
+                } else {
+                    "Keep this desk open and copy your drafts."
+                };
+                self.msg = format!(
+                    "Couldn't keep history for {}: {e}. {advice}",
+                    self.project.nodes[i].title
+                );
+                self.save_state = SaveState::Failed(self.msg.clone());
+                return false;
             }
         }
         let report = self.project.save_dirty();
@@ -1157,7 +1226,13 @@ impl App {
         // closes before the file comes back.
         for &i in &report.waiting {
             let n = &self.project.nodes[i];
-            let _ = recovery::keep(&root, &n.path, &n.file_text());
+            if let Err(error) = recovery::keep(&root, &n.path, &n.file_text()) {
+                let why = format!("couldn't keep {} in recovery: {error}", n.title);
+                self.save_state = SaveState::Failed(why.clone());
+                self.msg =
+                    format!("{why}. Keep this desk open and copy your words somewhere safe.");
+                return false;
+            }
         }
         let notes_changed = report
             .saved
@@ -1165,7 +1240,6 @@ impl App {
             .any(|&i| !self.project.nodes[i].in_manuscript);
         for &i in &report.saved {
             let n = &self.project.nodes[i];
-            let _ = history::snapshot(&root, &n.path, &n.file_text(), Some(history::GAP));
             recovery::clear(&root, &n.path);
         }
         if notes_changed || (self.codex.is_some() && !report.saved.is_empty()) {
@@ -1271,6 +1345,10 @@ impl App {
     /// day's starting point by the same amount, so "today" doesn't change.
     fn keep_today(&mut self, before: usize) {
         let after = self.project.total_words();
+        self.adjust_baseline(before, after);
+    }
+
+    fn adjust_baseline(&mut self, before: usize, after: usize) {
         if after != before {
             self.set_baseline((self.baseline + after).saturating_sub(before));
             if let Some(s) = &mut self.sprint {
@@ -1318,6 +1396,12 @@ impl App {
     /// [`Project::check_disk`]. Nothing written elsewhere is overwritten, and
     /// nothing unsaved here is dropped: it's parked beside the scene instead.
     pub fn sync_tick(&mut self) {
+        self.sync_tick_counted(|p, i| p.nodes[i].words());
+    }
+    pub(crate) fn sync_tick_counted(
+        &mut self,
+        mut word_count: impl FnMut(&Project, usize) -> usize,
+    ) {
         let due = self
             .last_disk_check
             .is_none_or(|t| t.elapsed() >= DISK_CHECK);
@@ -1326,14 +1410,21 @@ impl App {
             self.flush();
             let mut notes_changed = false;
             for i in 0..self.project.nodes.len() {
-                let before = self.project.total_words();
+                let node = &self.project.nodes[i];
+                let before = (node.kind == Kind::Scene
+                    && node.in_manuscript
+                    && !node.parked
+                    && (node.seen.is_none() || node.disk.unavailable.is_some()))
+                .then(|| word_count(&self.project, i));
                 // An error is a file caught mid-write by a sync client: next time.
                 if let Ok(change) = self.project.check_disk(i, false) {
                     notes_changed |=
                         change != DiskChange::Same && !self.project.nodes[i].in_manuscript;
                     // A scene downloading isn't writing: "today" doesn't move.
-                    if change == DiskChange::Available {
-                        self.keep_today(before);
+                    if change == DiskChange::Available
+                        && let Some(before) = before
+                    {
+                        self.adjust_baseline(before, word_count(&self.project, i));
                     }
                     self.take_disk_change(i, change);
                 }
@@ -1491,8 +1582,9 @@ impl App {
 
     /// Last resort after a crash: keep every unsaved scene in recovery rather
     /// than trusting a half-broken state to write the real files.
-    pub fn rescue(&mut self) {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.flush()));
+    pub fn rescue(&mut self) -> bool {
+        let mut kept =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.flush())).is_ok();
         let root = self.project.root.clone();
         for n in self
             .project
@@ -1500,8 +1592,9 @@ impl App {
             .iter()
             .filter(|n| n.dirty && n.kind == Kind::Scene)
         {
-            let _ = recovery::keep(&root, &n.path, &n.file_text());
+            kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
         }
+        kept
     }
 
     // ---- undo, cut and paste -------------------------------------------
@@ -2164,7 +2257,13 @@ impl App {
         let text = lines.join("\n");
         let root = self.project.root.clone();
         let path = self.project.nodes[i].path.clone();
-        let _ = history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None);
+        if let Err(e) = history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None) {
+            self.msg = format!(
+                "Couldn't keep history for {}: {e}. Replace stopped before changing any scene.",
+                path.display()
+            );
+            return;
+        }
         if self.open == Some(i) {
             self.editor.set_text(&text);
         }
@@ -2216,6 +2315,7 @@ impl App {
         self.flush();
         let root = self.project.root.clone();
         let mut changed = Vec::new();
+        let mut planned = Vec::new();
         let mut total = 0;
         for i in 0..self.project.nodes.len() {
             if self.project.nodes[i].kind != Kind::Scene
@@ -2231,7 +2331,18 @@ impl App {
             }
             // Every scene's version from before goes into its history.
             let path = self.project.nodes[i].path.clone();
-            let _ = history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None);
+            if let Err(e) =
+                history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None)
+            {
+                self.msg = format!(
+                    "Couldn't keep history for {}: {e}. Replace stopped before changing any scene.",
+                    path.display()
+                );
+                return;
+            }
+            planned.push((i, path, before, text, n));
+        }
+        for (i, path, before, text, n) in planned {
             if self.open == Some(i) {
                 self.editor.set_text(&text);
             }
@@ -2241,12 +2352,29 @@ impl App {
             total += n;
         }
         let scenes = changed.len();
-        self.commit_saves();
+        let ok = self.commit_saves();
+        let pending: Vec<_> = changed
+            .iter()
+            .filter_map(|(path, _, after)| {
+                let n = self.project.nodes.iter().find(|n| &n.path == path)?;
+                (n.dirty || &n.body != after).then(|| n.title.clone())
+            })
+            .collect();
         if scenes > 0 {
             self.record(TreeStep::Replaced {
                 what: format!("replace “{query}” with “{with}”"),
                 scenes: changed,
             });
+        }
+        if !pending.is_empty() || !ok {
+            self.msg = format!(
+                "{} saved, {} pending or in conflict copies. {}. {}",
+                scenes - pending.len(),
+                pending.len(),
+                pending.first().map(String::as_str).unwrap_or("Check Save"),
+                self.msg
+            );
+            return;
         }
         let m = self.mod_label();
         self.msg = format!(
@@ -2276,14 +2404,15 @@ impl App {
                 } else {
                     (before, after)
                 };
-                let now = std::fs::read_to_string(path).unwrap_or_default();
-                if &now != expect {
+                if !matches!(
+                    sync::save_guarded(path, write, Some(Fingerprint::of(expect)))?,
+                    SaveOutcome::Written
+                ) {
                     anyhow::bail!(
                         "{} has changed since",
                         path.file_name().unwrap_or_default().to_string_lossy()
                     );
                 }
-                project::write_atomic(path, write)?;
             }
             Ok(())
         };
@@ -3332,17 +3461,45 @@ impl App {
         let Some(idx) = self.project.nodes.iter().position(|n| n.path == scene) else {
             return;
         };
-        // What's there now goes into history first, so restoring is undoable
-        // from the history list as well as with Ctrl-Z.
-        let _ = history::snapshot(&root, scene, &self.project.nodes[idx].file_text(), None);
-        let (front, body) = grimoire_core::project::split_frontmatter(text);
-        if self.open != Some(idx) {
-            self.open_scene(idx);
+        if !self.commit_saves() || self.project.nodes[idx].dirty {
+            return;
         }
-        self.project.nodes[idx].front = front;
-        self.editor.set_text(&body);
-        self.flush();
-        self.mark_changed(idx);
+        let restore = || -> Result<String> {
+            let before = fs::read_to_string(scene)?;
+            let seen = Some(Fingerprint::of(&before));
+            anyhow::ensure!(
+                seen == self.project.nodes[idx].seen,
+                "scene changed. Read it again"
+            );
+            history::snapshot(&root, scene, &before, None)?;
+            anyhow::ensure!(
+                matches!(sync::save_guarded(scene, text, seen)?, SaveOutcome::Written),
+                "scene changed. Read it again"
+            );
+            Ok(before)
+        };
+        let before = match restore() {
+            Ok(before) => before,
+            Err(e) => {
+                self.msg = format!("Couldn't restore {}: {e}", scene.display());
+                return;
+            }
+        };
+        self.record(TreeStep::Settled {
+            what: "restore scene version".into(),
+            moves: vec![],
+            texts: vec![(scene.to_owned(), before, text.to_owned())],
+            links: false,
+        });
+        if let Err(e) = self.reload_tree() {
+            self.msg = format!("Restored on disk. Couldn't refresh: {e}");
+            return;
+        }
+        if let Some(i) = self.project.nodes.iter().position(|n| n.path == scene)
+            && self.open != Some(i)
+        {
+            self.open_scene(i);
+        }
         self.focus = Focus::Editor;
         self.msg = format!("restored · {}Z undoes it", self.mod_label());
     }
@@ -3572,7 +3729,7 @@ impl App {
             .find(|n| n.path == path)
             .map(|n| n.title.clone())
             .unwrap_or_default();
-        let to = match project::rename(&path, &name) {
+        let (to, pending) = match project::rename_with_links(&path, &name) {
             Ok(p) => p,
             Err(e) => {
                 self.msg = format!("couldn't rename it: {e}");
@@ -3595,6 +3752,10 @@ impl App {
                 self.sel = pos;
             }
             self.msg = format!("renamed to {}", self.project.nodes[i].title);
+            for file in pending {
+                self.msg
+                    .push_str(&format!(" · check links in {}", file.display()));
+            }
         }
     }
 
@@ -3665,22 +3826,14 @@ impl App {
         let open_path = self.open.map(|i| self.project.nodes[i].path.clone());
         if let Some(open) = open_path.filter(|p| p.starts_with(&path)) {
             // Its undo goes with it, so Ctrl-Z on the delete brings that back too.
-            self.undo_stash.insert(open, self.editor.take_history());
+            self.park_editor_history(open);
             self.open = None;
             self.editor = Editor::from_text("");
             self.focus = Focus::Tree;
         }
         let emptying = path == project::trash_dir(&root);
         let done = if emptying {
-            // The Trash itself stays; everything in it goes, and its record
-            // of where things came from with them.
-            let mut gone = Ok(());
-            for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
-                if let Err(e) = project::destroy(&entry.path()) {
-                    gone = Err(e);
-                }
-            }
-            gone.map(|_| {
+            project::empty_trash(&root).map(|_| {
                 self.undo_stash.retain(|p, _| !p.starts_with(&path));
                 String::new()
             })
@@ -3737,7 +3890,12 @@ impl App {
                     format!("deleted {name}{where_to}")
                 };
             }
-            Err(e) => self.msg = format!("couldn't delete it: {e}"),
+            Err(e) => {
+                if emptying {
+                    let _ = self.reload_tree();
+                }
+                self.msg = format!("couldn't delete it: {e}");
+            }
         }
     }
 
@@ -3814,7 +3972,13 @@ impl App {
         if !stranded.is_empty() {
             self.msg = Self::stranded_note(&stranded);
         }
-        self.project = Project::load(&root)?;
+        let next = Project::load(&root)?;
+        for old in &unsaved {
+            if !next.nodes.iter().any(|n| n.path == old.path) {
+                recovery::keep(&root, &old.path, &old.file_text())?;
+            }
+        }
+        self.project = next;
         for n in &mut self.project.nodes {
             if let Some(&(_, open)) = collapsed.iter().find(|(p, _)| *p == n.path) {
                 n.expanded = open;
@@ -3823,20 +3987,13 @@ impl App {
         self.parents = self.project.parents();
         self.open = open_path.and_then(|p| self.project.nodes.iter().position(|n| n.path == p));
         for old in unsaved {
-            match self.project.nodes.iter().position(|n| n.path == old.path) {
-                Some(i) => {
-                    let n = &mut self.project.nodes[i];
-                    n.front = old.front;
-                    n.body = old.body;
-                    n.seen = old.seen;
-                    n.stat = None;
-                    self.mark_changed(i);
-                }
-                // Gone from where it was: keep its words where the next launch
-                // looks for them rather than let them drop.
-                None => {
-                    let _ = recovery::keep(&root, &old.path, &old.file_text());
-                }
+            if let Some(i) = self.project.nodes.iter().position(|n| n.path == old.path) {
+                let n = &mut self.project.nodes[i];
+                n.front = old.front;
+                n.body = old.body;
+                n.seen = old.seen;
+                n.stat = None;
+                self.mark_changed(i);
             }
         }
         // Nothing unsaved in the editor, and the file says something else (a

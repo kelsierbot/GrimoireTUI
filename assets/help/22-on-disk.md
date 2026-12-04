@@ -46,3 +46,15 @@ A note can have `aliases` too. Grimoire only changes the one line it means to, s
 ## Your settings
 
 Kept in `~/.config/grimoire/`: `settings.toml`, `theme.toml`, `music.toml`, and your every-book spelling list, `dictionary.txt`.
+
+Moving a phone shelf across storage volumes keeps the source books. The new shelf receives complete copies. Shared folders linked inside a book stay at their original paths.
+
+Scene saves keep private file permissions. A version displaced during the final save stays beside the scene so you can compare both texts.
+
+Book ZIPs include empty folders and recovery drafts. Store them outside the book.
+
+EPUB and Markdown samples have the scope in their names inside exports. They can sit beside the whole book.
+
+Ordinary prose between two Markdown rules stays on the page. Grimoire reads the opening block as metadata when it holds fields. Reordering sections also works with a sections list spread over several lines in novel.toml.
+
+On a shared computer, replacing a scene keeps its file access rules. If the desk cannot preserve those rules, the save stops.

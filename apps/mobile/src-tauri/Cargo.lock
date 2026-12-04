@@ -1148,7 +1148,7 @@ dependencies = [
 
 [[package]]
 name = "grimoire-app"
-version = "0.3.4"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1159,17 +1159,20 @@ dependencies = [
 
 [[package]]
 name = "grimoire-core"
-version = "0.3.4"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "chrono",
  "flate2",
+ "libc",
+ "roxmltree",
  "serde",
- "serde_json",
  "similar",
  "spellbook",
  "toml 1.1.6+spec-1.1.0",
+ "unicode-normalization",
  "unicode-width",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
@@ -1765,10 +1768,11 @@ dependencies = [
 
 [[package]]
 name = "libredox"
-version = "0.1.24"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6480ccc157a1389bb2e4891b24751b0f798ba640d22386f23143fbcc89da195a"
+checksum = "391290121bad3d37fbddad76d8f5d1c1c314cfc646d143d7e07a3086ddff0ce3"
 dependencies = [
+ "bitflags 2.13.2",
  "libc",
 ]
 
@@ -2549,6 +2553,15 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
+]
+
+[[package]]
+name = "roxmltree"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1964b10c76125c36f8afe190065a4bf9a87bf324842c05701330bba9f1cacbb"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -3721,6 +3734,15 @@ name = "unicode-ident"
 version = "1.0.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fd4f6878c9cb28d874b009da9e8d183b5abc80117c40bbd187a1fde336be6e8"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"

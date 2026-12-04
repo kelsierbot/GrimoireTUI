@@ -11,7 +11,7 @@ A book isn't one file. It's a **folder of plain text files**: every scene and ev
 *Esc › This book › Where this book is kept…* (or *Where this book is kept* in `Ctrl-K`) shows:
 
 - the folder this book is, how many files it is, and how much room it takes;
-- whether it's in a synced folder, or only on this computer;
+- which sync folder the desk recognizes. Check the provider for upload status;
 - when you last saved a copy of it.
 
 From there:
@@ -84,3 +84,13 @@ Your music keeps playing, the Pomodoro keeps counting, and the theme stays just 
 `grimoire` on its own opens the book in the folder you're in, if you're in one. Otherwise it opens the last book you had open, so after a switch that's the one you switched to.
 
 The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, it makes **My First Book** in `Documents/Grimoire Books` and opens it on the page that shows how a book is laid out. Rename it whenever you like: it's the `title` line in the book's `novel.toml`.
+
+On a phone, moving a shelf between storage volumes copies each book. The original stays on its old volume so a late sync cannot erase words. Choose a destination outside your books. A name already in use or a linked research folder stops the transfer and tells you where to look.
+
+Copies include recovery drafts and empty chapters. Download online-only scenes first. Keep the backup folder outside the book. A copy can hold up to 4 GiB before compression. The last-copy date counts verified archives made from this book folder. Older archives still open.
+
+Word footnotes and endnotes follow their paragraph with a label and number. A missing note stops the import and names the note. The new book appears in its destination after all its files are ready.
+
+On the phone, New book is on every shelf. Titles appear as plain text. Pick up only offers scenes in that book’s outline.
+
+When a shelf transfer resumes, the phone checks the saved origin and every file in a completed copy. A different or incomplete book stops the transfer.

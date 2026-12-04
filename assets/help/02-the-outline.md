@@ -57,3 +57,5 @@ On a note in the notebook, `i` sets its **other names**, with commas between (*K
 - `v` shows the selected scene **beside** the one you're writing.
 - `/` finds in the whole book.
 - `t` or `F9` changes the theme.
+
+Link updates stay inside the book and skip linked folders and files. If another writer changes a file during a rename, check its links. When another desk is moving a scene, wait for it to finish and try again. If only part of Trash can be emptied, the remaining scenes keep their original locations.

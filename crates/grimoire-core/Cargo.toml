@@ -21,3 +21,9 @@ unicode-normalization = "0.1"
 # Reading a Word draft brought in as a new book.
 roxmltree = "0.21"
 
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Security_Authorization"] }

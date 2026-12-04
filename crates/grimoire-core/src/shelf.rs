@@ -80,7 +80,7 @@ pub fn unique(dir: &Path, name: &str) -> PathBuf {
     };
     let mut path = dir.join(name);
     let mut n = 2;
-    while path.exists() {
+    while path.symlink_metadata().is_ok() {
         path = dir.join(format!("{stem} {n}{ext}"));
         n += 1;
     }
@@ -96,14 +96,12 @@ pub struct Facts {
 
 /// Every file of the book, in a steady order, as (path on disk, path inside
 /// the book with `/` between folders). Grimoire's own leftovers that a copy
-/// has no use for are left out: temporary files mid-save, and the words
-/// recovery is holding (they're in the scenes once they're saved).
+/// has no use for are left out. Recovery drafts and empty folders travel with the book.
 fn files_of(root: &Path) -> Result<Vec<(PathBuf, String)>> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<()> {
         let mut entries: Vec<_> = fs::read_dir(dir)
             .with_context(|| format!("reading {}", dir.display()))?
-            .flatten()
-            .collect();
+            .collect::<std::io::Result<Vec<_>>>()?;
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let path = e.path();
@@ -116,15 +114,11 @@ fn files_of(root: &Path) -> Result<Vec<(PathBuf, String)>> {
             if name.ends_with(".tmp") || name == ".DS_Store" {
                 continue;
             }
-            if inside.first().map(String::as_str) == Some(".grimoire")
-                && inside.get(1).map(String::as_str) == Some("recovery")
-            {
-                continue;
-            }
             // A link is followed only to a file: a folder linked from
             // somewhere else isn't part of the book.
             let kind = e.file_type()?;
             if kind.is_dir() {
+                out.push((path.clone(), format!("{}/", inside.join("/"))));
                 walk(root, &path, out)?;
             } else if path.is_file() {
                 out.push((path, inside.join("/")));
@@ -140,7 +134,10 @@ fn files_of(root: &Path) -> Result<Vec<(PathBuf, String)>> {
 /// How many files the book is and how much room they take.
 pub fn facts(root: &Path) -> Facts {
     let mut f = Facts::default();
-    for (path, _) in files_of(root).unwrap_or_default() {
+    for (path, name) in files_of(root).unwrap_or_default() {
+        if name.ends_with('/') {
+            continue;
+        }
         f.files += 1;
         f.bytes += fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     }
@@ -179,6 +176,16 @@ pub fn save_copy(
     into: &Path,
     today: chrono::NaiveDate,
 ) -> Result<PathBuf> {
+    save_copy_with_limit(root, title, into, today, MOST)
+}
+
+fn save_copy_with_limit(
+    root: &Path,
+    title: &str,
+    into: &Path,
+    today: chrono::NaiveDate,
+    limit: u64,
+) -> Result<PathBuf> {
     use zip::CompressionMethod;
     use zip::write::SimpleFileOptions;
 
@@ -187,29 +194,49 @@ pub fn save_copy(
     }
     fs::create_dir_all(into).with_context(|| format!("creating {}", into.display()))?;
     let name = file_name_for(title, root);
-    let dest = unique(into, &format!("{name} {}.zip", today.format("%Y-%m-%d")));
+    if fs::canonicalize(into)?.starts_with(fs::canonicalize(root)?) {
+        bail!("choose a backup folder outside the book");
+    }
+    let basename = format!("{name} {}.zip", today.format("%Y-%m-%d"));
     let folder = root
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| name.clone());
 
     let files = files_of(root)?;
-    let tmp = into.join(format!(
-        ".{}.{}.tmp",
-        dest.file_name().unwrap_or_default().to_string_lossy(),
-        std::process::id()
-    ));
+    let tmp = crate::atomic::stage(&into.join(&basename), &[])?;
     let result = (|| -> Result<()> {
-        let out = fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        let out = fs::OpenOptions::new().write(true).open(&tmp)?;
         let mut z = zip::ZipWriter::new(std::io::BufWriter::new(out));
         let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        z.set_comment(archive_origin(root)?)?;
+        let mut total = 0;
         for (path, inside) in &files {
-            let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+            if inside.ends_with('/') {
+                z.add_directory(format!("{folder}/{inside}"), opts)?;
+                continue;
+            }
+            if let Some(real) = crate::project::icloud_stub_for(path)
+                && !real.exists()
+            {
+                bail!("download {} before saving a copy", real.display());
+            }
+            let file =
+                fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
+            let remaining = limit - total;
+            if file.metadata()?.len() > remaining {
+                bail!("the book exceeds the backup size limit");
+            }
             z.start_file(format!("{folder}/{inside}"), opts)?;
-            z.write_all(&bytes)?;
+            let copied = std::io::copy(&mut file.take(remaining + 1), &mut z)?;
+            if copied > remaining {
+                bail!("the book exceeds the backup size limit");
+            }
+            total += copied;
         }
         let mut w = z.finish()?;
         w.flush()?;
+        w.get_ref().sync_all()?;
         Ok(())
     })();
     if let Err(e) = result {
@@ -225,8 +252,27 @@ pub fn save_copy(
         let _ = fs::remove_file(&tmp);
         bail!("the copy came out incomplete, so it wasn't kept");
     }
-    fs::rename(&tmp, &dest).with_context(|| format!("naming {}", dest.display()))?;
-    Ok(dest)
+    loop {
+        let dest = unique(into, &basename);
+        match crate::atomic::publish_new(&tmp, &dest) {
+            Ok(()) => {
+                crate::atomic::sync_parent(&dest);
+                return Ok(dest);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(e).context("publishing the backup");
+            }
+        }
+    }
+}
+
+// Identify the local source without putting the writer's home path in a shared ZIP.
+fn archive_origin(root: &Path) -> Result<String> {
+    let root = fs::canonicalize(root)?;
+    let fp = crate::sync::Fingerprint::of_bytes(root.as_os_str().as_encoded_bytes());
+    Ok(format!("Grimoire source 1 {:016x}", fp.hash))
 }
 
 /// The newest copy of this book in `dir`, if there is one: its file and
@@ -236,15 +282,25 @@ pub fn newest_copy(
     title: &str,
     root: &Path,
 ) -> Option<(PathBuf, std::time::SystemTime)> {
+    let origin = archive_origin(root).ok()?;
     let lead = format!("{} ", file_name_for(title, root));
     fs::read_dir(dir)
         .ok()?
         .flatten()
         .filter(|e| {
             let n = e.file_name().to_string_lossy().to_string();
-            n.starts_with(&lead) && n.to_lowercase().ends_with(".zip")
+            let Some(dated) = n.strip_prefix(&lead).and_then(|n| n.strip_suffix(".zip")) else {
+                return false;
+            };
+            let (date, number) = dated.split_once(' ').unwrap_or((dated, "1"));
+            chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+                && number.parse::<u64>().is_ok()
         })
-        .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
+        .filter_map(|e| {
+            let zip = zip::ZipArchive::new(fs::File::open(e.path()).ok()?).ok()?;
+            (zip.comment() == origin.as_bytes())
+                .then_some((e.path(), e.metadata().ok()?.modified().ok()?))
+        })
         .max_by_key(|(_, when)| *when)
 }
 
@@ -270,9 +326,6 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
     let mut total: u64 = 0;
     for i in 0..z.len() {
         let e = z.by_index(i)?;
-        if e.is_dir() {
-            continue;
-        }
         let Some(path) = e.enclosed_name() else {
             bail!(
                 "{}: it holds a file that would land outside the book",
@@ -304,7 +357,7 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
             parts
                 .iter()
                 .position(|c| c.as_os_str() == "manuscript")
-                .filter(|&at| at <= 1 && parts.len() > at + 1)
+                .filter(|&at| at <= 1 && (parts.len() > at + 1 || p.ends_with("manuscript")))
                 .map(|at| parts[..at].iter().collect::<PathBuf>())
         })
         .with_context(not_ours)?;
@@ -319,8 +372,14 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
     let dest = unique(home, &name);
     // Unpacked beside where it's going, then named: a copy that fails
     // half-way leaves no half a book.
-    let staging = home.join(format!(".opening-{}-{}", std::process::id(), name));
-    let _ = fs::remove_dir_all(&staging);
+    let staging = loop {
+        let dir = crate::atomic::temp_path(&home.join("opening-book"));
+        match fs::create_dir(&dir) {
+            Ok(()) => break dir,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    };
     let result = (|| -> Result<()> {
         for (i, path) in &entries {
             let Ok(rel) = path.strip_prefix(&top) else {
@@ -331,14 +390,23 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
                 fs::create_dir_all(dir)?;
             }
             let mut e = z.by_index(*i)?;
-            let mut bytes = Vec::with_capacity(e.size() as usize);
-            e.read_to_end(&mut bytes)?;
-            fs::write(&to, bytes).with_context(|| format!("writing {}", to.display()))?;
+            if e.is_dir() {
+                fs::create_dir_all(&to)?;
+                continue;
+            }
+            let mut dest =
+                fs::File::create_new(&to).with_context(|| format!("writing {}", to.display()))?;
+            let size = e.size();
+            if std::io::copy(&mut (&mut e).take(size + 1), &mut dest)? != size {
+                bail!("incomplete archive entry");
+            }
+            dest.sync_all()?;
         }
         if !is_book(&staging) {
             bail!(not_ours());
         }
-        fs::rename(&staging, &dest).with_context(|| format!("naming {}", dest.display()))?;
+        crate::atomic::publish_new(&staging, &dest)
+            .with_context(|| format!("naming {}", dest.display()))?;
         Ok(())
     })();
     if let Err(e) = result {
@@ -418,6 +486,84 @@ mod tests {
     }
 
     #[test]
+    fn review_backup_contains_recovery_and_refuses_online_stubs() {
+        let d = tmp("pending-backup");
+        let root = book(&d, "book");
+        let out = d.join("backups");
+        let copy = save_copy(&root, "Book", &out, day()).unwrap();
+        let restored = open_copy(&copy, &d.join("open")).unwrap();
+        assert_eq!(
+            fs::read_to_string(restored.join(".grimoire/recovery/held.md")).unwrap(),
+            "unsaved"
+        );
+        fs::write(root.join("manuscript/.Scene.md.icloud"), "stub").unwrap();
+        assert!(save_copy(&root, "Book", &out, day()).is_err());
+    }
+
+    #[test]
+    fn review_backup_size_policy_is_symmetric() {
+        let d = tmp("size-policy");
+        let root = book(&d, "Novel");
+        let dest = d.join("Copies");
+        assert!(save_copy_with_limit(&root, "Novel", &dest, day(), 8).is_err());
+        assert_eq!(fs::read_dir(dest).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn review_empty_book_archive_round_trips() {
+        let d = tmp("empty-book");
+        let root = d.join("Novel");
+        fs::create_dir_all(root.join("manuscript/01-Act-One/01-Chapter-One")).unwrap();
+        let copy = save_copy(&root, "Novel", &d.join("backups"), day()).unwrap();
+        let restored = open_copy(&copy, &d.join("open")).unwrap();
+        assert!(
+            restored
+                .join("manuscript/01-Act-One/01-Chapter-One")
+                .is_dir()
+        );
+    }
+
+    #[test]
+    fn review_parallel_copies_never_replace_an_archive() {
+        let d = tmp("parallel-archives");
+        let root = book(&d, "Novel");
+        let out = d.join("Copies");
+        let barrier = std::sync::Barrier::new(6);
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..6)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        save_copy(&root, "Novel", &out, day()).unwrap()
+                    })
+                })
+                .collect();
+            let names: std::collections::HashSet<_> =
+                jobs.into_iter().map(|j| j.join().unwrap()).collect();
+            assert_eq!(names.len(), 6);
+        });
+    }
+
+    #[test]
+    fn review_latest_copy_belongs_to_this_book() {
+        let d = tmp("archive-identity");
+        let root = book(&d, "Novel");
+        let other = book(&d, "Other");
+        let out = d.join("Copies");
+        save_copy(&other, "Novel Part Two", &out, day()).unwrap();
+        assert!(newest_copy(&out, "Novel", &root).is_none());
+        save_copy(&other, "Novel", &out, day()).unwrap();
+        assert!(newest_copy(&out, "Novel", &root).is_none());
+    }
+
+    #[test]
+    fn review_backup_rejects_descendants() {
+        let d = tmp("nested-backup");
+        let root = book(&d, "Novel");
+        assert!(save_copy(&root, "Novel", &root.join("Copies"), day()).is_err());
+    }
+
+    #[test]
     fn a_copy_is_one_file_and_opens_as_the_same_book() {
         let d = tmp("round");
         let root = book(&d, "Ash and Ember");
@@ -446,8 +592,8 @@ mod tests {
             "its history id comes too"
         );
         assert!(
-            !opened.join(".grimoire/recovery").exists(),
-            "words held for recovery aren't part of a copy"
+            opened.join(".grimoire/recovery/held.md").is_file(),
+            "the latest recovery draft travels with the book"
         );
         // The copy is still there, and the original is untouched.
         assert!(copy.is_file() && root.join(scene).is_file());
@@ -552,7 +698,10 @@ mod tests {
         let root = book(&d.join("code/project"), "Ash and Ember");
         let home = d.join("Grimoire Books");
         let before = facts(&root);
-        assert_eq!(before.files, 4, "recovery's held words aren't counted");
+        assert_eq!(
+            before.files, 5,
+            "the file count includes the recovery draft"
+        );
         let now = move_to(&root, &home).unwrap();
         assert_eq!(now.file_name().unwrap(), "Ash and Ember");
         assert!(now.starts_with(fs::canonicalize(&home).unwrap()));

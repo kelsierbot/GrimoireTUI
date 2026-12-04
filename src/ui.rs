@@ -1301,6 +1301,7 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         }
         _ => {}
     }
+    let state_end = spans.len();
     if !app.msg.is_empty() {
         spans.push(Span::styled(
             format!("  {}", app.msg),
@@ -1309,7 +1310,42 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     }
 
     // Keep a gap after the message; drop whole hints rather than run into it.
-    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    let used: usize = spans.iter().map(Span::width).sum();
+    let keys = app.hints();
+    let escape = keys.trim().split("  ").next().unwrap_or("Esc menu");
+    let nav = format!("{escape}  F1 help");
+    let width = area.width as usize;
+    if used + nav.len() + 3 > width {
+        let hints = if app.msg.is_empty() {
+            nav
+        } else {
+            format!("F10 message  {nav}")
+        };
+        let [left, right] = Layout::horizontal([
+            Constraint::Min(0),
+            Constraint::Length((hints.len() + 1).min(width) as u16),
+        ])
+        .areas(area);
+        let preview = if app.msg.is_empty() {
+            Line::from(spans)
+        } else {
+            let mut items = Vec::new();
+            if dirty > 0 && state_end > 0 {
+                items.push(spans[state_end - 1].clone());
+            }
+            items.push(Span::styled(
+                format!(" {}", app.msg),
+                Style::default().fg(t.accent),
+            ));
+            Line::from(items)
+        };
+        f.render_widget(Paragraph::new(preview), left);
+        f.render_widget(
+            Paragraph::new(hints).style(Style::default().fg(t.dim)),
+            right,
+        );
+        return;
+    }
     let hints = fit_hints(&app.hints(), (area.width as usize).saturating_sub(used + 3));
     let pad = (area.width as usize)
         .saturating_sub(used)
@@ -1321,6 +1357,18 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     ));
 
     f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+pub(crate) fn message_page(text: &str, area: Rect) -> (Rect, Vec<Line<'static>>) {
+    let box_area = centred(area, 78, area.height.saturating_sub(4).max(4));
+    let editor = grimoire_core::editor::Editor::from_text(text);
+    let chars: Vec<Vec<char>> = editor.lines.iter().map(|s| s.chars().collect()).collect();
+    let lines = editor
+        .layout(box_area.width.saturating_sub(2) as usize)
+        .into_iter()
+        .map(|r| Line::from(chars[r.line][r.start..r.end].iter().collect::<String>()))
+        .collect();
+    (box_area, lines)
 }
 
 // ── overlays ─────────────────────────────────────────────────────────

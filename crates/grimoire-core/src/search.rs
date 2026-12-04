@@ -144,7 +144,7 @@ pub struct Hit {
     pub line: usize,
     pub start: usize,
     pub end: usize,
-    pub text: String,
+    pub text: std::sync::Arc<str>,
 }
 
 /// Where a node lives, by its containers' names.
@@ -189,6 +189,7 @@ fn walk(
     if n.kind == Kind::Scene {
         let place = place_of(p, parents, idx);
         for (li, line) in n.body.split('\n').enumerate() {
+            let mut shared = None;
             for (s, e) in matches_with(line, query, opts) {
                 out.push(Hit {
                     path: n.path.clone(),
@@ -196,7 +197,9 @@ fn walk(
                     line: li,
                     start: s,
                     end: e,
-                    text: line.to_string(),
+                    text: shared
+                        .get_or_insert_with(|| std::sync::Arc::<str>::from(line))
+                        .clone(),
                 });
             }
         }
@@ -283,6 +286,7 @@ pub fn drift(
         }
         let place = place_of(p, parents, i);
         for (li, line) in n.body.split('\n').enumerate() {
+            let mut shared = None;
             for (s, e, word) in capitalised_words(line) {
                 if word.chars().count() < 4 || single.iter().any(|x| x.name == word) || known(&word)
                 {
@@ -301,7 +305,9 @@ pub fn drift(
                     line: li,
                     start: s,
                     end: e,
-                    text: line.to_string(),
+                    text: shared
+                        .get_or_insert_with(|| std::sync::Arc::<str>::from(line))
+                        .clone(),
                 };
                 match out
                     .iter_mut()

@@ -436,3 +436,35 @@ fn another_machines_half_finished_move_is_left_for_that_machine() {
     );
     let _ = fs::remove_dir_all(&d);
 }
+
+#[cfg(unix)]
+#[test]
+fn review_link_updates_stay_inside_the_book() {
+    let root = book("links-boundary");
+    let outside = book("linked-research");
+    let reference = outside.join("reference.md");
+    fs::write(&reference, "[[01-Scene-One]]").unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("shared")).unwrap();
+    std::os::unix::fs::symlink(&reference, root.join("reference.md")).unwrap();
+    let from = chapter(&root).join("01-Scene-One.md");
+    project::rename(&from, "Morning").unwrap();
+    assert_eq!(text(&reference), "[[01-Scene-One]]");
+    assert!(root.join("reference.md").is_symlink());
+    fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(outside).unwrap();
+}
+
+#[test]
+fn review_active_move_owns_recovery() {
+    let root = book("outline-lock");
+    fs::create_dir_all(root.join(".grimoire")).unwrap();
+    let lock = fs::File::create(root.join(".grimoire/outline.lock")).unwrap();
+    lock.lock().unwrap();
+    let stage = chapter(&root).join(".grimoire-moving-0-0-Held.md");
+    fs::write(&stage, "my words").unwrap();
+    assert!(project::restore_stranded(&root).is_empty());
+    assert!(stage.exists());
+    drop(lock);
+    assert_eq!(project::restore_stranded(&root).len(), 1);
+    fs::remove_dir_all(root).unwrap();
+}

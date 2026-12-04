@@ -503,12 +503,13 @@
       <div id="empty-shelf" hidden>
         <p class="empty">No books here yet. Grimoire will lay out the acts,
           chapters and scenes; you bring the words.</p>
+      </div>
         <form id="new-book-form">
           <label class="sr-only" for="new-book-name">Title of the new book</label>
           <input id="new-book-name" type="text" placeholder="The Crossing" autocomplete="off" required>
-          <button class="ghost" type="submit">Start it</button>
+          <button class="ghost" type="submit">New book</button>
         </form>
-      </div>
+        <p id="create-error" role="alert" hidden></p>
 
       <p class="demo-note">
         Prototype. The three screens run against the same calls the Android app will make
@@ -579,6 +580,7 @@
   </section>
 
   <footer class="bar bar--bottom" id="editor-bar" hidden>
+    <button id="retry-save" class="link" hidden>Retry save</button>
     <span class="saved-state" id="saved-state" data-state="idle">Opened</span>
     <button class="ghost" id="simulate">Simulate other device</button>
   </footer>
@@ -749,7 +751,10 @@
     },
   };
 
-  const call = (cmd, args = {}) => (tauri ? tauri(cmd, args) : mock[cmd](args));
+  const call = (cmd, args = {}) => {
+    if (["read_scene","save_scene","drop_copy"].includes(cmd)) args = {book:book_, ...args};
+    return tauri ? tauri(cmd,args) : mock[cmd](args);
+  };
 
   /* ---------------------------------------------------------------------
      Screens
@@ -767,14 +772,35 @@
   let book_ = null;      // the book the open scene belongs to
   let seen_ = null;  // what the file looked like when it was opened
   let timer = null;
+  let writing = null;
+  let compared = null;
+  const draftKey = path => "grimoire-draft:" + path;
+
+  function keepDraft() {
+    const text = el("scene-text").value;
+    try {
+      localStorage.setItem(draftKey(open.path), JSON.stringify({text, seen:seen_, front:open.front}));
+      return true;
+    } catch { return false; }
+  }
+
+  function clearDraft(path) {
+    try { localStorage.removeItem(draftKey(path)); } catch { /* the file already holds the words */ }
+  }
+
+  function span(className, text) {
+    const node = document.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
 
   function show(name, { title, place, count } = {}) {
     for (const [key, node] of Object.entries(views)) node.hidden = key !== name;
     el("editor-bar").hidden = name !== "editor";
     el("back").hidden = name === "shelf";
-    el("bar-title").innerHTML = place
-      ? `${title}<span class="place">${place}</span>`
-      : (title ?? "Grimoire");
+    el("bar-title").textContent = title ?? "Grimoire";
+    if (place) el("bar-title").append(span("place",place));
     el("bar-count").textContent = count ?? "";
   }
 
@@ -800,8 +826,9 @@
       const li = document.createElement("li");
       const b = document.createElement("button");
       b.className = "row";
-      b.innerHTML = `<span class="title">${book.title}<span class="sub">${book.scenes} scenes</span></span>
-                     <span class="words">${book.words.toLocaleString()} w</span>`;
+      const title = span("title",book.title);
+      title.append(span("sub",`${book.scenes} scenes`));
+      b.append(title,span("words",`${book.words.toLocaleString()} w`));
       b.addEventListener("click", () => showOutline(book));
       li.append(b);
       list.append(li);
@@ -833,9 +860,11 @@
       }
       const b = document.createElement("button");
       b.className = "row";
-      const mark = row.conflict_copy ? `<span class="sub chip">${row.copy_source || "parked copy"}</span>` : "";
-      b.innerHTML = `<span class="title">${row.title}${mark}</span>
-                     <span class="words" data-empty="${row.words === 0}">${row.words ? row.words.toLocaleString() + " w" : "empty"}</span>`;
+      const title = span("title",row.title);
+      if (row.conflict_copy) title.append(span("sub chip",row.copy_source || "parked copy"));
+      const words = span("words",row.words ? row.words.toLocaleString()+" w" : "empty");
+      words.dataset.empty = String(row.words === 0);
+      b.append(title,words);
       b.addEventListener("click", () => showEditor(row));
       li.append(b);
       list.append(li);
@@ -850,8 +879,8 @@
     // For a writing app that is the worst possible helpfulness: reopening a
     // scene would show yesterday's words and then save them over whatever the
     // desktop wrote since. The file is the truth, always.
-    el("scene-text").value = "";
-    const scene = await call("read_scene", { path: row.path });
+    if (open && !await save()) return;
+    const scene = await call("read_scene", { book:row.book ?? book_, path: row.path });
     if (row.book) book_ = row.book;   // arriving straight from the resume card
     open = { ...row, ...scene };
     seen_ = scene.seen;
@@ -859,11 +888,25 @@
     el("scene-text").value = scene.text;
     state("idle", scene.text.trim() ? "Opened" : "Empty scene — start writing");
     show("editor", { title: scene.title, place: row.place, count: `${words(scene.text).toLocaleString()} w` });
-    el("back").onclick = () => (book_ ? showOutline({ path: book_ }) : showShelf());
+    let draft;
+    try { draft = JSON.parse(localStorage.getItem(draftKey(open.path)) || "null"); } catch { /* no stored draft */ }
+    if (draft && draft.text !== scene.text) {
+      el("scene-text").value = draft.text;
+      seen_ = draft.seen;
+      open.front = draft.front;
+      state("conflict", "Recovered draft. Tap Retry save to keep it.");
+      el("retry-save").hidden = false;
+    }
+    el("back").onclick = async () => {
+      if (!await save()) return;
+      open = null;
+      return book_ ? showOutline({ path: book_ }) : showShelf();
+    };
   }
 
   function state(kind, text) {
     const node = el("saved-state");
+    el("retry-save").hidden = true;
     node.dataset.state = kind;
     node.textContent = text;
   }
@@ -873,8 +916,12 @@
      back in, check: if nothing is unsaved here, quietly take what is on disk;
      if there are unsaved words, say so rather than racing. */
   document.addEventListener("visibilitychange", async () => {
-    if (document.visibilityState !== "visible" || !open || views.editor.hidden) return;
+    if (!open || views.editor.hidden) return;
+    if (document.visibilityState !== "visible") { await save(); return; }
+    const current = open;
+    const observed = seen_;
     const fresh = await call("read_scene", { path: open.path });
+    if (current !== open || observed !== seen_ || writing || compared) return;
     if (fresh.seen.hash === seen_.hash && fresh.seen.len === seen_.len) return;   // unchanged
     const unsaved = el("scene-text").value !== open.text;
     if (!unsaved) {
@@ -892,28 +939,57 @@
      sentence to a phone deciding to sleep */
   el("scene-text").addEventListener("input", () => {
     el("bar-count").textContent = `${words(el("scene-text").value).toLocaleString()} w`;
-    state("saving", "Saving…");
+    const stored = keepDraft();
+    state("saving", stored ? "Saving…" : "Keep this scene open until it saves.");
     clearTimeout(timer);
     timer = setTimeout(save, 700);
   });
 
-  async function save() {
-    if (!open) return;
-    const text = el("scene-text").value;
-    const out = await call("save_scene", { path: open.path, text, front: open.front ?? null, seen: seen_ });
-    if (out.result === "conflict") {
-      kept_ = out.kept;
-      el("mine-text").textContent = text.trim() || "(empty)";
-      el("theirs-text").textContent = out.theirs.trim() || "(empty)";
-      el("conflict").hidden = false;
-      state("conflict", "Not saved — changed elsewhere");
-      return;
-    }
-    seen_ = out.seen;
-    open.text = text;
-    markPlace(text);
-    state("saved", `Saved · ${out.words.toLocaleString()} words`);
+  async function showConflict(fresh) {
+    compared = fresh;
+    el("theirs-text").textContent = fresh.text.trim() || "(empty)";
+    el("mine-text").textContent = el("scene-text").value.trim() || "(empty)";
+    el("scene-text").readOnly = true;
+    el("conflict").hidden = false;
+    state("conflict", "Changed elsewhere. Compare the two versions.");
   }
+
+  function failed(error) {
+    state("conflict", "Could not save: " + error + ". Retry or copy your text.");
+    el("retry-save").hidden = false;
+    return false;
+  }
+
+  async function writeDraft() {
+    while (open && el("scene-text").value !== open.text) {
+      const text = el("scene-text").value;
+      const out = await call("save_scene", { path:open.path, text, front:open.front ?? null, seen:seen_ });
+      if (out.result === "conflict") {
+        kept_ = out.kept;
+        if (el("scene-text").value !== text) continue;
+        await showConflict(await call("read_scene", {path:open.path}));
+        return false;
+      }
+      seen_ = out.seen;
+      open.text = text;
+      markPlace(text);
+      if (el("scene-text").value === text) {
+        clearDraft(open.path);
+        state("saved", `Saved · ${out.words.toLocaleString()} words`);
+      } else {
+        keepDraft();
+      }
+    }
+    return true;
+  }
+
+  async function save() {
+    clearTimeout(timer);
+    if (compared) return false;
+    if (!writing) writing = writeDraft().catch(failed).finally(() => { writing = null; });
+    return writing;
+  }
+  el("retry-save").addEventListener("click", save);
 
   /* The three ways out of a conflict. Each one re-reads the scene first, so
      whatever it does is measured against the file as it is now, not as it was
@@ -965,10 +1041,10 @@
     const li = document.createElement("li");
     const b = document.createElement("button");
     b.className = "row";
-    const tag = folder.vault ? `<span class="tag">vault</span>` : "";
-    const held = folder.books === 1 ? "1 book" : `${folder.books} books`;
-    b.innerHTML = `<span class="title">${folder.name}${tag}
-                     <span class="sub">${folder.books ? held : ""}</span></span>`;
+    const title = span("title",folder.name);
+    if (folder.vault) title.append(span("tag","vault"));
+    if (folder.books) title.append(span("sub",folder.books === 1 ? "1 book" : `${folder.books} books`));
+    b.append(title);
     b.addEventListener("click", onPick);
     li.append(b);
     return li;
@@ -1023,6 +1099,7 @@
       el("bring-ask").textContent = one
         ? `Bring your book to ${name_of(dir)}, or leave it where it is?`
         : `Bring all ${home_.books} of your books to ${name_of(dir)}, or leave them where they are?`;
+      el("bring-ask").textContent += " Across storage volumes, the originals stay where they are.";
       el("bring-yes").textContent = one ? "Move it" : "Move them";
       el("bring-no").textContent = one ? "Leave it" : "Leave them";
       el("bring").hidden = false;
@@ -1059,6 +1136,9 @@
 
   async function afterConflict(text, seen, note) {
     el("scene-text").value = text;
+    compared = null;
+    el("scene-text").readOnly = false;
+    clearDraft(open.path);
     open.seen = seen;
     open.text = text;   // settled: this is what the file holds now
     seen_ = seen;
@@ -1075,18 +1155,25 @@
   });
 
   el("keep-mine").addEventListener("click", async () => {
+    try {
     const mine = el("scene-text").value;
     const fresh = await call("read_scene", { path: open.path });
-    open.front = fresh.front ?? null;
-    const out = await call("save_scene", { path: open.path, text: mine, front: open.front, seen: fresh.seen });
+    if (!compared || fresh.seen.hash !== compared.seen.hash || fresh.seen.len !== compared.seen.len) {
+      await showConflict(fresh);
+      return;
+    }
+    open.front = compared.front ?? null;
+    const out = await call("save_scene", { path: open.path, text: mine, front: open.front, seen: compared.seen, compared:true });
     if (out.result === "ok") {
       // these words are in the scene now, so the copy beside it is a duplicate
       // wearing the clothes of a lost draft. Clear it out of the outline.
       await drop(kept_);
       afterConflict(mine, out.seen, `Kept yours · ${out.words.toLocaleString()} words`);
     } else {
-      state("conflict", "It changed again — try once more");
+      kept_ = out.kept;
+      await showConflict(await call("read_scene", {path:open.path}));
     }
+    } catch (error) { failed(error); }
   });
 
   el("keep-theirs").addEventListener("click", async () => {
@@ -1109,9 +1196,16 @@
     e.preventDefault();
     const name = el("new-book-name").value.trim();
     if (!name) return;
-    const book = await call("create_book", { name });
-    el("new-book-name").value = "";
-    showOutline(book);
+    const error = el("create-error");
+    error.hidden = true;
+    try {
+      const book = await call("create_book", { name });
+      el("new-book-name").value = "";
+      await showOutline(book);
+    } catch (reason) {
+      error.textContent = "Couldn't create the book: " + String(reason);
+      error.hidden = false;
+    }
   });
 
   el("resume").addEventListener("click", () => {

@@ -207,15 +207,16 @@ pub(super) fn draw_kept(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     for l in wrap_to(&what, iw.saturating_sub(2)) {
         lines.push(Line::from(Span::styled(format!(" {l}"), dim)));
     }
-    // Is it anywhere but here?
-    let synced = match app.cloud {
-        Some(c) => (format!("Synced by {}.", c.label()), dim),
-        None => (
-            "Only on this computer: it isn't in a synced folder.".to_string(),
-            Style::default().fg(t.warn),
-        ),
-    };
-    lines.push(Line::from(Span::styled(format!(" {}", synced.0), synced.1)));
+    let location = app.cloud.map_or_else(
+        || "No sync folder recognized.".to_owned(),
+        |c| format!("In a {} folder.", c.label()),
+    );
+    for line in wrap_to(
+        &format!("{location} Sync status unknown."),
+        iw.saturating_sub(2),
+    ) {
+        lines.push(Line::from(Span::styled(format!(" {line}"), dim)));
+    }
     let copies = shelf::copies_dir(&app.books_home);
     let last = shelf::newest_copy(&copies, &app.project.meta.title, &app.project.root);
     lines.push(Line::from(Span::styled(
