@@ -109,6 +109,9 @@ pub fn snapshot(root: &Path, scene: &Path, text: &str, gap: Option<Duration>) ->
     snapshot_at(root, scene, text, gap, Local::now())
 }
 
+#[cfg(test)]
+thread_local! {static BEFORE_HISTORY_WRITE:std::cell::Cell<Option<fn(&Path)>>=const{std::cell::Cell::new(None)};}
+
 fn snapshot_at(
     root: &Path,
     scene: &Path,
@@ -138,11 +141,29 @@ fn snapshot_at(
     let stamp = now.format(STAMP).to_string();
     let mut file = dir.join(format!("{stamp}.md"));
     let mut n = 2;
-    while file.exists() {
-        file = dir.join(format!("{stamp}-{n}.md"));
-        n += 1;
+    let staged = crate::atomic::stage(&file, text.as_bytes())?;
+    #[cfg(test)]
+    BEFORE_HISTORY_WRITE.with(|hook| {
+        if let Some(other) = hook.take() {
+            other(&file);
+        }
+    });
+    loop {
+        match crate::atomic::publish_new(&staged, &file) {
+            Ok(()) => {
+                crate::atomic::sync_parent(&file);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                file = dir.join(format!("{stamp}-{n}.md"));
+                n += 1;
+            }
+            Err(e) => {
+                let _ = fs::remove_file(staged);
+                return Err(e).with_context(|| format!("keeping history in {}", dir.display()));
+            }
+        }
     }
-    project::write_atomic(&file, text)?;
     Ok(true)
 }
 
@@ -243,6 +264,21 @@ pub fn diff(old: &str, new: &str) -> Vec<Piece> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn review_simultaneous_history_entries_survive() {
+        let d = std::env::temp_dir().join(format!("grimoire-history-race-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let scene = d.join("chapter.md");
+        BEFORE_HISTORY_WRITE
+            .with(|hook| hook.set(Some(|path| fs::write(path, "other revision").unwrap())));
+        snapshot(&d, &scene, "this revision", None).unwrap();
+        let all = versions(&d, &scene);
+        assert!(all.iter().any(|v| v.text == "other revision"));
+        assert!(all.iter().any(|v| v.text == "this revision"));
+        fs::remove_dir_all(d).unwrap();
+    }
+
     use super::*;
     use chrono::Duration as Span;
 

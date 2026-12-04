@@ -41,3 +41,5 @@ If another writer saves during the final file change, their version stays beside
 Restore brings back the title, export setting and text together. Undo returns all three. If the desk cannot keep the first history copy, it holds your edits and tells you how to retry.
 
 If the desk closes after a terminal error or a crash, the terminal message tells you whether it kept every unsaved draft in recovery.
+
+If a later history copy fails, the scene save waits too. Retry Save after storage is available. Two desks that keep versions in the same second get separate history entries.

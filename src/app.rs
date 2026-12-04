@@ -1179,28 +1179,39 @@ impl App {
         // goes into history, so "how it was this morning" is never lost.
         for &i in &dirty {
             let path = self.project.nodes[i].path.clone();
-            if !self.pre_snapshotted.contains(&path)
-                && let Ok(old) = fs::read_to_string(&path)
-            {
-                if let Err(e) = history::snapshot(&root, &path, &old, None) {
-                    let mut kept = true;
-                    for &j in &dirty {
-                        let n = &self.project.nodes[j];
-                        kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
-                    }
-                    let advice = if kept {
-                        "Drafts are in recovery. Retry Save."
-                    } else {
-                        "Keep this desk open and copy your drafts."
+            let protect = (|| -> Result<()> {
+                if !self.pre_snapshotted.contains(&path) {
+                    let Ok(old) = fs::read_to_string(&path) else {
+                        return Ok(());
                     };
-                    self.msg = format!(
-                        "Couldn't keep history for {}: {e}. {advice}",
-                        self.project.nodes[i].title
-                    );
-                    self.save_state = SaveState::Failed(self.msg.clone());
-                    return false;
+                    history::snapshot(&root, &path, &old, None)?;
+                    self.pre_snapshotted.insert(path.clone());
                 }
-                self.pre_snapshotted.insert(path);
+                history::snapshot(
+                    &root,
+                    &path,
+                    &self.project.nodes[i].file_text(),
+                    Some(history::GAP),
+                )?;
+                Ok(())
+            })();
+            if let Err(e) = protect {
+                let mut kept = true;
+                for &j in &dirty {
+                    let n = &self.project.nodes[j];
+                    kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
+                }
+                let advice = if kept {
+                    "Drafts are in recovery. Retry Save."
+                } else {
+                    "Keep this desk open and copy your drafts."
+                };
+                self.msg = format!(
+                    "Couldn't keep history for {}: {e}. {advice}",
+                    self.project.nodes[i].title
+                );
+                self.save_state = SaveState::Failed(self.msg.clone());
+                return false;
             }
         }
         let report = self.project.save_dirty();
@@ -1229,7 +1240,6 @@ impl App {
             .any(|&i| !self.project.nodes[i].in_manuscript);
         for &i in &report.saved {
             let n = &self.project.nodes[i];
-            let _ = history::snapshot(&root, &n.path, &n.file_text(), Some(history::GAP));
             recovery::clear(&root, &n.path);
         }
         if notes_changed || (self.codex.is_some() && !report.saved.is_empty()) {

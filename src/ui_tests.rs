@@ -4099,3 +4099,21 @@ fn review_narrow_status_keeps_navigation_and_full_error() {
     d.key(KeyCode::Esc);
     assert!(matches!(d.app.overlay, Overlay::None));
 }
+
+#[test]
+fn review_later_history_failure_keeps_the_new_draft_pending() {
+    let root = book("late-history", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Tab);
+    d.typed("first");
+    assert!(d.app.commit_saves());
+    let original = fs::read_to_string(&scene).unwrap();
+    let h = root.join(".grimoire/history");
+    fs::rename(&h, root.join(".grimoire/earlier-history")).unwrap();
+    fs::write(&h, "unavailable").unwrap();
+    d.typed(" second");
+    assert!(!d.app.commit_saves());
+    assert_eq!(fs::read_to_string(scene).unwrap(), original);
+    assert!(d.app.editor.text().contains("second"));
+}
