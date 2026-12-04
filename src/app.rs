@@ -1081,6 +1081,28 @@ impl App {
         );
     }
 
+    fn park_editor_history(&mut self, path: PathBuf) {
+        const STASH_BYTES: usize = 16 * 1024 * 1024;
+        self.undo_stash.insert(path, self.editor.take_history());
+        while self
+            .undo_stash
+            .values()
+            .map(editor::History::bytes)
+            .sum::<usize>()
+            > STASH_BYTES
+        {
+            let Some(oldest) = self
+                .undo_stash
+                .iter()
+                .min_by_key(|(_, h)| h.parked_at())
+                .map(|(p, _)| p.clone())
+            else {
+                break;
+            };
+            self.undo_stash.remove(&oldest);
+        }
+    }
+
     fn open_scene(&mut self, idx: usize) {
         self.flush();
         // Always the file as it is now: something else may have written it
@@ -1097,7 +1119,7 @@ impl App {
         // Park this scene's undo so coming back to it still undoes.
         if let Some(i) = self.open {
             let path = self.project.nodes[i].path.clone();
-            self.undo_stash.insert(path, self.editor.take_history());
+            self.park_editor_history(path);
         }
         self.editor = Editor::from_text(&self.project.nodes[idx].body);
         if let Some(h) = self.undo_stash.remove(&self.project.nodes[idx].path) {
@@ -1298,6 +1320,10 @@ impl App {
     /// day's starting point by the same amount, so "today" doesn't change.
     fn keep_today(&mut self, before: usize) {
         let after = self.project.total_words();
+        self.adjust_baseline(before, after);
+    }
+
+    fn adjust_baseline(&mut self, before: usize, after: usize) {
         if after != before {
             self.set_baseline((self.baseline + after).saturating_sub(before));
             if let Some(s) = &mut self.sprint {
@@ -1345,6 +1371,12 @@ impl App {
     /// [`Project::check_disk`]. Nothing written elsewhere is overwritten, and
     /// nothing unsaved here is dropped: it's parked beside the scene instead.
     pub fn sync_tick(&mut self) {
+        self.sync_tick_counted(|p, i| p.nodes[i].words());
+    }
+    pub(crate) fn sync_tick_counted(
+        &mut self,
+        mut word_count: impl FnMut(&Project, usize) -> usize,
+    ) {
         let due = self
             .last_disk_check
             .is_none_or(|t| t.elapsed() >= DISK_CHECK);
@@ -1353,14 +1385,21 @@ impl App {
             self.flush();
             let mut notes_changed = false;
             for i in 0..self.project.nodes.len() {
-                let before = self.project.total_words();
+                let node = &self.project.nodes[i];
+                let before = (node.kind == Kind::Scene
+                    && node.in_manuscript
+                    && !node.parked
+                    && (node.seen.is_none() || node.disk.unavailable.is_some()))
+                .then(|| word_count(&self.project, i));
                 // An error is a file caught mid-write by a sync client: next time.
                 if let Ok(change) = self.project.check_disk(i, false) {
                     notes_changed |=
                         change != DiskChange::Same && !self.project.nodes[i].in_manuscript;
                     // A scene downloading isn't writing: "today" doesn't move.
-                    if change == DiskChange::Available {
-                        self.keep_today(before);
+                    if change == DiskChange::Available
+                        && let Some(before) = before
+                    {
+                        self.adjust_baseline(before, word_count(&self.project, i));
                     }
                     self.take_disk_change(i, change);
                 }
@@ -3762,7 +3801,7 @@ impl App {
         let open_path = self.open.map(|i| self.project.nodes[i].path.clone());
         if let Some(open) = open_path.filter(|p| p.starts_with(&path)) {
             // Its undo goes with it, so Ctrl-Z on the delete brings that back too.
-            self.undo_stash.insert(open, self.editor.take_history());
+            self.park_editor_history(open);
             self.open = None;
             self.editor = Editor::from_text("");
             self.focus = Focus::Tree;

@@ -4011,3 +4011,42 @@ fn review_partial_trash_preserves_survivor_origin() {
     assert_eq!(project::trashed_from(&root, &item), Some(original));
     assert!(d.app.msg.contains("couldn't"), "{}", d.app.msg);
 }
+
+#[test]
+fn review_unchanged_sync_does_not_recount_prose() {
+    let mut d = Desk::open(book("sync-count", true), 120, 35);
+    let mut reads = 0;
+    d.app.sync_tick_counted(|p, i| {
+        reads += 1;
+        p.nodes[i].words()
+    });
+    assert_eq!(reads, 0);
+}
+
+#[test]
+fn review_matching_words_share_one_paragraph() {
+    let root = book("find-memory", true);
+    fs::write(first_scene(&root), "needle ".repeat(512)).unwrap();
+    let d = Desk::open(root, 120, 35);
+    let p = &d.app.project;
+    let hits = grimoire_core::search::book(p, &p.parents(), "needle", Default::default());
+    assert_eq!(hits.len(), 512);
+    assert!(
+        hits.iter()
+            .all(|hit| hit.text.as_ptr() == hits[0].text.as_ptr())
+    );
+}
+
+#[test]
+fn review_large_scene_undo_uses_a_byte_budget() {
+    let text = "a".repeat(512 * 1024);
+    let mut e = grimoire_core::editor::Editor::from_text(&text);
+    for i in 0..48 {
+        e.set_text(&format!("{text}{i}"));
+    }
+    let mut steps = 0;
+    while e.undo() {
+        steps += 1;
+    }
+    assert!((1..=32).contains(&steps), "kept {steps} full copies");
+}

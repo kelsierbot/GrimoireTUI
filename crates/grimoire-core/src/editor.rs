@@ -10,8 +10,9 @@ use unicode_width::UnicodeWidthChar;
 
 /// Typing pauses longer than this start a new undo step.
 const PAUSE: Duration = Duration::from_millis(1200);
-/// Undo steps kept per scene. Each is a copy of the scene, and scenes are small.
+/// Short scenes are limited by step count. Long scenes reach the byte budget first.
 const DEPTH: usize = 300;
+const HISTORY_BYTES: usize = 8 * 1024 * 1024;
 
 /// What an edit was, for deciding where one undo step ends and the next begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,7 @@ enum Edit {
 
 #[derive(Debug, Clone)]
 struct Snap {
+    bytes: usize,
     lines: Vec<String>,
     cy: usize,
     cx: usize,
@@ -39,6 +41,34 @@ pub struct History {
     undo: Vec<Snap>,
     redo: Vec<Snap>,
     last: Option<(Edit, Instant)>,
+    parked: Option<Instant>,
+}
+
+impl History {
+    pub fn bytes(&self) -> usize {
+        self.undo.iter().chain(&self.redo).map(|s| s.bytes).sum()
+    }
+    pub fn parked_at(&self) -> Option<Instant> {
+        self.parked
+    }
+    fn trim(&mut self, undo: bool) {
+        let mut bytes = self.bytes();
+        let (current, other) = if undo {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
+        while bytes > HISTORY_BYTES || current.len() > DEPTH {
+            let old = if current.len() > 1 {
+                current.remove(0)
+            } else if !other.is_empty() {
+                other.remove(0)
+            } else {
+                break;
+            };
+            bytes -= old.bytes;
+        }
+    }
 }
 
 /// One visual row: a char range within a logical line.
@@ -89,6 +119,7 @@ impl Editor {
     // ---- undo ------------------------------------------------------------
 
     pub fn take_history(&mut self) -> History {
+        self.hist.parked = Some(Instant::now());
         std::mem::take(&mut self.hist)
     }
 
@@ -98,6 +129,11 @@ impl Editor {
 
     fn snap(&self) -> Snap {
         Snap {
+            bytes: self
+                .lines
+                .iter()
+                .map(|s| std::mem::size_of::<String>() + s.len())
+                .sum(),
             lines: self.lines.clone(),
             cy: self.cy,
             cx: self.cx,
@@ -128,14 +164,12 @@ impl Editor {
                     || (last == Edit::Space && kind == Edit::Letter)
             }
         };
+        self.hist.redo.clear();
         if fresh {
             let s = self.snap();
             self.hist.undo.push(s);
-            if self.hist.undo.len() > DEPTH {
-                self.hist.undo.remove(0);
-            }
+            self.hist.trim(true);
         }
-        self.hist.redo.clear();
         self.hist.last = Some((kind, now));
     }
 
@@ -146,6 +180,7 @@ impl Editor {
         };
         let cur = self.snap();
         self.hist.redo.push(cur);
+        self.hist.trim(false);
         self.restore(s);
         self.hist.last = None;
         true
@@ -157,6 +192,7 @@ impl Editor {
         };
         let cur = self.snap();
         self.hist.undo.push(cur);
+        self.hist.trim(true);
         self.restore(s);
         self.hist.last = None;
         true

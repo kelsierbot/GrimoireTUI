@@ -44,3 +44,5 @@ A scene is saved two seconds after you stop typing. The status bar shows `○ sa
 - `Ctrl-O` on a name opens its note from the notebook.
 - `Ctrl-F` finds in the scene.
 - The page's title shows where you are, like `Chapter One / Scene Two`, and the scene's progress when it has a word target.
+
+Undo keeps recent edits when you change scenes. Long scenes reach the memory limit sooner. The desk lets go of older steps first. Saved versions are still available in History.
