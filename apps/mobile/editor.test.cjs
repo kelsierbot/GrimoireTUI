@@ -24,10 +24,12 @@ function desk() {
     if (name === 'shelf_now') return { root:'/books', private:true };
     if (name === 'outline') return {title:'Novel', words:2, scenes:[]};
     if (name === 'read_scene') {
+      assert.equal(args.book,'book','read belongs to the selected book');
       const text = files.get(args.path);
       return {text, seen:seen(text), path:args.path, title:args.path};
     }
     if (name === 'save_scene') {
+      assert.equal(args.book,'book','write belongs to the selected book');
       if (native.fail) throw Error('disk full');
       const old = files.get(args.path);
       if (args.seen.hash !== old) return {result:'conflict', theirs:old, kept:'parked'};
@@ -80,4 +82,3 @@ test('M37 New book stays available on an occupied shelf',()=>{
   assert.ok(!empty.includes('id="new-book-form"'));
   assert.ok(html.includes('id="new-book-form"'));
 });
-
