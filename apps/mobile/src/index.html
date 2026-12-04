@@ -579,6 +579,7 @@
   </section>
 
   <footer class="bar bar--bottom" id="editor-bar" hidden>
+    <button id="retry-save" class="link" hidden>Retry save</button>
     <span class="saved-state" id="saved-state" data-state="idle">Opened</span>
     <button class="ghost" id="simulate">Simulate other device</button>
   </footer>
@@ -767,6 +768,21 @@
   let book_ = null;      // the book the open scene belongs to
   let seen_ = null;  // what the file looked like when it was opened
   let timer = null;
+  let writing = null;
+  let compared = null;
+  const draftKey = path => "grimoire-draft:" + path;
+
+  function keepDraft() {
+    const text = el("scene-text").value;
+    try {
+      localStorage.setItem(draftKey(open.path), JSON.stringify({text, seen:seen_, front:open.front}));
+      return true;
+    } catch { return false; }
+  }
+
+  function clearDraft(path) {
+    try { localStorage.removeItem(draftKey(path)); } catch { /* the file already holds the words */ }
+  }
 
   function show(name, { title, place, count } = {}) {
     for (const [key, node] of Object.entries(views)) node.hidden = key !== name;
@@ -850,7 +866,7 @@
     // For a writing app that is the worst possible helpfulness: reopening a
     // scene would show yesterday's words and then save them over whatever the
     // desktop wrote since. The file is the truth, always.
-    el("scene-text").value = "";
+    if (open && !await save()) return;
     const scene = await call("read_scene", { path: row.path });
     if (row.book) book_ = row.book;   // arriving straight from the resume card
     open = { ...row, ...scene };
@@ -859,11 +875,25 @@
     el("scene-text").value = scene.text;
     state("idle", scene.text.trim() ? "Opened" : "Empty scene — start writing");
     show("editor", { title: scene.title, place: row.place, count: `${words(scene.text).toLocaleString()} w` });
-    el("back").onclick = () => (book_ ? showOutline({ path: book_ }) : showShelf());
+    let draft;
+    try { draft = JSON.parse(localStorage.getItem(draftKey(open.path)) || "null"); } catch { /* no stored draft */ }
+    if (draft && draft.text !== scene.text) {
+      el("scene-text").value = draft.text;
+      seen_ = draft.seen;
+      open.front = draft.front;
+      state("conflict", "Recovered draft. Tap Retry save to keep it.");
+      el("retry-save").hidden = false;
+    }
+    el("back").onclick = async () => {
+      if (!await save()) return;
+      open = null;
+      return book_ ? showOutline({ path: book_ }) : showShelf();
+    };
   }
 
   function state(kind, text) {
     const node = el("saved-state");
+    el("retry-save").hidden = true;
     node.dataset.state = kind;
     node.textContent = text;
   }
@@ -873,8 +903,12 @@
      back in, check: if nothing is unsaved here, quietly take what is on disk;
      if there are unsaved words, say so rather than racing. */
   document.addEventListener("visibilitychange", async () => {
-    if (document.visibilityState !== "visible" || !open || views.editor.hidden) return;
+    if (!open || views.editor.hidden) return;
+    if (document.visibilityState !== "visible") { await save(); return; }
+    const current = open;
+    const observed = seen_;
     const fresh = await call("read_scene", { path: open.path });
+    if (current !== open || observed !== seen_ || writing || compared) return;
     if (fresh.seen.hash === seen_.hash && fresh.seen.len === seen_.len) return;   // unchanged
     const unsaved = el("scene-text").value !== open.text;
     if (!unsaved) {
@@ -892,28 +926,57 @@
      sentence to a phone deciding to sleep */
   el("scene-text").addEventListener("input", () => {
     el("bar-count").textContent = `${words(el("scene-text").value).toLocaleString()} w`;
-    state("saving", "Saving…");
+    const stored = keepDraft();
+    state("saving", stored ? "Saving…" : "Keep this scene open until it saves.");
     clearTimeout(timer);
     timer = setTimeout(save, 700);
   });
 
-  async function save() {
-    if (!open) return;
-    const text = el("scene-text").value;
-    const out = await call("save_scene", { path: open.path, text, front: open.front ?? null, seen: seen_ });
-    if (out.result === "conflict") {
-      kept_ = out.kept;
-      el("mine-text").textContent = text.trim() || "(empty)";
-      el("theirs-text").textContent = out.theirs.trim() || "(empty)";
-      el("conflict").hidden = false;
-      state("conflict", "Not saved — changed elsewhere");
-      return;
-    }
-    seen_ = out.seen;
-    open.text = text;
-    markPlace(text);
-    state("saved", `Saved · ${out.words.toLocaleString()} words`);
+  async function showConflict(fresh) {
+    compared = fresh;
+    el("theirs-text").textContent = fresh.text.trim() || "(empty)";
+    el("mine-text").textContent = el("scene-text").value.trim() || "(empty)";
+    el("scene-text").readOnly = true;
+    el("conflict").hidden = false;
+    state("conflict", "Changed elsewhere. Compare the two versions.");
   }
+
+  function failed(error) {
+    state("conflict", "Could not save: " + error + ". Retry or copy your text.");
+    el("retry-save").hidden = false;
+    return false;
+  }
+
+  async function writeDraft() {
+    while (open && el("scene-text").value !== open.text) {
+      const text = el("scene-text").value;
+      const out = await call("save_scene", { path:open.path, text, front:open.front ?? null, seen:seen_ });
+      if (out.result === "conflict") {
+        kept_ = out.kept;
+        if (el("scene-text").value !== text) continue;
+        await showConflict(await call("read_scene", {path:open.path}));
+        return false;
+      }
+      seen_ = out.seen;
+      open.text = text;
+      markPlace(text);
+      if (el("scene-text").value === text) {
+        clearDraft(open.path);
+        state("saved", `Saved · ${out.words.toLocaleString()} words`);
+      } else {
+        keepDraft();
+      }
+    }
+    return true;
+  }
+
+  async function save() {
+    clearTimeout(timer);
+    if (compared) return false;
+    if (!writing) writing = writeDraft().catch(failed).finally(() => { writing = null; });
+    return writing;
+  }
+  el("retry-save").addEventListener("click", save);
 
   /* The three ways out of a conflict. Each one re-reads the scene first, so
      whatever it does is measured against the file as it is now, not as it was
@@ -1060,6 +1123,9 @@
 
   async function afterConflict(text, seen, note) {
     el("scene-text").value = text;
+    compared = null;
+    el("scene-text").readOnly = false;
+    clearDraft(open.path);
     open.seen = seen;
     open.text = text;   // settled: this is what the file holds now
     seen_ = seen;
@@ -1076,18 +1142,25 @@
   });
 
   el("keep-mine").addEventListener("click", async () => {
+    try {
     const mine = el("scene-text").value;
     const fresh = await call("read_scene", { path: open.path });
-    open.front = fresh.front ?? null;
-    const out = await call("save_scene", { path: open.path, text: mine, front: open.front, seen: fresh.seen });
+    if (!compared || fresh.seen.hash !== compared.seen.hash || fresh.seen.len !== compared.seen.len) {
+      await showConflict(fresh);
+      return;
+    }
+    open.front = compared.front ?? null;
+    const out = await call("save_scene", { path: open.path, text: mine, front: open.front, seen: compared.seen });
     if (out.result === "ok") {
       // these words are in the scene now, so the copy beside it is a duplicate
       // wearing the clothes of a lost draft. Clear it out of the outline.
       await drop(kept_);
       afterConflict(mine, out.seen, `Kept yours · ${out.words.toLocaleString()} words`);
     } else {
-      state("conflict", "It changed again — try once more");
+      kept_ = out.kept;
+      await showConflict(await call("read_scene", {path:open.path}));
     }
+    } catch (error) { failed(error); }
   });
 
   el("keep-theirs").addEventListener("click", async () => {
