@@ -109,6 +109,11 @@ pub(crate) fn stage(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0);
+    }
     loop {
         let tmp = temp_path(path);
         let mut file = match options.open(&tmp) {
@@ -118,11 +123,13 @@ pub(crate) fn stage(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
         };
         let written = (|| -> io::Result<()> {
             #[cfg(unix)]
-            match fs::metadata(path) {
-                Ok(meta) => file.set_permissions(meta.permissions())?,
+            match fs::File::open(path) {
+                Ok(source) => preserve_access(&source, &file)?,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
             }
+            #[cfg(windows)]
+            private_staging_acl(&tmp)?;
             file.write_all(bytes)?;
             file.sync_all()
         })();
@@ -133,6 +140,107 @@ pub(crate) fn stage(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
         }
         return Ok(tmp);
     }
+}
+
+#[cfg(unix)]
+fn preserve_access(source: &fs::File, staged: &fs::File) -> io::Result<()> {
+    use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
+    let old = source.metadata()?;
+    let new = staged.metadata()?;
+    if (old.uid(), old.gid()) != (new.uid(), new.gid()) {
+        // A different owning group could give the same mode a different meaning.
+        if unsafe { libc::fchown(staged.as_raw_fd(), old.uid(), old.gid()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    copy_access_acl(source.as_raw_fd(), staged.as_raw_fd())?;
+    #[cfg(target_vendor = "apple")]
+    if unsafe {
+        libc::fcopyfile(
+            source.as_raw_fd(),
+            staged.as_raw_fd(),
+            std::ptr::null_mut(),
+            libc::COPYFILE_ACL,
+        )
+    } != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    staged.set_permissions(old.permissions())
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn copy_access_acl(source: libc::c_int, staged: libc::c_int) -> io::Result<()> {
+    let name = c"system.posix_acl_access".as_ptr();
+    // Use the open file descriptors so a rename cannot change which ACL is copied.
+    let len = unsafe { libc::fgetxattr(source, name, std::ptr::null_mut(), 0) };
+    if len < 0 {
+        let e = io::Error::last_os_error();
+        if e.raw_os_error() == Some(libc::EOPNOTSUPP) {
+            return Ok(());
+        }
+        if e.raw_os_error() != Some(libc::ENODATA) {
+            return Err(e);
+        }
+        // The directory may have supplied a default ACL even when the old file had none.
+        if unsafe { libc::fremovexattr(staged, name) } < 0 {
+            let e = io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::ENODATA) {
+                return Err(e);
+            }
+        }
+        return Ok(());
+    }
+    let mut acl = vec![0u8; len as usize];
+    let n = unsafe { libc::fgetxattr(source, name, acl.as_mut_ptr().cast(), acl.len()) };
+    if n < 0 || unsafe { libc::fsetxattr(staged, name, acl.as_ptr().cast(), n as usize, 0) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn private_staging_acl(path: &Path) -> io::Result<()> {
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::{
+            Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW,
+            DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SetFileSecurityW,
+        },
+    };
+    let path = wide(path)?;
+    // An owner-only DACL protects the staging file. ReplaceFileW keeps the
+    // existing destination's ACL when publishing the final scene.
+    let sddl: Vec<u16> = "D:P(A;;FA;;;OW)".encode_utf16().chain(Some(0)).collect();
+    let mut acl = std::ptr::null_mut();
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut acl,
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let ok = unsafe {
+        SetFileSecurityW(
+            path.as_ptr(),
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            acl,
+        )
+    };
+    let result = if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    };
+    unsafe {
+        LocalFree(acl);
+    }
+    result
 }
 
 #[cfg(not(windows))]
@@ -311,6 +419,41 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn review_replacement_preserves_the_scene_acl() {
+        use std::process::Command;
+        let dir = scratch("acl");
+        let path = dir.join("scene.md");
+        fs::write(&path, "private").unwrap();
+        // Make the folder grant access to one user. The scene grants it to a different user.
+        let acl = |path: &Path, spec: &str| {
+            Command::new("setfacl")
+                .args(["-m", spec])
+                .arg(path)
+                .status()
+        };
+        let Ok(status) = acl(&dir, "d:u:65534:r--") else {
+            return;
+        };
+        if !status.success() {
+            return;
+        }
+        assert!(acl(&path, "u:65533:r--").unwrap().success());
+        let read = || {
+            Command::new("getfacl")
+                .args(["-cn"])
+                .arg(&path)
+                .output()
+                .unwrap()
+                .stdout
+        };
+        let before = read();
+        write_text(&path, "new draft").unwrap();
+        assert_eq!(read(), before);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]
