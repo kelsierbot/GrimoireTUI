@@ -345,6 +345,32 @@ pub struct Resuming {
 /// The most recent stopping point across every book on the shelf. `None` when
 /// nothing has been written yet, or when the scene it names has since gone —
 /// a button that opens nothing is worse than no button.
+/// Resolve one book directly under the selected shelf.
+pub fn shelf_book(base: &Path, book: &Path) -> Result<PathBuf> {
+    let base = base.canonicalize()?;
+    let book = book.canonicalize()?;
+    anyhow::ensure!(
+        book.parent() == Some(base.as_path()) && book.join("novel.toml").is_file(),
+        "book is outside the selected shelf"
+    );
+    Ok(book)
+}
+
+/// Read and write only scenes offered in this book's outline.
+pub fn checked_scene(book: &Path, scene: &Path) -> Result<Row> {
+    let root = book.canonicalize()?;
+    let path = scene.canonicalize()?;
+    anyhow::ensure!(
+        path.starts_with(&root),
+        "scene is outside the selected book"
+    );
+    outline(&root)?
+        .scenes
+        .into_iter()
+        .find(|r| r.path == path)
+        .context("scene is missing from this book's outline")
+}
+
 pub fn resuming(base: &Path) -> Option<Resuming> {
     let mut best: Option<(chrono::DateTime<chrono::Local>, Resuming)> = None;
     for book in books(base) {
@@ -356,22 +382,16 @@ pub fn resuming(base: &Path) -> Option<Resuming> {
         let Some(scene) = grimoire_core::names::resolve(&book.path.join(&r.scene)) else {
             continue;
         };
-        if !scene.is_file() {
+        let Ok(row) = checked_scene(&book.path, &scene) else {
             continue;
-        }
-        let row = outline(&book.path)
-            .ok()
-            .and_then(|o| o.scenes.into_iter().find(|s| s.path == scene));
+        };
         let here = Resuming {
             book: book.path.clone(),
             book_title: book.title.clone(),
-            title: row
-                .as_ref()
-                .map(|s| s.title.clone())
-                .unwrap_or_else(|| scene_title(&scene)),
-            place: row.map(|s| s.place).unwrap_or_default(),
-            path: scene,
-            paragraph: r.line + 1,
+            title: row.title,
+            place: row.place,
+            path: row.path,
+            paragraph: r.line.saturating_add(1),
             machine: r.machine.clone(),
             when: r.when.format("%A %-d %B, %-I:%M %P").to_string(),
         };
@@ -386,15 +406,7 @@ pub fn resuming(base: &Path) -> Option<Resuming> {
 /// so the desktop's shelf offers the paragraph the phone was just in.
 pub fn mark_place(book: &Path, scene: &Path, line: usize) -> Result<()> {
     let p = Project::load(book)?;
-    let place = outline(book)
-        .ok()
-        .and_then(|o| {
-            o.scenes
-                .into_iter()
-                .find(|s| s.path == scene)
-                .map(|s| s.place)
-        })
-        .unwrap_or_default();
+    let place = checked_scene(book, scene)?.place;
     let r = grimoire_core::resume::Resume {
         scene: grimoire_core::resume::relative(book, scene),
         line,
@@ -403,13 +415,6 @@ pub fn mark_place(book: &Path, scene: &Path, line: usize) -> Result<()> {
         when: chrono::Local::now(),
     };
     grimoire_core::resume::write(book, &r, &p.meta.title, &place)
-}
-
-/// A scene's name when the outline cannot supply one: its file name, tidied.
-fn scene_title(path: &Path) -> String {
-    path.file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default()
 }
 
 /// Where the books live.
@@ -953,6 +958,25 @@ mod tests {
         );
         assert!(scene.exists(), "and it is still there");
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn review_resume_requires_a_scene_in_this_book() {
+        let base = shelf("resume-boundary");
+        let book = create_book(&base, "First").unwrap();
+        let other = create_book(&base, "Second").unwrap();
+        let foreign = outline(&other.path).unwrap().scenes[0].path.clone();
+        let record = grimoire_core::resume::Resume {
+            scene: foreign.to_string_lossy().into_owned(),
+            line: 0,
+            column: 0,
+            machine: "phone".into(),
+            when: chrono::Local::now(),
+        };
+        grimoire_core::resume::write(&book.path, &record, "First", "").unwrap();
+        assert!(resuming(&base).is_none());
+        assert!(mark_place(&book.path, &foreign, 0).is_err());
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

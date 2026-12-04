@@ -1,3 +1,8 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Grimoire Pocket</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Literata:opsz,wght@7..72,400;7..72,500&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -469,6 +474,8 @@
   }
 </style>
 
+</head>
+<body>
 <div id="app">
   <header class="bar">
     <button class="icon-btn" id="back" hidden aria-label="Back">‹</button>
@@ -496,12 +503,13 @@
       <div id="empty-shelf" hidden>
         <p class="empty">No books here yet. Grimoire will lay out the acts,
           chapters and scenes; you bring the words.</p>
+      </div>
         <form id="new-book-form">
           <label class="sr-only" for="new-book-name">Title of the new book</label>
           <input id="new-book-name" type="text" placeholder="The Crossing" autocomplete="off" required>
-          <button class="ghost" type="submit">Start it</button>
+          <button class="ghost" type="submit">New book</button>
         </form>
-      </div>
+        <p id="create-error" role="alert" hidden></p>
 
       <p class="demo-note">
         Prototype. The three screens run against the same calls the Android app will make
@@ -743,7 +751,10 @@
     },
   };
 
-  const call = (cmd, args = {}) => (tauri ? tauri(cmd, args) : mock[cmd](args));
+  const call = (cmd, args = {}) => {
+    if (["read_scene","save_scene","drop_copy"].includes(cmd)) args = {book:book_, ...args};
+    return tauri ? tauri(cmd,args) : mock[cmd](args);
+  };
 
   /* ---------------------------------------------------------------------
      Screens
@@ -777,13 +788,19 @@
     try { localStorage.removeItem(draftKey(path)); } catch { /* the file already holds the words */ }
   }
 
+  function span(className, text) {
+    const node = document.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+
   function show(name, { title, place, count } = {}) {
     for (const [key, node] of Object.entries(views)) node.hidden = key !== name;
     el("editor-bar").hidden = name !== "editor";
     el("back").hidden = name === "shelf";
-    el("bar-title").innerHTML = place
-      ? `${title}<span class="place">${place}</span>`
-      : (title ?? "Grimoire");
+    el("bar-title").textContent = title ?? "Grimoire";
+    if (place) el("bar-title").append(span("place",place));
     el("bar-count").textContent = count ?? "";
   }
 
@@ -809,8 +826,9 @@
       const li = document.createElement("li");
       const b = document.createElement("button");
       b.className = "row";
-      b.innerHTML = `<span class="title">${book.title}<span class="sub">${book.scenes} scenes</span></span>
-                     <span class="words">${book.words.toLocaleString()} w</span>`;
+      const title = span("title",book.title);
+      title.append(span("sub",`${book.scenes} scenes`));
+      b.append(title,span("words",`${book.words.toLocaleString()} w`));
       b.addEventListener("click", () => showOutline(book));
       li.append(b);
       list.append(li);
@@ -842,9 +860,11 @@
       }
       const b = document.createElement("button");
       b.className = "row";
-      const mark = row.conflict_copy ? `<span class="sub chip">parked copy</span>` : "";
-      b.innerHTML = `<span class="title">${row.title}${mark}</span>
-                     <span class="words" data-empty="${row.words === 0}">${row.words ? row.words.toLocaleString() + " w" : "empty"}</span>`;
+      const title = span("title",row.title);
+      if (row.conflict_copy) title.append(span("sub chip",row.copy_source || "parked copy"));
+      const words = span("words",row.words ? row.words.toLocaleString()+" w" : "empty");
+      words.dataset.empty = String(row.words === 0);
+      b.append(title,words);
       b.addEventListener("click", () => showEditor(row));
       li.append(b);
       list.append(li);
@@ -860,7 +880,7 @@
     // scene would show yesterday's words and then save them over whatever the
     // desktop wrote since. The file is the truth, always.
     if (open && !await save()) return;
-    const scene = await call("read_scene", { path: row.path });
+    const scene = await call("read_scene", { book:row.book ?? book_, path: row.path });
     if (row.book) book_ = row.book;   // arriving straight from the resume card
     open = { ...row, ...scene };
     seen_ = scene.seen;
@@ -1021,10 +1041,10 @@
     const li = document.createElement("li");
     const b = document.createElement("button");
     b.className = "row";
-    const tag = folder.vault ? `<span class="tag">vault</span>` : "";
-    const held = folder.books === 1 ? "1 book" : `${folder.books} books`;
-    b.innerHTML = `<span class="title">${folder.name}${tag}
-                     <span class="sub">${folder.books ? held : ""}</span></span>`;
+    const title = span("title",folder.name);
+    if (folder.vault) title.append(span("tag","vault"));
+    if (folder.books) title.append(span("sub",folder.books === 1 ? "1 book" : `${folder.books} books`));
+    b.append(title);
     b.addEventListener("click", onPick);
     li.append(b);
     return li;
@@ -1176,9 +1196,16 @@
     e.preventDefault();
     const name = el("new-book-name").value.trim();
     if (!name) return;
-    const book = await call("create_book", { name });
-    el("new-book-name").value = "";
-    showOutline(book);
+    const error = el("create-error");
+    error.hidden = true;
+    try {
+      const book = await call("create_book", { name });
+      el("new-book-name").value = "";
+      await showOutline(book);
+    } catch (reason) {
+      error.textContent = "Couldn't create the book: " + String(reason);
+      error.hidden = false;
+    }
   });
 
   el("resume").addEventListener("click", () => {
@@ -1189,3 +1216,6 @@
   showShelf();
 })();
 </script>
+
+</body>
+</html>

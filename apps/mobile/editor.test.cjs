@@ -70,3 +70,14 @@ test('M29 disk failure retains a retryable draft and displays the error',async()
   d.native.fail=false; await d.save(); assert.equal(d.files.get('a'),'my draft');
 });
 
+
+test('M28 tag-like scene titles remain literal text in the title bar',async()=>{
+  const d=desk(); d.files.set('<old title>','draft'); await d.open('<old title>');
+  assert.equal(d.ui('bar-title').textContent,'<old title>');
+});
+test('M37 New book stays available on an occupied shelf',()=>{
+  const empty=html.split('<div id="empty-shelf"')[1].split('</div>')[0];
+  assert.ok(!empty.includes('id="new-book-form"'));
+  assert.ok(html.includes('id="new-book-form"'));
+});
+
