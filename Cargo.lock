@@ -733,6 +733,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "flate2",
+ "libc",
  "roxmltree",
  "serde",
  "similar",
@@ -740,6 +741,7 @@ dependencies = [
  "toml",
  "unicode-normalization",
  "unicode-width",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

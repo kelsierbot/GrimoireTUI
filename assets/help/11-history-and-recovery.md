@@ -35,3 +35,5 @@ Deleting moves things to the **Trash** section at the bottom of the outline, and
 If the scene and its recovery folder both refuse a write, the desk stays open. Copy your text to another file. You can also free space or restore folder access and save again. A tree refresh keeps your open draft until its missing scene has a recovery copy.
 
 On a phone, a local draft keeps your latest typing. The editor saves before switching scenes and when the app goes into the background. If saving fails, the scene stays open. Tap Retry save or copy your text. If a desktop version changes while you compare it, read the updated version before choosing Keep mine.
+
+If another writer saves during the final file change, their version stays beside the scene as a conflict copy. Both drafts survive. A filesystem that refuses the safe replacement leaves your draft pending or parked and shows a save error.

@@ -48,3 +48,5 @@ A note can have `aliases` too. Grimoire only changes the one line it means to, s
 Kept in `~/.config/grimoire/`: `settings.toml`, `theme.toml`, `music.toml`, and your every-book spelling list, `dictionary.txt`.
 
 Moving a phone shelf across storage volumes keeps the source books. The new shelf receives complete copies. Shared folders linked inside a book stay at their original paths.
+
+Scene saves keep private file permissions. A version displaced during the final save stays beside the scene so you can compare both texts.

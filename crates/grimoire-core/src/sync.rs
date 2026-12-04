@@ -11,7 +11,7 @@
 //! is written and the caller is handed both versions to sort out — which is
 //! the one thing a writing app must never get wrong.
 
-use crate::project::write_atomic;
+use crate::atomic;
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -139,9 +139,37 @@ pub fn save_guarded(path: &Path, text: &str, seen: Option<Fingerprint>) -> Resul
         let on_disk = fs::read_to_string(path).unwrap_or_default();
         return Ok(SaveOutcome::Conflict { on_disk });
     }
-    write_atomic(path, text)?;
+    #[cfg(test)]
+    BEFORE_PUBLISH.with(|cb| {
+        if let Some(change) = cb.take() {
+            change(path);
+        }
+    });
+    let staged = atomic::stage(path, text.as_bytes())?;
+    let saved = if let Some(expected) = seen {
+        publish_parked(path.parent().unwrap_or(Path::new(".")), path, |backup| {
+            atomic::replace_keep(&staged, path, backup)
+        })
+        .map(|backup| {
+            // A racing writer's version stays visible. Only the known baseline can go.
+            atomic::sync_parent(path);
+            if Fingerprint::read(&backup) == Some(expected) {
+                let _ = fs::remove_file(backup);
+            }
+        })
+    } else {
+        atomic::publish_new(&staged, path).map_err(anyhow::Error::from)
+    };
+    if let Err(e) = saved {
+        let _ = fs::remove_file(&staged);
+        return Err(e).with_context(|| format!("publishing {}", path.display()));
+    }
+    atomic::sync_parent(path);
     Ok(SaveOutcome::Written)
 }
+
+#[cfg(test)]
+thread_local! { static BEFORE_PUBLISH: std::cell::Cell<Option<fn(&Path)>> = const {std::cell::Cell::new(None)}; }
 
 /// Keep the losing version rather than discarding it: write it beside the
 /// scene as "The Crossing (from bazzite, 2026-09-17 15-04).md". A writer can
@@ -156,6 +184,25 @@ pub fn write_conflict_copy(path: &Path, text: &str) -> Result<PathBuf> {
 /// clashes in the same minute get "… 2", "… 3": a parked version must never
 /// land on top of another one.
 fn park(dir: &Path, scene: &Path, text: &str) -> Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    let staged = atomic::stage(
+        &dir.join(scene.file_name().context("missing scene name")?),
+        text.as_bytes(),
+    )?;
+    let result = publish_parked(dir, scene, |copy| atomic::publish_new(&staged, copy));
+    if result.is_err() {
+        let _ = fs::remove_file(staged);
+    } else {
+        atomic::sync_parent(scene);
+    }
+    result
+}
+
+fn publish_parked(
+    dir: &Path,
+    scene: &Path,
+    publish: impl Fn(&Path) -> std::io::Result<()>,
+) -> Result<PathBuf> {
     let stem = scene
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -170,12 +217,16 @@ fn park(dir: &Path, scene: &Path, text: &str) -> Result<PathBuf> {
     let base = format!("{stem} (from {machine}, {when})");
     let mut copy = dir.join(format!("{base}.{ext}"));
     let mut n = 2;
-    while copy.exists() {
-        copy = dir.join(format!("{base} {n}.{ext}"));
-        n += 1;
+    loop {
+        match publish(&copy) {
+            Ok(()) => return Ok(copy),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                copy = dir.join(format!("{base} {n}.{ext}"));
+                n += 1;
+            }
+            Err(e) => return Err(e.into()),
+        }
     }
-    write_atomic(&copy, text)?;
-    Ok(copy)
 }
 
 /// A scene that vanished from disk (deleted or moved by something else) while
@@ -507,6 +558,23 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn review_a_save_between_check_and_publish_survives() {
+        let root = scratch("race");
+        let path = root.join("scene.md");
+        fs::write(&path, "start").unwrap();
+        let seen = Fingerprint::read(&path);
+        BEFORE_PUBLISH.with(|cb| cb.set(Some(|p| fs::write(p, "other writing").unwrap())));
+        save_guarded(&path, "my writing", seen).unwrap();
+        let words: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| fs::read_to_string(e.path()).ok())
+            .collect();
+        assert!(words.contains(&"other writing".to_owned()));
+        assert!(words.contains(&"my writing".to_owned()));
     }
 
     #[test]
