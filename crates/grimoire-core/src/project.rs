@@ -1277,25 +1277,58 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<()> {
 /// fences may end in CRLF (a Windows checkout); the block keeps its own line
 /// endings, so writing it back changes nothing.
 pub fn split_frontmatter(raw: &str) -> (Option<String>, String) {
+    let (front, body) = frontmatter_parts(raw);
+    let body = if front.is_some() {
+        trim_blank_lines(body)
+    } else {
+        body
+    };
+    (front.map(str::to_owned), body.to_owned())
+}
+
+pub(crate) fn frontmatter_parts(raw: &str) -> (Option<&str>, &str) {
     let s = raw.strip_prefix("\u{feff}").unwrap_or(raw);
     let Some(rest) = s
         .strip_prefix("---\n")
         .or_else(|| s.strip_prefix("---\r\n"))
     else {
-        return (None, s.to_string());
+        return (None, s);
     };
     // Find the closing fence at the start of a line.
     let mut offset = 0usize;
     for line in rest.split_inclusive('\n') {
         let trimmed = line.trim_end_matches(['\n', '\r']);
         if trimmed == "---" {
-            let front = rest[..offset].to_string();
-            let body = trim_blank_lines(&rest[offset + line.len()..]).to_string();
+            let front = &rest[..offset];
+            let mut key_seen = false;
+            for row in front.lines() {
+                if row.trim().is_empty() || row.trim_start().starts_with('#') {
+                    continue;
+                }
+                if key_seen && (row.starts_with(char::is_whitespace) || row.starts_with("- ")) {
+                    continue;
+                }
+                if row.split_once(':').is_some_and(|(key, value)| {
+                    !key.is_empty()
+                        && key
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+                        && (value.is_empty() || value.starts_with(char::is_whitespace))
+                }) {
+                    key_seen = true;
+                } else {
+                    return (None, s);
+                }
+            }
+            if !key_seen {
+                return (None, s);
+            }
+            let body = &rest[offset + line.len()..];
             return (Some(front), body);
         }
         offset += line.len();
     }
-    (None, s.to_string())
+    (None, s)
 }
 
 /// `s` without the empty lines at its start, LF or CRLF.
@@ -2705,34 +2738,16 @@ pub fn save_section_order(root: &Path, order: &[Area]) -> Result<()> {
         .filter(|&&a| a != Area::Trash)
         .map(|a| format!("\"{}\"", a.key()))
         .collect();
-    let line = format!("sections = [{}]", keys.join(", "));
-    let mut out = String::new();
-    let mut done = false;
-    for l in old.lines() {
-        if l.trim_start().starts_with("sections") && l.contains('=') {
-            if !done {
-                out.push_str(&line);
-                out.push('\n');
-                done = true;
-            }
-            continue;
-        }
-        // Keys after a [table] header would belong to it, so it goes first.
-        if !done && l.trim_start().starts_with('[') {
-            out.push_str(&line);
-            out.push_str("\n\n");
-            done = true;
-        }
-        out.push_str(l);
-        out.push('\n');
+    let settings: std::collections::BTreeMap<String, toml::Spanned<toml::Value>> =
+        toml::from_str(&old).context("reading the section order")?;
+    let values = format!("[{}]", keys.join(", "));
+    let mut out = old;
+    if let Some(previous) = settings.get("sections") {
+        out.replace_range(previous.span(), &values);
+    } else {
+        out.insert_str(0, &format!("sections = {values}\n"));
     }
-    if !done {
-        if !out.is_empty() && !out.ends_with("\n\n") {
-            out.push('\n');
-        }
-        out.push_str(&line);
-        out.push('\n');
-    }
+    toml::from_str::<ProjectMeta>(&out).context("checking the new section order")?;
     write_atomic(&path, &out)
 }
 
@@ -3223,6 +3238,27 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn review_multiline_sections_preserve_settings() {
+        let d = temp_dir("review-sections");
+        let file = d.join("novel.toml");
+        fs::write(
+            &file,
+            "part_label = 'Act'\nsections = [\n 'notes',\n]\n[other]\nsections = ['mine']\n",
+        )
+        .unwrap();
+        save_section_order(&d, &[Area::Manuscript, Area::Notes]).unwrap();
+        let value: toml::Table = toml::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(value["part_label"].as_str(), Some("Act"));
+        assert_eq!(value["other"]["sections"][0].as_str(), Some("mine"));
+    }
+
+    #[test]
+    fn review_prose_between_rules_is_visible() {
+        let raw = "---\nA loud opening paragraph.\n---\nSecond paragraph.";
+        assert_eq!(split_frontmatter(raw), (None, raw.to_string()));
     }
 
     #[test]

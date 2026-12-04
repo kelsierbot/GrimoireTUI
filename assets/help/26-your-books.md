@@ -88,3 +88,5 @@ The very first time on a computer, there's no last book. If your books folder al
 On a phone, moving a shelf between storage volumes copies each book. The original stays on its old volume so a late sync cannot erase words. Choose a destination outside your books. A name already in use or a linked research folder stops the transfer and tells you where to look.
 
 Copies include recovery drafts and empty chapters. Download online-only scenes first. Keep the backup folder outside the book. A copy can hold up to 4 GiB before compression. The last-copy date counts verified archives made from this book folder. Older archives still open.
+
+Word footnotes and endnotes follow their paragraph with a label and number. A missing note stops the import and names the note. The new book appears in its destination after all its files are ready.

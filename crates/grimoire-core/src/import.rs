@@ -131,7 +131,48 @@ pub fn read(path: &Path) -> Result<Draft> {
 /// book has, and (if there was any) what came before the first chapter as a
 /// note in Notes. `root` must be new or empty.
 pub fn make_book(root: &Path, draft: &Draft) -> Result<()> {
-    std::fs::create_dir_all(root).with_context(|| format!("creating {}", root.display()))?;
+    let parent = root
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let existed = match std::fs::read_dir(root) {
+        Ok(mut entries) => {
+            if entries.next().is_some() {
+                bail!("{} already contains files", root.display());
+            }
+            true
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    let staging = loop {
+        let dir = crate::atomic::temp_path(root);
+        match std::fs::create_dir(&dir) {
+            Ok(()) => break dir,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    let result = (|| {
+        build_import(&staging, draft)?;
+        if existed {
+            std::fs::remove_dir(root).context("the destination is no longer empty")?;
+        }
+        crate::atomic::publish_new(&staging, root).context("publishing the imported book")
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+        if existed {
+            let _ = std::fs::create_dir(root);
+        }
+    } else {
+        crate::atomic::sync_parent(root);
+    }
+    result
+}
+
+fn build_import(root: &Path, draft: &Draft) -> Result<()> {
     crate::project::scaffold_with(root, Some(&draft.title), &draft.shape)?;
     if !draft.before.trim().is_empty() {
         let notes = crate::project::Area::Notes.path(root);
@@ -197,33 +238,11 @@ fn decode(raw: &[u8]) -> String {
 /// list under a key) is front matter; prose between two `---` lines is the
 /// story, and stays.
 fn split_frontmatter(text: &str) -> (Option<String>, &str) {
-    let Some(rest) = text.strip_prefix("---\n") else {
-        return (None, text);
-    };
-    let Some(end) = rest.find("\n---") else {
-        return (None, text);
-    };
-    let is_key = |l: &str| {
-        l.split_once(':').is_some_and(|(k, v)| {
-            !k.is_empty()
-                && k.chars()
-                    .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
-                && (v.is_empty() || v.starts_with(' '))
-        })
-    };
-    let mut lines = rest[..end].lines().filter(|l| !l.trim().is_empty());
-    let first_is_key = lines.next().is_some_and(is_key);
-    let rest_fit = lines.all(|l| is_key(l) || l.starts_with([' ', '\t']) || l.starts_with("- "));
-    if !first_is_key || !rest_fit {
-        return (None, text);
-    }
-    let title = rest[..end]
-        .lines()
-        .find_map(|l| l.strip_prefix("title:"))
-        .map(|t| t.trim().trim_matches(['"', '\'']).to_string())
-        .filter(|t| !t.is_empty());
-    let after = &rest[end + 4..];
-    (title, after.strip_prefix('\n').unwrap_or(after))
+    let (front, body) = crate::project::frontmatter_parts(text);
+    (
+        front.and_then(|f| crate::project::front_scalar(f, "title")),
+        body,
+    )
 }
 
 fn is_break(line: &str) -> bool {
@@ -808,6 +827,24 @@ fn docx_blocks(path: &Path) -> Result<Vec<Block>> {
         bail!("{} has no document inside it", path.display());
     };
     let doc = roxmltree::Document::parse(&xml).context("reading the Word file")?;
+    let mut notes = std::collections::HashMap::new();
+    for kind in ["footnote", "endnote"] {
+        let Some(xml) = docx_part(path, &format!("word/{kind}s.xml"))? else {
+            continue;
+        };
+        let part =
+            roxmltree::Document::parse(&xml).with_context(|| format!("reading Word {kind}s"))?;
+        for note in part.descendants().filter(|n| n.has_tag_name((W, kind))) {
+            if let Some(id) = note.attribute((W, "id")) {
+                let paragraphs = note
+                    .descendants()
+                    .filter(|n| n.has_tag_name((W, "p")))
+                    .map(|p| docx_paragraph(p, &styles))
+                    .collect::<Vec<_>>();
+                notes.insert((kind, id.to_owned()), paragraphs.join("\n\n"));
+            }
+        }
+    }
     let mut out = Vec::new();
     for p in doc.descendants().filter(|n| n.has_tag_name((W, "p"))) {
         let style = p
@@ -823,16 +860,34 @@ fn docx_blocks(path: &Path) -> Result<Vec<Block>> {
                     .or_else(|| builtin_heading(id))
             });
         let text = docx_paragraph(p, &styles);
-        if text.is_empty() {
-            continue;
+        if !text.is_empty() {
+            let plain = || text.replace(['*'], "").trim().to_string();
+            out.push(match style {
+                Some(0) => Block::Title(plain()),
+                Some(level) => Block::Heading(level, plain()),
+                None if is_break(&text) => Block::Break,
+                None => Block::Para(text),
+            });
         }
-        let plain = || text.replace(['*'], "").trim().to_string();
-        out.push(match style {
-            Some(0) => Block::Title(plain()),
-            Some(level) => Block::Heading(level, plain()),
-            None if is_break(&text) => Block::Break,
-            None => Block::Para(text),
-        });
+        for r in p
+            .descendants()
+            .filter(|n| !n.ancestors().any(|a| a.has_tag_name((W, "del"))))
+        {
+            let kind = if r.has_tag_name((W, "footnoteReference")) {
+                "footnote"
+            } else if r.has_tag_name((W, "endnoteReference")) {
+                "endnote"
+            } else {
+                continue;
+            };
+            let id = r
+                .attribute((W, "id"))
+                .context("Word note reference has no number")?;
+            let body = notes
+                .get(&(kind, id.to_owned()))
+                .with_context(|| format!("missing Word {kind} {id}"))?;
+            out.push(Block::Para(format!("[{kind} {id}] {body}")));
+        }
     }
     Ok(out)
 }
@@ -982,6 +1037,56 @@ mod tests {
                 )]
             )]
         );
+    }
+
+    #[test]
+    fn review_word_notes_survive_import() {
+        use std::io::{Cursor, Write};
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, body) in [
+            (
+                "document",
+                "<w:body><w:p><w:r><w:t>Main prose</w:t><w:footnoteReference w:id='2'/><w:endnoteReference w:id='3'/></w:r></w:p></w:body>",
+            ),
+            (
+                "footnotes",
+                "<w:footnote w:id='2'><w:p><w:r><w:t>footnote words</w:t></w:r></w:p></w:footnote>",
+            ),
+            (
+                "endnotes",
+                "<w:endnote w:id='3'><w:p><w:r><w:t>endnote words</w:t></w:r></w:p></w:endnote>",
+            ),
+        ] {
+            z.start_file(
+                format!("word/{name}.xml"),
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            write!(z, "<w:{name} xmlns:w='{W}'>{body}</w:{name}>").unwrap();
+        }
+        let draft = read_bytes(
+            "review-notes",
+            "draft.docx",
+            &z.finish().unwrap().into_inner(),
+        );
+        let text = all_text(&draft);
+        assert!(text.contains("footnote words") && text.contains("endnote words"));
+    }
+
+    #[test]
+    fn review_failed_import_leaves_no_book_on_the_shelf() {
+        let root =
+            std::env::temp_dir().join(format!("grimoire-import-blocked-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("manuscript"), "another file").unwrap();
+        let draft = read_bytes("review-partial", "draft.txt", b"My scene.");
+        assert!(make_book(&root, &draft).is_err());
+        assert!(!root.join("novel.toml").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("manuscript")).unwrap(),
+            "another file"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
