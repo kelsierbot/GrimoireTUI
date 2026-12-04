@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import THEMES from '../themes.json';
+import sitePackage from '../../package.json';
 
 const REPO = 'https://github.com/kelsierbot/GrimoireTUI';
 
@@ -28,7 +29,7 @@ const nav = [
   ]},
 ];
 const flat = nav.flatMap((g) => g.items);
-const VERSION = 'v0.9';
+const VERSION = `v${sitePackage.version}`;
 const STUDIO = 'https://catfinity.com';
 const KOFI = 'https://ko-fi.com/F2F21E0DK0';
 const GAME = 'https://catfinity.com/catfinity/';
@@ -302,7 +303,7 @@ const DEFAULT_THEME = 'Rainbow';
               <li>Surname / KEYWORD / page on every page after it</li>
               <li>chapters a third of the way down, a centred # between scenes, END</li>
               <li>curly quotes and real dashes: your files are left as you typed them</li>
-              <li>samples an agent asks for: chapters 1–3, or the first N words</li>
+              <li>samples for an agent, such as chapters 1–3 or the first N words, each with its own filename</li>
               <li>Times or Courier, Letter or A4, and a PDF through LibreOffice</li>
             </ul>
             <figure class="shot">
@@ -333,7 +334,7 @@ const DEFAULT_THEME = 'Rainbow';
               <figcaption>06: two devices wrote one scene; nothing was lost</figcaption>
             </figure>
             <ul>
-              <li><strong>Nothing is written over.</strong> Every save checks the file first; a change from elsewhere is kept beside the scene.</li>
+              <li><strong>Compare both drafts.</strong> If another device changes the scene while you compare, Grimoire shows you the new version before you choose.</li>
               <li>Conflict copies from Dropbox, pCloud, Google Drive, Box, OneDrive, iCloud and Syncthing are recognised, never counted or exported twice, and settled side by side.</li>
               <li>A file that isn't downloaded yet shows as offline and is never saved over.</li>
               <li>Names are safe on every service and system, and writing history lives outside the synced folder.</li>
@@ -506,8 +507,8 @@ const DEFAULT_THEME = 'Rainbow';
           <section id="status" role="tabpanel" aria-labelledby="tab-status">
             <h2>status</h2>
             <p>
-              v0.9: written in daily. Outlining, writing, notes, history, sync safety, and compiling
-              for agents, print and e-readers are all here.
+              In {VERSION}, backups keep recovery drafts and empty chapters. Sample exports have
+              their own filenames. Press <kbd>F10</kbd> on the desk to read a save error in full.
             </p>
             <p>Not yet:</p>
             <ul>

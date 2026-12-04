@@ -35,6 +35,8 @@ and everything else was built around it.
 
 ## Install
 
+**[Download Grimoire 0.9.2](https://github.com/kelsierbot/GrimoireTUI/releases/tag/v0.9.2)**
+
 **Windows**: open PowerShell or Command Prompt and paste:
 
 ```powershell
@@ -153,12 +155,12 @@ from another machine are found), or makes *My First Book* there.
 **Where's my book?** A book is a folder of plain text files, not one file,
 and Grimoire keeps track of it for you. Every book you start by name goes in
 `Documents/Grimoire Books`. *Esc › This book › Where this book is kept…* shows
-the folder, opens it, says whether it's synced or only on this computer, and
-moves a stray book in with the others.
+the folder and the latest local backup. It identifies recognized sync folders.
+Check your sync app to see whether a transfer has finished.
 
 **Want one file?** *Save a copy* (same menu, or `grimoire copy`) makes the
 whole book one `.zip`, named for the book and the day, in
-`Documents/Grimoire Books/Copies`. Keep it somewhere safe or send it. Grimoire
+`Documents/Grimoire Books/Copies`. The ZIP includes recovery drafts and empty chapters. Download any online-only scenes first. Grimoire
 on any computer opens it again as a book of its own (*Open another book…*, or
 `grimoire that-file.zip`), and it's an ordinary zip, so the book is readable
 without Grimoire too.
@@ -248,7 +250,7 @@ help on the topic for where you are, whether that's the outline, the page, the
 Pomodoro or the export dialog. Type to search every topic. *The menu, row by
 row* goes through every row, and *Every key* lists every key. *About Grimoire…*
 (in *Help & about*) says which version you're running, and who made it
-(`grimoire --version` from a terminal).
+(`grimoire --version` from a terminal). On the desk, `F10` opens the full status message.
 
 <p align="center"><img src="assets/screenshots/help.png" alt="The help in Catppuccin Mocha, opened with F1 from the page: the topics on the left, Writing open on the right" width="100%"></p>
 
@@ -355,14 +357,14 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   version is lost. Scenes added, moved or deleted elsewhere show up by
   themselves. A file that isn't UTF-8 opens read-only and is never rewritten.
 
-- **Autosave.** A scene is written two seconds after you stop typing, and
-  never sits unsaved longer than twenty. Every write goes through a temporary
+- **Autosave.** Grimoire tries to save two seconds after you stop typing,
+  or after twenty seconds of continuous writing. Every write goes through a temporary
   file, so a crash mid-save can't tear a scene in half. Closing the terminal
   window, logging out or `kill` saves first; so does quitting.
 - **Recovery.** If a save fails (a full disk, a file another program has
-  locked) or Grimoire crashes, the words go to `.grimoire/recovery/` and the
-  next launch offers them back beside the saved version, chosen with the
-  arrows and `Enter`, never by a stray key; declining puts them in the trash.
+  locked), Grimoire tries to keep your draft in `.grimoire/recovery/`. The
+  next launch offers recovered drafts beside the saved version. If the scene
+  and recovery writes both fail, Quit keeps the desk open so you can copy your words.
 - **Undo.** A word at a time, per scene, kept when you switch scenes. Typing
   over a selection replaces it; a paste is one step; a replace across the
   whole book is one step too.
@@ -431,7 +433,7 @@ mentions it. Nothing extra is stored; it's all read from the files.
   N words), into `exports/`. Also `grimoire export [--docx] [--pdf]
   [--paperback [--trim 6x9]] [--epub] [--md] [--parts 1,3]
   [--chapters 1-3 | --words 10000]`. When an export finishes, `o` opens its
-  folder.
+  folder. Sample files have their own names. An unreadable chapter stops the export.
 
 <p align="center"><img src="assets/screenshots/export.png" alt="The export dialog: Word manuscript, PDF, paperback, EPUB and Markdown, with parts, a sample scope, the manuscript's look and the author's details" width="100%"></p>
 
@@ -476,7 +478,7 @@ dash (UK). Always follow an agent's own guidelines where they differ.
 **PDF** comes from LibreOffice (free), which converts the Word file page for
 page. Grimoire finds it on your PATH, in the usual install places, or as the
 Flatpak (`flatpak install flathub org.libreoffice.LibreOffice`). Without it,
-the export dialog says so and writes everything else.
+the export dialog says so and writes everything else. If you request a PDF on the command line, a failed conversion returns an error status and keeps the Word file.
 
 ### The reader editions
 

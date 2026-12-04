@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2 · Safer drafts, backups and exports
+
+- If a scene and its recovery folder both refuse a save, the desk stays open so you can copy your words. Press `F10` to read the full message.
+- If a scene changes while you compare two versions, Grimoire shows you the new words before you choose. Undoing a restore brings back the scene's text, title and export setting together.
+- A backup keeps recovery drafts and empty chapters. If a scene is still waiting to download, Grimoire asks you to download it before making the ZIP.
+- Sample exports get their own filenames. Your full manuscript stays where you put it. If a chapter can't be read, the export tells you which one needs attention.
+- Bringing in a Word draft keeps its footnotes and endnotes. A new book appears on the shelf once the import finishes.
+- Finding a word in a long paragraph and editing a long scene use less memory. An unchanged novel needs less work between keystrokes.
+
 ## 0.9.1 · A first book in the right place
 
 - **The very first start** on a computer now makes *My First Book* in
