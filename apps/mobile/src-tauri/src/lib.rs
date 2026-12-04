@@ -91,9 +91,21 @@ fn save_scene(
     text: String,
     front: Option<String>,
     seen: Stamp,
+    compared: Option<bool>,
 ) -> Reply<Saved> {
+    let root = plainly(grimoire_app::shelf_book(&shelf(&app)?, Path::new(&book)))?;
+    let path = plainly(grimoire_app::checked_scene(&root, Path::new(&path)))?.path;
+    if compared == Some(true) {
+        return plainly(grimoire_app::save_compared_scene(
+            &root,
+            &path,
+            &text,
+            front.as_deref(),
+            &seen,
+        ));
+    }
     plainly(grimoire_app::save_scene(
-        &scene_path(&app, &book, &path)?,
+        &path,
         &text,
         front.as_deref(),
         &seen,

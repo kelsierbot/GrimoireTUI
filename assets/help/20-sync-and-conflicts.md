@@ -41,3 +41,5 @@ Everything Grimoire names is safe on every service and computer: no characters W
 At launch the status bar says which service the book is in.
 
 If a version changes while you compare, read both again before choosing. If Trash cannot take a copy, the desk tells you which file changed. Undo returns the earlier scene.
+
+On the phone, Keep mine saves the desktop version you compared in scene history before replacing it. If history cannot be written, both drafts stay available.

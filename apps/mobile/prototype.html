@@ -1163,7 +1163,7 @@
       return;
     }
     open.front = compared.front ?? null;
-    const out = await call("save_scene", { path: open.path, text: mine, front: open.front, seen: compared.seen });
+    const out = await call("save_scene", { path: open.path, text: mine, front: open.front, seen: compared.seen, compared:true });
     if (out.result === "ok") {
       // these words are in the scene now, so the copy beside it is a duplicate
       // wearing the clothes of a lost draft. Clear it out of the outline.

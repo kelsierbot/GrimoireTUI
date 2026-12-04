@@ -92,3 +92,5 @@ Copies include recovery drafts and empty chapters. Download online-only scenes f
 Word footnotes and endnotes follow their paragraph with a label and number. A missing note stops the import and names the note. The new book appears in its destination after all its files are ready.
 
 On the phone, New book is on every shelf. Titles appear as plain text. Pick up only offers scenes in that book’s outline.
+
+When a shelf transfer resumes, the phone checks the saved origin and every file in a completed copy. A different or incomplete book stops the transfer.
