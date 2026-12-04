@@ -4050,3 +4050,17 @@ fn review_large_scene_undo_uses_a_byte_budget() {
     }
     assert!((1..=32).contains(&steps), "kept {steps} full copies");
 }
+
+#[cfg(unix)]
+#[test]
+fn review_cleanup_releases_frame_keyboard_and_cursor() {
+    let mut out = Vec::new();
+    reset_terminal_modes(&mut out, true);
+    let s = String::from_utf8(out).unwrap();
+    for mode in ["\x1b[?2026l", "\x1b[<1u", "\x1b[?25h", "\x1b[?2004l"] {
+        assert!(s.contains(mode), "missing {mode:?}");
+    }
+    let mut plain = Vec::new();
+    reset_terminal_modes(&mut plain, false);
+    assert!(!String::from_utf8(plain).unwrap().contains("\x1b[<1u"));
+}

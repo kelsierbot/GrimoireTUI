@@ -39,3 +39,5 @@ On a phone, a local draft keeps your latest typing. The editor saves before swit
 If another writer saves during the final file change, their version stays beside the scene as a conflict copy. Both drafts survive. A filesystem that refuses the safe replacement leaves your draft pending or parked and shows a save error.
 
 Restore brings back the title, export setting and text together. Undo returns all three. If the desk cannot keep the first history copy, it holds your edits and tells you how to retry.
+
+If the desk closes after a terminal error or a crash, the terminal message tells you whether it kept every unsaved draft in recovery.
