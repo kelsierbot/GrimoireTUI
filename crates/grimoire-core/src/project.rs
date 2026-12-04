@@ -726,7 +726,14 @@ impl Project {
         // Sorted by the name each entry stands for: an iCloud stub
         // `.01-Scene.md.icloud` takes the place of `01-Scene.md`.
         let mut entries: Vec<(std::ffi::OsString, PathBuf, bool)> = Vec::new();
-        for e in rd.filter_map(|e| e.ok()) {
+        for entry in rd {
+            let e = match entry {
+                Ok(e) => e,
+                Err(error) => {
+                    self.nodes[at].disk.unavailable = Some(Unavailable::from_io(&error));
+                    continue;
+                }
+            };
             let name = e.file_name();
             let path = e.path();
             if let Some(real) = icloud_stub_for(&path) {
@@ -1181,34 +1188,22 @@ impl Project {
         DiskChange::Unavailable(why)
     }
 
-    /// Refuse to compile or export a manuscript with scenes that have never
-    /// been readable here: the result would be a book with holes in it and no
-    /// sign of them.
+    /// Check a complete manuscript before compiling it.
     pub fn ensure_whole(&self) -> Result<()> {
-        let missing = self.missing_from_manuscript();
-        if missing.is_empty() {
-            return Ok(());
-        }
-        let shown: Vec<&str> = missing.iter().take(3).map(|s| s.as_str()).collect();
-        let more = if missing.len() > 3 {
-            format!(" and {} more", missing.len() - 3)
-        } else {
-            String::new()
-        };
-        anyhow::bail!(
-            "{}{more} can't be read yet (not downloaded, or offline?) — nothing was written; try again once they've downloaded",
-            shown.join(", ")
-        )
+        crate::export::ensure_available(self, None, &[crate::export::Edition::Manuscript])
     }
 
-    /// Scenes in the manuscript that have never been readable here: a compile
-    /// or export without them would be a book with holes and no warning.
+    /// Manuscript entries that cannot supply complete prose.
     pub fn missing_from_manuscript(&self) -> Vec<String> {
         self.nodes
             .iter()
-            .enumerate()
-            .filter(|(i, n)| n.in_manuscript && n.never_read() && !n.parked && !self.in_trash(*i))
-            .map(|(_, n)| n.title.clone())
+            .filter(|n| {
+                n.in_manuscript
+                    && n.compile
+                    && !n.parked
+                    && (n.disk.unavailable.is_some() || n.read_only)
+            })
+            .map(|n| n.title.clone())
             .collect()
     }
 

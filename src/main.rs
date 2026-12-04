@@ -119,6 +119,7 @@ fn main() -> Result<()> {
         println!("  grimoire import <draft>     bring in a draft (Word, Markdown or");
         println!("                              text) as a new book beside it");
         println!("  grimoire where              say where your book is kept");
+        println!("  A failed PDF export reports failure. Any Word file is kept.");
         println!("  Save copies outside the book. Download online-only files first.");
         println!("  grimoire copy [dir]         the whole book as one .zip, to keep or");
         println!("                              send; add --to <folder> to choose where");
@@ -459,9 +460,7 @@ fn export_command(mut args: impl Iterator<Item = String>) -> Result<()> {
     for f in &out.files {
         println!("Wrote {}", pretty(f));
     }
-    if let Some(why) = &out.pdf_error {
-        eprintln!("No PDF: {why}");
-    }
+
     for n in &out.notes {
         eprintln!("{n}");
     }
@@ -482,6 +481,12 @@ fn export_command(mut args: impl Iterator<Item = String>) -> Result<()> {
         manuscript::commas(manuscript::rounded_words(out.words)),
         plural(out.pages, "page")
     );
+    if let Some(why) = out.pdf_error {
+        anyhow::bail!("No PDF: {why}");
+    }
+    if paperback && !out.notes.is_empty() {
+        anyhow::bail!("Paperback PDF was not written");
+    }
     Ok(())
 }
 

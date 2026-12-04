@@ -33,3 +33,5 @@ Your byline (pen name), legal name, address, phone, email and an agent's details
 A PDF is made with **LibreOffice** (free, from libreoffice.org). Without it, export makes the Word file and says how to get LibreOffice; Word can also save the file as a PDF.
 
 From the command line: `grimoire export --docx --pdf --chapters 1-3` (or `--words 10000`, `--parts 1,3`, `--epub`, `--md`).
+
+Compile and export stop if a required chapter, scene or edition page cannot be read. The message names its path. Convert an older text file to UTF-8 first. If a requested PDF fails, the terminal command reports failure and keeps the Word file.

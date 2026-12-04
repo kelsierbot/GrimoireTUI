@@ -52,3 +52,5 @@ Moving a phone shelf across storage volumes keeps the source books. The new shel
 Scene saves keep private file permissions. A version displaced during the final save stays beside the scene so you can compare both texts.
 
 Book ZIPs include empty folders and recovery drafts. Store them outside the book.
+
+EPUB and Markdown samples have the scope in their names inside exports. They can sit beside the whole book.

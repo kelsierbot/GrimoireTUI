@@ -170,7 +170,17 @@ pub fn tks(p: &Project, opts: &ExportOptions) -> Result<Vec<String>> {
 
 /// Write the chosen formats to `<book>/exports/`.
 pub fn export(p: &Project, opts: &ExportOptions) -> Result<Exported> {
-    p.ensure_whole()?;
+    let mut editions = Vec::new();
+    if opts.docx || opts.pdf || opts.markdown {
+        editions.push(Edition::Manuscript);
+    }
+    if opts.epub {
+        editions.push(Edition::Ebook);
+    }
+    if opts.paperback {
+        editions.push(Edition::Paperback);
+    }
+    ensure_available(p, opts.parts.as_deref(), &editions)?;
     if !(opts.docx || opts.pdf || opts.epub || opts.markdown || opts.paperback) {
         bail!("nothing to export — choose Word, PDF, Paperback, EPUB or Markdown");
     }
@@ -180,7 +190,11 @@ pub fn export(p: &Project, opts: &ExportOptions) -> Result<Exported> {
     }
     let dir = p.root.join("exports");
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let stem = slug(book.name);
+    let stem = format!(
+        "{}{}",
+        slug(book.name),
+        scope_suffix(&book, opts.parts.is_some(), opts.scope)
+    );
     let manuscript = manuscript_stem(&book, opts.parts.is_some(), opts.scope);
 
     let mut files = Vec::new();
@@ -276,6 +290,12 @@ fn manuscript_stem(b: &Book, some_parts: bool, scope: Scope) -> String {
     } else {
         format!("{name}_{title}_Manuscript")
     };
+    stem.push_str(&scope_suffix(b, some_parts, scope));
+    stem
+}
+
+fn scope_suffix(b: &Book, some_parts: bool, scope: Scope) -> String {
+    let mut stem = String::new();
     if some_parts {
         let kept: Vec<String> = b
             .pieces
@@ -361,11 +381,51 @@ pub(crate) enum Edition {
     Ebook,
 }
 
+pub(crate) fn ensure_available(
+    p: &Project,
+    parts: Option<&[usize]>,
+    editions: &[Edition],
+) -> Result<()> {
+    use crate::project::Area;
+    for n in &p.nodes {
+        if n.parked || !n.compile || (n.disk.unavailable.is_none() && !n.read_only) {
+            continue;
+        }
+        let included = match n.area {
+            Area::Manuscript => parts.is_none_or(|indices| {
+                indices
+                    .iter()
+                    .filter_map(|&i| p.nodes.get(i))
+                    .any(|part| n.path.starts_with(&part.path) || part.path.starts_with(&n.path))
+            }),
+            Area::FrontMatter | Area::BackMatter => editions.iter().any(|edition| {
+                (n.area != Area::BackMatter || *edition != Edition::Manuscript)
+                    && edition_of(p, n).is_none_or(|e| e == *edition)
+            }),
+            _ => false,
+        };
+        if included {
+            let reason = n
+                .disk
+                .unavailable
+                .as_ref()
+                .map_or("convert this scene to UTF-8 before exporting", |why| {
+                    why.why.as_str()
+                });
+            bail!(
+                "{} can't be read yet: {reason}. Nothing was written.",
+                n.path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 fn edition_of(p: &Project, n: &Node) -> Option<Edition> {
     let fm = n.area.path(&p.root);
     let first = n.path.strip_prefix(&fm).ok()?.components().next()?;
     let folder = fm.join(first);
-    if folder == n.path {
+    if folder == n.path && n.kind == Kind::Scene {
         return None;
     }
     let name = p
@@ -3043,6 +3103,49 @@ mod tests {
     }
 
     #[test]
+    fn review_export_requires_every_chapter() {
+        let d = book_dir("unreadable-chapter");
+        let mut p = Project::load(&d).unwrap();
+        let ch = p
+            .nodes
+            .iter_mut()
+            .find(|n| n.title == "Chapter One")
+            .unwrap();
+        ch.disk.unavailable = Some(crate::project::Unavailable::from_io(
+            &std::io::ErrorKind::PermissionDenied.into(),
+        ));
+        assert!(export(&p, &all_options()).is_err());
+    }
+
+    #[test]
+    fn review_export_refuses_lossy_prose() {
+        let d = book_dir("lossy-prose");
+        fs::write(
+            d.join("manuscript/01-Act-One/01-Chapter-One/01-Scene-One.md"),
+            b"caf\xe9",
+        )
+        .unwrap();
+        let p = Project::load(&d).unwrap();
+        assert!(export(&p, &all_options()).is_err());
+    }
+
+    #[test]
+    fn review_scoped_files_leave_the_full_export_alone() {
+        let d = book_dir("scoped-files");
+        let p = Project::load(&d).unwrap();
+        let whole = export(&p, &all_options()).unwrap();
+        let sample = export(
+            &p,
+            &ExportOptions {
+                scope: Scope::Words(4),
+                ..all_options()
+            },
+        )
+        .unwrap();
+        assert!(whole.files.iter().all(|file| !sample.files.contains(file)));
+    }
+
+    #[test]
     fn choosing_parts_keeps_the_books_own_chapter_numbers() {
         let d = book_dir("parts");
         let p = Project::load(&d).unwrap();
@@ -3060,7 +3163,7 @@ mod tests {
         assert_eq!(out.chapters, 1);
         assert_eq!(out.words, 6);
 
-        let md = fs::read_to_string(d.join("exports/the-archive.md")).unwrap();
+        let md = fs::read_to_string(d.join("exports/the-archive_Act-Two.md")).unwrap();
         assert!(md.contains("# ACT TWO\n\n\n## Chapter Three\n"), "{md}");
         assert!(!md.contains("ACT ONE") && !md.contains("Chapter One") && !md.contains("Gravel"));
         // The title page always gives the whole book's count.
@@ -3080,7 +3183,7 @@ mod tests {
             .collect();
         assert_eq!(headings, ["Act Two", "Chapter Three"]);
 
-        let files = unzip(&fs::read(d.join("exports/the-archive.epub")).unwrap());
+        let files = unzip(&fs::read(d.join("exports/the-archive_Act-Two.epub")).unwrap());
         assert!(files.iter().any(|(n, _, _)| n == "OEBPS/chapter-03.xhtml"));
         assert!(!files.iter().any(|(n, _, _)| n == "OEBPS/chapter-01.xhtml"));
 
