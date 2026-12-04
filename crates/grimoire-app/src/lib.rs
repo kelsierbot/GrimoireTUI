@@ -381,14 +381,14 @@ pub fn shelf_book(base: &Path, book: &Path) -> Result<PathBuf> {
 pub fn checked_scene(book: &Path, scene: &Path) -> Result<Row> {
     let root = book.canonicalize()?;
     let path = scene.canonicalize()?;
-    anyhow::ensure!(
-        path.starts_with(&root),
-        "scene is outside the selected book"
-    );
-    outline(&root)?
+    let relative = path
+        .strip_prefix(&root)
+        .context("scene is outside the selected book")?;
+    let shelf_path = book.join(relative);
+    outline(book)?
         .scenes
         .into_iter()
-        .find(|r| r.path == path)
+        .find(|r| r.path == shelf_path)
         .context("scene is missing from this book's outline")
 }
 
@@ -427,15 +427,15 @@ pub fn resuming(base: &Path) -> Option<Resuming> {
 /// so the desktop's shelf offers the paragraph the phone was just in.
 pub fn mark_place(book: &Path, scene: &Path, line: usize) -> Result<()> {
     let p = Project::load(book)?;
-    let place = checked_scene(book, scene)?.place;
+    let row = checked_scene(book, scene)?;
     let r = grimoire_core::resume::Resume {
-        scene: grimoire_core::resume::relative(book, scene),
+        scene: grimoire_core::resume::relative(book, &row.path),
         line,
         column: 0,
         machine: grimoire_core::resume::machine_name(),
         when: chrono::Local::now(),
     };
-    grimoire_core::resume::write(book, &r, &p.meta.title, &place)
+    grimoire_core::resume::write(book, &r, &p.meta.title, &row.place)
 }
 
 /// Where the books live.
@@ -690,8 +690,22 @@ pub mod shelf {
                 fs::create_dir_all(&target)?;
                 copy_dir(&path, &target)?;
             } else if kind.is_file() {
+                // A second pass can encounter a read-only file from the first pass.
+                if target.is_file() && same_tree(&path, &target)? {
+                    continue;
+                }
+                let mut options = fs::OpenOptions::new();
+                options.write(true).create(true).truncate(false);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                // Windows needs a writable handle to flush the copy. Keep it open
+                // before fs::copy applies the source file's permissions.
+                let destination = options.open(&target)?;
                 fs::copy(&path, &target)?;
-                fs::File::open(&target)?.sync_all()?;
+                destination.sync_all()?;
                 #[cfg(test)]
                 super::tests::copied(&path);
             } else {
@@ -1100,6 +1114,26 @@ mod tests {
         grimoire_core::resume::write(&book.path, &record, "First", "").unwrap();
         assert!(resuming(&base).is_none());
         assert!(mark_place(&book.path, &foreign, 0).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resume_uses_the_shelf_path_and_keeps_the_bookmark_portable() {
+        let base = shelf("resume-alias");
+        let real = base.join("books");
+        let alias = base.join("alias");
+        let book = create_book(&real, "Novel").unwrap();
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let opened = alias.join("Novel");
+        let scene = outline(&book.path).unwrap().scenes[0].path.clone();
+        mark_place(&opened, &scene, 7).unwrap();
+        let rel = scene.strip_prefix(&book.path).unwrap();
+        assert_eq!(
+            grimoire_core::resume::read(&opened).unwrap().scene,
+            rel.to_string_lossy()
+        );
+        assert_eq!(resuming(&alias).unwrap().path, opened.join(rel));
         fs::remove_dir_all(base).unwrap();
     }
 
