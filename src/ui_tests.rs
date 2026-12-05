@@ -3162,7 +3162,7 @@ fn words_on_a_highlight_read_in_every_theme() {
                 too_faint_before += 1;
             }
         }
-        keep_highlights_legible(&mut buf, &t);
+        keep_highlights_legible(&mut buf, &t, None);
         for x in 0..pairs.len() as u16 {
             let cell = buf.cell((x, 0)).expect("in the buffer");
             let c = contrast(cell.fg, cell.bg).expect("themes are true colour");
@@ -3177,7 +3177,7 @@ fn words_on_a_highlight_read_in_every_theme() {
         // A colour that already reads is left as the theme chose it.
         let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
         buf.set_string(0, 0, "a", Style::default().fg(t.text).bg(t.sel));
-        keep_highlights_legible(&mut buf, &t);
+        keep_highlights_legible(&mut buf, &t, None);
         if contrast(t.text, t.sel).is_some_and(|c| c >= LEGIBLE) {
             assert_eq!(buf.cell((0, 0)).expect("there").fg, t.text, "{}", t.name);
         }
@@ -4324,4 +4324,27 @@ fn review_shelf_finds_copied_books_and_renames_the_current_title() {
         fs::read_to_string(d.root.join("novel.toml")).unwrap(),
         "broken ["
     );
+}
+
+#[test]
+fn review_rainbow_final_contrast_through_the_cycle() {
+    let theme = theme::presets()
+        .into_iter()
+        .find(|t| t.is_rainbow())
+        .unwrap();
+    for phase in 0..360 {
+        let mut buf = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, 2, 1));
+        buf[(0, 0)]
+            .set_symbol("X")
+            .set_fg(theme.accent)
+            .set_bg(theme.sel);
+        buf[(1, 0)]
+            .set_symbol("Y")
+            .set_fg(theme.sel)
+            .set_bg(theme.accent);
+        ui::keep_highlights_legible(&mut buf, &theme, Some(phase as f32));
+        for cell in &buf.content {
+            assert!(theme::contrast(cell.fg, cell.bg).unwrap() >= ui::LEGIBLE);
+        }
+    }
 }

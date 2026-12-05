@@ -22,3 +22,5 @@ The last row, **Custom…**, opens a swatch editor.
 Custom starts from whichever theme you were looking at, so pick the closest one and adjust.
 
 Your choice is remembered in `~/.config/grimoire/theme.toml`.
+
+Rainbow adjusts the text on highlighted rows and buttons as their colours change, so you can read them throughout the cycle.

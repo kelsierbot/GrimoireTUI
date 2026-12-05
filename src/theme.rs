@@ -148,7 +148,7 @@ impl Theme {
 pub const RAINBOW: &str = "Rainbow";
 
 impl Theme {
-    /// Drawn as a spectrum rather than in its accent: see `ui::paint_rainbow`.
+    /// Drawn as a spectrum rather than in its accent: see `ui::keep_highlights_legible`.
     pub fn is_rainbow(&self) -> bool {
         self.name == RAINBOW
     }
@@ -361,7 +361,7 @@ pub fn presets() -> Vec<Theme> {
         ),
         // Every role its own hue, red to violet, so the clearing is a rainbow
         // by itself; the accent is then repainted as a slow-moving spectrum
-        // wherever it's drawn (see `ui::paint_rainbow`).
+        // wherever it's drawn (see `ui::keep_highlights_legible`).
         (
             RAINBOW,
             theme!(

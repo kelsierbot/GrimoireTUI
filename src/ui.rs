@@ -72,10 +72,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         crate::app::overlays::draw(f, app, f.area(), &t);
     }
 
-    keep_highlights_legible(f.buffer_mut(), &t);
-    if t.is_rainbow() {
-        paint_rainbow(f.buffer_mut(), t.accent, rainbow_phase());
-    }
+    keep_highlights_legible(f.buffer_mut(), &t, t.is_rainbow().then(rainbow_phase));
 }
 
 /// How far apart two colours must be for words to read on a highlight.
@@ -87,7 +84,11 @@ pub(crate) const LEGIBLE: f32 = 3.0;
 /// few. Anything drawn on the selection or the accent that's too close to
 /// it is redrawn in the plainest colour that stands out. Done once, on the
 /// finished frame, so every list and every box gets it.
-pub(crate) fn keep_highlights_legible(buf: &mut ratatui::buffer::Buffer, t: &Theme) {
+pub(crate) fn keep_highlights_legible(
+    buf: &mut ratatui::buffer::Buffer,
+    t: &Theme,
+    phase: Option<f32>,
+) {
     use crate::theme::contrast;
     let area = buf.area;
     for y in area.top()..area.bottom() {
@@ -95,7 +96,19 @@ pub(crate) fn keep_highlights_legible(buf: &mut ratatui::buffer::Buffer, t: &The
             let Some(cell) = buf.cell_mut((x, y)) else {
                 continue;
             };
-            if (cell.bg != t.sel && cell.bg != t.accent) || cell.symbol().trim().is_empty() {
+            let highlighted = cell.bg == t.sel || cell.bg == t.accent;
+            if let Some(phase) = phase
+                && (cell.fg == t.accent || cell.bg == t.accent)
+            {
+                let hue = crate::theme::hue(x as f32 * 3.0 + y as f32 * 7.0 + phase);
+                if cell.fg == t.accent {
+                    cell.fg = hue;
+                }
+                if cell.bg == t.accent {
+                    cell.bg = hue;
+                }
+            }
+            if !highlighted || cell.symbol().trim().is_empty() {
                 continue;
             }
             if contrast(cell.fg, cell.bg).is_none_or(|c| c >= LEGIBLE) {
@@ -133,37 +146,6 @@ pub(crate) fn rainbow_phase() -> f32 {
         .elapsed()
         .as_secs_f32();
     (t / RAINBOW_CYCLE).fract() * 360.0
-}
-
-/// The Rainbow theme's accent isn't one colour: every cell drawn in it — the
-/// focused border, titles, the progress bar, the word count, the open scene —
-/// takes its hue from where it sits on screen, a diagonal sweep across the
-/// spectrum that flows round the wheel every [`RAINBOW_CYCLE`] seconds
-/// (`phase` in degrees, from [`rainbow_phase`]).
-pub(crate) fn paint_rainbow(
-    buf: &mut ratatui::buffer::Buffer,
-    accent: ratatui::style::Color,
-    phase: f32,
-) {
-    let area = buf.area;
-    let drift = phase;
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            let Some(cell) = buf.cell_mut((x, y)) else {
-                continue;
-            };
-            if cell.fg != accent && cell.bg != accent {
-                continue;
-            }
-            let c = crate::theme::hue(x as f32 * 3.0 + y as f32 * 7.0 + drift);
-            if cell.fg == accent {
-                cell.fg = c;
-            }
-            if cell.bg == accent {
-                cell.bg = c;
-            }
-        }
-    }
 }
 
 /// The left column — tree, clearing, music — and what's left for writing.
