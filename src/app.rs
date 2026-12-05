@@ -3140,12 +3140,14 @@ impl App {
         } else if self.open.is_some() {
             let (cy, cx) = (self.editor.cy, self.editor.cx);
             let line = &self.editor.lines[cy];
-            codex::link_at(line, cx, &self.codex_index).or_else(|| {
-                codex::spans(line, &self.codex_index)
-                    .into_iter()
-                    .find(|&(s, e, _)| cx >= s && cx <= e)
-                    .map(|(_, _, i)| i)
-            })
+            codex::link_at_root(line, cx, &self.codex_index, Some(&self.project.root)).or_else(
+                || {
+                    codex::spans(line, &self.codex_index)
+                        .into_iter()
+                        .find(|&(s, e, _)| cx >= s && cx <= e)
+                        .map(|(_, _, i)| i)
+                },
+            )
         } else {
             None
         };
@@ -3733,6 +3735,12 @@ impl App {
         };
     }
 
+    fn rename_note_links(&self, path: &Path, name: &str) -> Result<(PathBuf, Vec<PathBuf>)> {
+        project::rename_with_dictionary(path, name, &|word| {
+            self.speller.as_ref().is_some_and(|s| s.is_correct(word))
+        })
+    }
+
     fn finish_rename(&mut self, path: PathBuf, name: String) {
         self.flush();
         if !self.commit_saves() {
@@ -3745,7 +3753,7 @@ impl App {
             .find(|n| n.path == path)
             .map(|n| n.title.clone())
             .unwrap_or_default();
-        let (to, pending) = match project::rename_with_links(&path, &name) {
+        let (to, pending) = match self.rename_note_links(&path, &name) {
             Ok(p) => p,
             Err(e) => {
                 self.msg = format!("couldn't rename it: {e}");
@@ -3769,8 +3777,10 @@ impl App {
             }
             self.msg = format!("renamed to {}", self.project.nodes[i].title);
             for file in pending {
-                self.msg
-                    .push_str(&format!(" · check links in {}", file.display()));
+                self.msg.push_str(&format!(
+                    " · check ambiguous or changed links in {}",
+                    file.display()
+                ));
             }
         }
     }
@@ -4177,7 +4187,7 @@ impl App {
             }
             TreeStep::Renamed { from, to, old, new } => {
                 let (at, name) = if back { (&to, &old) } else { (&from, &new) };
-                let result = project::rename(at, name).map(|now| {
+                let result = self.rename_note_links(at, name).map(|(now, _)| {
                     self.follow_paths(at, &now);
                 });
                 let show = Some(if back { from.clone() } else { to.clone() });

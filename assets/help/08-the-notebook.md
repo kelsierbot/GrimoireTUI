@@ -29,3 +29,5 @@ Put the cursor on a name and press `Ctrl-O` (*Open the note for the name under t
 - `f` fixes it everywhere in the manuscript at once.
 
 Your notebook's names also teach the spellchecker, so they're never underlined.
+
+Ctrl-O follows the link under the cursor. After the closing brackets it looks up the name at the cursor. Use a path from the book folder when two notes have the same name. Links that match a unique title, alias or distinctive word in a note name follow a rename.

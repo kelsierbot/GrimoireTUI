@@ -2122,6 +2122,15 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf> {
     rename_with_links(path, name).map(|(path, _)| path)
 }
 pub fn rename_with_links(path: &Path, name: &str) -> Result<(PathBuf, Vec<PathBuf>)> {
+    rename_with_dictionary(path, name, &|_| false)
+}
+
+/// Rename using the same word test as the notebook index on this desk.
+pub fn rename_with_dictionary(
+    path: &Path,
+    name: &str,
+    ordinary: &dyn Fn(&str) -> bool,
+) -> Result<(PathBuf, Vec<PathBuf>)> {
     let name = name.trim();
     if name.is_empty() {
         anyhow::bail!("it needs a name");
@@ -2134,6 +2143,41 @@ pub fn rename_with_links(path: &Path, name: &str) -> Result<(PathBuf, Vec<PathBu
     let ext = if folder { "" } else { ".md" };
     let file = crate::names::fit(parent, &prefix, &crate::names::stem(name), ext);
     let target = parent.join(&file);
+    let root = book_root(parent);
+    // Capture names before either the filename or its frontmatter changes.
+    let mut names = LinkNames::new();
+    if !folder
+        && let Some(root) = &root
+        && !path.starts_with(root.join("manuscript"))
+    {
+        let project = Project::load(root)?;
+        let entries = crate::codex::index(&project, &project.parents(), ordinary);
+        if let Some(note) = entries.iter().find(|e| e.note == path) {
+            let old_stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            let relative = target
+                .strip_prefix(root)?
+                .with_extension("")
+                .to_string_lossy()
+                .replace('\\', "/");
+            for name in note
+                .names
+                .iter()
+                .map(String::as_str)
+                .chain([note.title.as_str(), old_stem])
+            {
+                let unique = entries
+                    .iter()
+                    .filter(|e| crate::codex::matches_link(e, name))
+                    .count()
+                    == 1;
+                if !unique {
+                    names.insert(name.to_owned(), None);
+                } else if name != old_stem {
+                    names.insert(name.to_owned(), Some(relative.clone()));
+                }
+            }
+        }
+    }
     let mut renamed: Vec<(PathBuf, PathBuf)> = Vec::new();
     if target != path {
         // Capitals or accents apart from a neighbour is still a collision on
@@ -2181,10 +2225,10 @@ pub fn rename_with_links(path: &Path, name: &str) -> Result<(PathBuf, Vec<PathBu
     // `[[links]]` to it follow, as they do for a move; renaming it back
     // brings them back.
     let mut pending = Vec::new();
-    if !renamed.is_empty()
-        && let Some(root) = book_root(parent)
+    if (!renamed.is_empty() || !names.is_empty())
+        && let Some(root) = root
     {
-        rewrite_links_checked(&root, &renamed, &mut pending);
+        rewrite_links_checked(&root, &renamed, &names, &mut pending);
     }
     Ok((target, pending))
 }
@@ -3140,11 +3184,14 @@ fn process_alive(pid: u32) -> bool {
 /// (`[[manuscript/01-Act-One/02-Low-Tide|Low Tide]]`), including paths through
 /// a renamed folder. Returns how many files changed.
 pub fn rewrite_links(root: &Path, renames: &[(PathBuf, PathBuf)]) -> usize {
-    rewrite_links_checked(root, renames, &mut Vec::new())
+    rewrite_links_checked(root, renames, &LinkNames::new(), &mut Vec::new())
 }
+type LinkNames = std::collections::HashMap<String, Option<String>>;
+
 fn rewrite_links_checked(
     root: &Path,
     renames: &[(PathBuf, PathBuf)],
+    names: &LinkNames,
     pending: &mut Vec<PathBuf>,
 ) -> usize {
     let rel = |p: &Path| -> String {
@@ -3178,7 +3225,10 @@ fn rewrite_links_checked(
         if !text.contains("[[") {
             continue;
         }
-        let new = relink(&text, &pairs);
+        let (new, ambiguous) = relink(&text, &pairs, names);
+        if ambiguous {
+            pending.push(file.clone());
+        }
         if new != text {
             match sync::save_guarded(&file, &new, Some(Fingerprint::of(&text))) {
                 Ok(SaveOutcome::Written) => changed += 1,
@@ -3208,7 +3258,12 @@ fn collect_md(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Rewrite the targets of every `[[…]]` in `text`. The target is the part
 /// before `|` or `#`.
-fn relink(text: &str, pairs: &[(String, String, String, String)]) -> String {
+fn relink(
+    text: &str,
+    pairs: &[(String, String, String, String)],
+    names: &LinkNames,
+) -> (String, bool) {
+    let mut ambiguous = false;
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find("[[") {
@@ -3218,25 +3273,36 @@ fn relink(text: &str, pairs: &[(String, String, String, String)]) -> String {
         let inner = &rest[..close];
         let cut = inner.find(['|', '#']).unwrap_or(inner.len());
         let (target, tail) = inner.split_at(cut);
+        let ext = if target.ends_with(".md") { ".md" } else { "" };
+        let target = target.strip_suffix(".md").unwrap_or(target);
         let mut new_target = target.to_string();
-        for (old_rel, new_rel, old_stem, new_stem) in pairs {
-            if new_target == *old_rel {
-                new_target = new_rel.clone();
-                break;
-            } else if new_target == *old_stem {
-                new_target = new_stem.clone();
-                break;
-            } else if let Some(below) = new_target.strip_prefix(&format!("{old_rel}/")) {
-                new_target = format!("{new_rel}/{below}");
-                break;
+        if let Some(resolved) = names.get(target) {
+            if let Some(new) = resolved {
+                new_target.clone_from(new);
+            } else {
+                ambiguous = true;
+            }
+        } else {
+            for (old_rel, new_rel, old_stem, new_stem) in pairs {
+                if new_target == *old_rel {
+                    new_target = new_rel.clone();
+                    break;
+                } else if new_target == *old_stem {
+                    new_target = new_stem.clone();
+                    break;
+                } else if let Some(below) = new_target.strip_prefix(&format!("{old_rel}/")) {
+                    new_target = format!("{new_rel}/{below}");
+                    break;
+                }
             }
         }
         out.push_str(&new_target);
+        out.push_str(ext);
         out.push_str(tail);
         rest = &rest[close..];
     }
     out.push_str(rest);
-    out
+    (out, ambiguous)
 }
 
 /// One more than the highest leading number among the entries in `dir`.
@@ -3277,6 +3343,30 @@ pub fn leading_number(path: &Path) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn review_note_rename_resolves_old_title_and_ambiguous_alias() {
+        let root =
+            std::env::temp_dir().join(format!("grimoire-old-note-index-{}", std::process::id()));
+        fs::create_dir_all(root.join("characters")).unwrap();
+        fs::create_dir_all(root.join("manuscript")).unwrap();
+        let note = root.join("characters/01-Wren.md");
+        fs::write(&note, "---\ntitle: Wren\naliases: [Bird]\n---\n").unwrap();
+        fs::write(
+            root.join("characters/02-Other.md"),
+            "---\ntitle: Bird\n---\n",
+        )
+        .unwrap();
+        let scene = root.join("manuscript/01-One.md");
+        fs::write(&scene, "[[Wren|her]] [[Bird]]").unwrap();
+        let (_, pending) = rename_with_links(&note, "Finch").unwrap();
+        assert_eq!(pending, vec![scene.clone()]);
+        assert_eq!(
+            fs::read_to_string(scene).unwrap(),
+            "[[characters/01-Finch|her]] [[Bird]]"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_list_replaces_the_old_one_whole() {
         let front = "title: Kaelen\naliases:\n  - Kae\n  - The Wren\npov:\n";

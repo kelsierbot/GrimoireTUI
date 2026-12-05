@@ -4233,6 +4233,31 @@ fn review_empty_page_names_the_next_action() {
 }
 
 #[test]
+fn review_note_rename_keeps_a_distinctive_short_name() {
+    let root = book("review-short-note", true);
+    let note = root.join("characters/01-Courier.md");
+    fs::write(&note, "---\ntitle: Mara Vess\n---\nA courier.").unwrap();
+    let scene = first_scene(&root);
+    fs::write(&scene, "[[Vess]] waited.").unwrap();
+    let mut d = Desk::open(root, 120, 35);
+    let i = d
+        .app
+        .project
+        .nodes
+        .iter()
+        .position(|n| n.path == note)
+        .unwrap();
+    d.app.reveal(i);
+    d.key(KeyCode::Char('r'));
+    d.typed("Finch");
+    d.key(KeyCode::Enter);
+    assert_eq!(
+        fs::read_to_string(scene).unwrap(),
+        "[[characters/01-Finch]] waited."
+    );
+}
+
+#[test]
 fn review_key_aliases_act_in_the_documented_context() {
     let mut d = Desk::open(book("review-aliases", true), 120, 35);
     d.key(KeyCode::Delete);

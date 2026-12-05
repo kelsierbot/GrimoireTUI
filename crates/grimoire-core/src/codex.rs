@@ -162,22 +162,56 @@ fn is_possessive(chars: &[char], at: usize) -> bool {
 
 /// The note a `[[link]]` under the cursor points at, by file name or title.
 pub fn link_at(line: &str, cursor: usize, entries: &[Entry]) -> Option<usize> {
-    let chars: Vec<char> = line.chars().collect();
-    let text: String = chars.iter().collect();
-    let before: String = chars[..cursor.min(chars.len())].iter().collect();
-    let open = before.rfind("[[")?;
-    let rest = &text[open + 2..];
-    let close = rest.find("]]")?;
-    let target = rest[..close].split(['|', '#']).next()?.trim();
-    let target_stem = target.rsplit('/').next().unwrap_or(target);
-    entries.iter().position(|e| {
-        let stem = e
-            .note
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
-        stem == target_stem || e.title == target_stem || e.names.iter().any(|n| n == target_stem)
-    })
+    link_at_root(line, cursor, entries, None)
+}
+
+/// Match explicit paths from the book root, including when another section
+/// contains a nested folder with the same suffix.
+pub fn link_at_root(
+    line: &str,
+    cursor: usize,
+    entries: &[Entry],
+    root: Option<&std::path::Path>,
+) -> Option<usize> {
+    let cursor = line
+        .char_indices()
+        .nth(cursor)
+        .map_or(line.len(), |(b, _)| b);
+    let mut from = 0;
+    while let Some(offset) = line[from..].find("[[") {
+        let start = from + offset;
+        let inner = start + 2;
+        let close = inner + line[inner..].find("]]")?;
+        from = close + 2;
+        if (start..from).contains(&cursor) {
+            let target = line[inner..close].split(['|', '#']).next()?.trim();
+            let mut matches = entries.iter().enumerate().filter(|(_, e)| {
+                if target.contains('/')
+                    && let Some(root) = root
+                {
+                    let file = target.strip_suffix(".md").unwrap_or(target);
+                    e.note
+                        .strip_prefix(root)
+                        .is_ok_and(|path| path.with_extension("") == std::path::Path::new(file))
+                } else {
+                    matches_link(e, target)
+                }
+            });
+            let (i, _) = matches.next()?;
+            return matches.next().is_none().then_some(i);
+        }
+    }
+    None
+}
+
+pub(crate) fn matches_link(entry: &Entry, target: &str) -> bool {
+    let target = target.strip_suffix(".md").unwrap_or(target);
+    if target.contains('/') {
+        return entry.note.with_extension("").ends_with(target);
+    }
+    entry.note.file_stem().is_some_and(|stem| stem == target)
+        || entry.title == target
+        || entry.names.iter().any(|name| name == target)
 }
 
 /// One scene that mentions a note.
@@ -280,6 +314,22 @@ mod tests {
         e2[0].note = PathBuf::from("notes/01-Characters/01-Kaelen.md");
         assert_eq!(link_at(line, 8, &e2), Some(0));
         assert_eq!(link_at(line, 1, &e2), None);
+        assert_eq!(link_at(line, 24, &e2), None);
+        let mut other = e2[0].clone();
+        other.note = PathBuf::from("places/01-Kaelen.md");
+        e2.push(other);
+        assert_eq!(link_at("é [[places/01-Kaelen.md]]", 4, &e2), Some(1));
+        e2[0].note = "/novel/notes/places/01-Kaelen.md".into();
+        e2[1].note = "/novel/places/01-Kaelen.md".into();
+        assert_eq!(
+            link_at_root(
+                "[[places/01-Kaelen]]",
+                4,
+                &e2,
+                Some(std::path::Path::new("/novel"))
+            ),
+            Some(1)
+        );
     }
 
     #[test]
