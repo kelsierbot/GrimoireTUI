@@ -797,9 +797,7 @@ remote-control sources.
 
 ## Status
 
-**v0.2 (unreleased).** Everything above: autosave, recovery, undo and history;
-the palette; find and replace; spellcheck and name drift; moving scenes; the
-corkboard; the codex; export; resume and writing sessions.
+Grimoire 0.9.2 includes the features described here. See the [changelog](CHANGELOG.md) for the changes in each release.
 
 Limits: spellcheck is English only, and Spotify isn't supported on Windows.
 

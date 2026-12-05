@@ -10,4 +10,4 @@ The building had no windows on the north face, which was the first thing that st
 
 She checked the address again. Correct. Of course it was correct — she had written it down twice, once in the car and once standing here in the gravel, as if the second writing might reveal a different building.
 
-fuck, the air was cold an iuhiuhiuhiuhiuhiuhiu ihihuihiuhiu 
+Wind slipped under her collar as she crossed the gravel. Before she could knock, a card slid beneath the door. On it, in her own handwriting, was the address she had checked twice.

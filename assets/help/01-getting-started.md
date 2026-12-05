@@ -44,3 +44,5 @@ Grimoire is free, and a donation is never required. It's always appreciated, tho
 On a narrow desk the status bar keeps the menu and help keys in view. Press `F10` on the desk to read the full status message. Use the arrows or Page Up and Page Down to scroll. Press Esc to return. On the website, Tab and Shift-Tab move between page controls. The arrow keys move between topics when the outline has focus.
 
 Find anything keeps the selected result in view as you move down a short window. Use the arrow keys to edit your search. F1 opens help over that search. Close help to return to the same results.
+
+The example book opens with *The Archive*. Try exporting the opening scene to see how a manuscript looks on the page.
