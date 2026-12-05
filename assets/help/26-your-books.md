@@ -100,3 +100,5 @@ New, import and copy print an open command with the full path quoted for your sh
 On the phone, Pick up opens the saved paragraph and column. Leaving the scene or putting the phone app in the background remembers your place even if you only read. A book title can include a slash. Its folder stays directly on the shelf. Shelf totals count the manuscript once and list conflict copies separately.
 
 If the file manager or browser fails to open, the status message gives the path or address. F10 shows the whole message.
+
+The browser demo has two sample books. Open Notes on the Ferryman on its shelf to read The Ledger.

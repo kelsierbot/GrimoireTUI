@@ -94,3 +94,16 @@ test('resume restores a clamped Unicode column and remembers reading without an 
   d.ui('scene-text').selectionStart=6; await d.ui('back').onclick();
   assert.equal(d.native.place.line,1); assert.equal(d.native.place.column,1);
 });
+
+test('the browser prototype opens each book and reads its own manuscript',async()=>{
+  const context={window:{},localStorage:{getItem:()=>null,setItem(){}}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'src/demo.js'),'utf8'),context);
+  const backend=context.window.grimoireDemo;
+  const [first,second]=await backend.books();
+  const outline=await backend.outline({book:second.path});
+  assert.equal(outline.title,second.title);
+  const row=outline.scenes[0];
+  assert.equal((await backend.read_scene({book:second.path,path:row.path})).title,'The Ledger');
+  assert.ok(!(await backend.outline({book:first.path})).scenes.some(s=>s.path===row.path));
+  assert.ok(fs.readFileSync(path.join(__dirname,'prototype.html'),'utf8').includes('url=src/index.html'));
+});
