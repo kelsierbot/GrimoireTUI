@@ -827,7 +827,7 @@
       const b = document.createElement("button");
       b.className = "row";
       const title = span("title",book.title);
-      title.append(span("sub",`${book.scenes} scenes`));
+      title.append(span("sub",`${book.scenes} scenes${book.conflict_copies ? " · "+book.conflict_copies+" conflict copies" : ""}`));
       b.append(title,span("words",`${book.words.toLocaleString()} w`));
       b.addEventListener("click", () => showOutline(book));
       li.append(b);
@@ -879,7 +879,10 @@
     // For a writing app that is the worst possible helpfulness: reopening a
     // scene would show yesterday's words and then save them over whatever the
     // desktop wrote since. The file is the truth, always.
-    if (open && !await save()) return;
+    if (open) {
+      if (!await save()) return;
+      await markPlace(el("scene-text").value);
+    }
     const scene = await call("read_scene", { book:row.book ?? book_, path: row.path });
     if (row.book) book_ = row.book;   // arriving straight from the resume card
     open = { ...row, ...scene };
@@ -897,8 +900,24 @@
       state("conflict", "Recovered draft. Tap Retry save to keep it.");
       el("retry-save").hidden = false;
     }
+    if (Number.isInteger(row.line)) {
+      const field = el("scene-text");
+      const text = field.value;
+      const lines = text.split("\n");
+      const line = Math.max(0, Math.min(row.line, lines.length - 1));
+      const before = lines.slice(0,line).reduce((n,s) => n+s.length+1,0);
+      const offset = before + Array.from(lines[line]).slice(0, Math.max(0,row.column || 0)).join("").length;
+      // Measure wrapped text through the caret in the actual textarea.
+      field.value = text.slice(0,offset) + "\u200b";
+      const scroll = field.scrollHeight - field.clientHeight;
+      field.value = text;
+      field.focus();
+      field.setSelectionRange(offset,offset);
+      field.scrollTop = Math.max(0, scroll);
+    }
     el("back").onclick = async () => {
       if (!await save()) return;
+      await markPlace(el("scene-text").value);
       open = null;
       return book_ ? showOutline({ path: book_ }) : showShelf();
     };
@@ -917,7 +936,11 @@
      if there are unsaved words, say so rather than racing. */
   document.addEventListener("visibilitychange", async () => {
     if (!open || views.editor.hidden) return;
-    if (document.visibilityState !== "visible") { await save(); return; }
+    if (document.visibilityState !== "visible") {
+      const current = open;
+      if (await save() && open === current) await markPlace(el("scene-text").value);
+      return;
+    }
     const current = open;
     const observed = seen_;
     const fresh = await call("read_scene", { path: open.path });
@@ -972,7 +995,7 @@
       }
       seen_ = out.seen;
       open.text = text;
-      markPlace(text);
+      await markPlace(text);
       if (el("scene-text").value === text) {
         clearDraft(open.path);
         state("saved", `Saved · ${out.words.toLocaleString()} words`);
@@ -1127,11 +1150,14 @@
   /* Leave a note for the other device: which scene, which paragraph. It is
      the same resume.md the desktop writes, so either machine can offer the
      other's stopping point on its shelf. */
+  let pendingPlace = Promise.resolve();
   function markPlace(text) {
     if (!book_ || !open) return;
     const caret = el("scene-text").selectionStart ?? text.length;
-    const line = (text.slice(0, caret).match(/\n/g) || []).length;
-    call("mark_place", { book: book_, scene: open.path, line }).catch(() => { /* a lost place is not worth an error */ });
+    const lines = text.slice(0, caret).split("\n");
+    const place = {book: book_, scene: open.path, line: lines.length - 1, column: Array.from(lines.at(-1)).length};
+    pendingPlace = pendingPlace.then(() => call("mark_place", place)).catch(() => {});
+    return pendingPlace;
   }
 
   async function afterConflict(text, seen, note) {
@@ -1210,7 +1236,7 @@
 
   el("resume").addEventListener("click", () => {
     if (!picked_up) return;
-    showEditor({ title: picked_up.title, place: picked_up.place, path: picked_up.path, book: picked_up.book });
+    return showEditor(picked_up);
   });
 
   showShelf();

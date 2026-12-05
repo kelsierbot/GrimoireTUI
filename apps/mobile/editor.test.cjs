@@ -12,6 +12,7 @@ function desk() {
   const files = new Map([['a', 'first'], ['b', 'second']]);
   const ui = id => {
     if (!nodes.has(id)) nodes.set(id, {
+      focus() {}, setSelectionRange(a,b) { this.selectionStart=a; this.selectionEnd=b; },
       dataset: {}, children: [], hidden: true,
       addEventListener(event, fn) { this[event] = fn; },
       append(node) { this.children.push(node); },
@@ -20,6 +21,8 @@ function desk() {
   };
   const seen = text => ({ hash: text, len: text.length, existed: true });
   const native = { fail: false, async invoke(name, args) {
+    if (name === 'mark_place') native.place=args;
+    if (name === 'resuming') return native.resume;
     if (name === 'books') return [{path:'book', title:'Novel', words:2, scenes:2}];
     if (name === 'shelf_now') return { root:'/books', private:true };
     if (name === 'outline') return {title:'Novel', words:2, scenes:[]};
@@ -47,7 +50,7 @@ function desk() {
     setTimeout:()=>1, clearTimeout(){}, console,
   };
   vm.runInNewContext(script.replace('  showShelf();\n})();', '  globalThis.api = {showEditor, save, showShelf};\n})();'),context);
-  return {ui, files, native, storage, open:id=>context.api.showEditor({path:id, book:'book'}), save:()=>context.api.save(),
+  return {ui, files, native, storage, open:id=>context.api.showEditor({path:id, book:'book'}), shelf:()=>context.api.showShelf(), save:()=>context.api.save(),
     type(text) { ui('scene-text').value=text; ui('scene-text').input(); }};
 }
 
@@ -81,4 +84,13 @@ test('M37 New book stays available on an occupied shelf',()=>{
   const empty=html.split('<div id="empty-shelf"')[1].split('</div>')[0];
   assert.ok(!empty.includes('id="new-book-form"'));
   assert.ok(html.includes('id="new-book-form"'));
+});
+
+test('resume restores a clamped Unicode column and remembers reading without an edit',async()=>{
+  const d=desk(); d.files.set('a','one\n😀two');
+  d.native.resume={book:'book',path:'a',line:41,column:2,paragraph:42};
+  await d.shelf(); await d.ui('resume').click();
+  assert.equal(d.ui('scene-text').selectionStart,7);
+  d.ui('scene-text').selectionStart=6; await d.ui('back').onclick();
+  assert.equal(d.native.place.line,1); assert.equal(d.native.place.column,1);
 });

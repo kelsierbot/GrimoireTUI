@@ -27,6 +27,8 @@ pub struct Book {
     /// work rather than a folder name.
     pub words: usize,
     pub scenes: usize,
+    #[serde(default)]
+    pub conflict_copies: usize,
 }
 
 /// A scene as the outline lists it: enough to show a row and open it.
@@ -152,22 +154,26 @@ pub fn books(base: &Path) -> Vec<Book> {
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_default()
             });
-        let (words, scenes) = match loaded {
+        let (words, scenes, conflict_copies) = match loaded {
             Some(p) => {
                 let live: Vec<_> = (0..p.nodes.len())
                     .filter(|&i| {
                         p.nodes[i].kind == Kind::Scene && p.nodes[i].in_manuscript && !p.in_trash(i)
                     })
                     .collect();
-                (live.iter().map(|&i| p.nodes[i].words()).sum(), live.len())
+                {
+                    let copies = live.iter().filter(|&&i| p.nodes[i].parked).count();
+                    (p.total_words(), live.len() - copies, copies)
+                }
             }
-            None => (0, 0),
+            None => (0, 0, 0),
         };
         out.push(Book {
             title,
             path: dir,
             words,
             scenes,
+            conflict_copies,
         });
     }
     out.sort_by_key(|a| a.title.to_lowercase());
@@ -176,16 +182,22 @@ pub fn books(base: &Path) -> Vec<Book> {
 
 /// Start a new book under `base`, named for its folder.
 pub fn create_book(base: &Path, name: &str) -> Result<Book> {
-    let dir = base.join(name);
-    fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    grimoire_core::project::scaffold(&dir)?;
-    let made = books(base).into_iter().find(|b| b.path == dir);
-    Ok(made.unwrap_or(Book {
-        title: name.to_string(),
-        path: dir,
-        words: 0,
-        scenes: 0,
-    }))
+    let title = name.trim();
+    anyhow::ensure!(!title.is_empty(), "enter a book title");
+    let folder = grimoire_core::names::stem(title).replace('-', " ");
+    let dir = base.join(folder);
+    fs::create_dir_all(base)?;
+    fs::create_dir(&dir)
+        .with_context(|| format!("creating {}: choose an unused book name", dir.display()))?;
+    grimoire_core::project::scaffold_with(
+        &dir,
+        Some(title),
+        &grimoire_core::project::Shape::novel(),
+    )?;
+    books(base)
+        .into_iter()
+        .find(|b| b.path == dir)
+        .context("new book did not appear on the shelf")
 }
 
 /// Every manuscript scene in book order, with where it sits and how long it is.
@@ -195,16 +207,13 @@ pub fn outline(book: &Path) -> Result<Outline> {
     let p = Project::load(book).with_context(|| format!("opening {}", book.display()))?;
     let parents = p.parents();
     let mut scenes = Vec::new();
-    let mut words = 0;
+    let words = p.total_words();
     for (i, n) in p.nodes.iter().enumerate() {
         if n.kind != Kind::Scene || !n.in_manuscript || p.in_trash(i) {
             continue;
         }
         // A conflict copy is shown, never counted: it's a second version of
         // a scene, not more book.
-        if !n.parked {
-            words += n.words();
-        }
         scenes.push(Row {
             title: n.title.clone(),
             place: place_above(&p, &parents, i),
@@ -358,6 +367,8 @@ pub struct Resuming {
     pub title: String,
     pub place: String,
     pub paragraph: usize,
+    pub line: usize,
+    pub column: usize,
     pub machine: String,
     /// Already a phrase, not a timestamp: "Thursday 18 September, 11:47 am".
     pub when: String,
@@ -413,6 +424,8 @@ pub fn resuming(base: &Path) -> Option<Resuming> {
             place: row.place,
             path: row.path,
             paragraph: r.line.saturating_add(1),
+            line: r.line,
+            column: r.column,
             machine: r.machine.clone(),
             when: r.when.format("%A %-d %B, %-I:%M %P").to_string(),
         };
@@ -426,12 +439,16 @@ pub fn resuming(base: &Path) -> Option<Resuming> {
 /// Remember this scene as the place to pick up. Called when a scene is saved,
 /// so the desktop's shelf offers the paragraph the phone was just in.
 pub fn mark_place(book: &Path, scene: &Path, line: usize) -> Result<()> {
+    mark_position(book, scene, line, 0)
+}
+
+pub fn mark_position(book: &Path, scene: &Path, line: usize, column: usize) -> Result<()> {
     let p = Project::load(book)?;
     let row = checked_scene(book, scene)?;
     let r = grimoire_core::resume::Resume {
         scene: grimoire_core::resume::relative(book, &row.path),
         line,
-        column: 0,
+        column,
         machine: grimoire_core::resume::machine_name(),
         when: chrono::Local::now(),
     };
@@ -909,6 +926,26 @@ mod tests {
     }
 
     #[test]
+    fn review_phone_titles_and_parked_copies_on_shelf() {
+        let base = shelf("phone-title-slash");
+        let b = create_book(&base, "Series/Book").unwrap();
+        assert_eq!(b.path.parent(), Some(base.as_path()));
+        assert_eq!(b.title, "Series/Book");
+        let scene = outline(&b.path).unwrap().scenes[0].path.clone();
+        fs::write(&scene, "two words").unwrap();
+        let copy = scene.with_file_name(format!(
+            "{} (from Laptop, 2026-12-04).md",
+            scene.file_stem().unwrap().to_string_lossy()
+        ));
+        fs::copy(&scene, copy).unwrap();
+        let row = books(&base).remove(0);
+        assert_eq!(row.conflict_copies, 1);
+        assert_eq!(row.words, 2);
+        assert_eq!(row.words, outline(&b.path).unwrap().words);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn a_new_book_appears_on_the_shelf_with_an_outline() {
         let base = shelf("shelf");
         assert!(books(&base).is_empty(), "an empty folder holds no books");
@@ -1127,7 +1164,8 @@ mod tests {
         std::os::unix::fs::symlink(&real, &alias).unwrap();
         let opened = alias.join("Novel");
         let scene = outline(&book.path).unwrap().scenes[0].path.clone();
-        mark_place(&opened, &scene, 7).unwrap();
+        mark_position(&opened, &scene, 7, 4).unwrap();
+        assert_eq!(resuming(&alias).unwrap().column, 4);
         let rel = scene.strip_prefix(&book.path).unwrap();
         assert_eq!(
             grimoire_core::resume::read(&opened).unwrap().scene,

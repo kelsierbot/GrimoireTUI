@@ -62,3 +62,5 @@ On a shared computer, replacing a scene keeps its file access rules. If the desk
 Rename book changes the title in novel.toml. The folder keeps its name.
 
 Desk and terminal imports both go to your books folder unless you give the terminal a destination.
+
+The phone uses a safe folder name for each new title. The original title stays on the book.

@@ -184,9 +184,20 @@ fn resuming(app: tauri::AppHandle) -> Reply<Option<grimoire_app::Resuming>> {
 /// Remember this scene as the place to pick up. The desktop reads the same
 /// file, so a sentence started on the sofa is waiting on the shelf at the desk.
 #[tauri::command]
-fn mark_place(app: tauri::AppHandle, book: String, scene: String, line: usize) -> Reply<()> {
+fn mark_place(
+    app: tauri::AppHandle,
+    book: String,
+    scene: String,
+    line: usize,
+    column: Option<usize>,
+) -> Reply<()> {
     let root = plainly(grimoire_app::shelf_book(&shelf(&app)?, Path::new(&book)))?;
-    plainly(grimoire_app::mark_place(&root, Path::new(&scene), line))
+    plainly(grimoire_app::mark_position(
+        &root,
+        Path::new(&scene),
+        line,
+        column.unwrap_or(0),
+    ))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
