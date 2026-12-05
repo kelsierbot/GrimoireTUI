@@ -68,7 +68,7 @@ Here's how it's split up:
 - Anything before the first chapter, like a title page, is kept in **Notes**, so it doesn't turn into a chapter.
 - An *END* on its own at the very end is left off, since Grimoire's export adds its own.
 
-The draft itself is never changed. The new book goes in your books folder, named after the draft, and opens straight away. It tells you how many chapters, scenes and words came across, and every word lands somewhere.
+The draft itself is never changed. The new book goes in your books folder, named after the draft. The desk opens it straight away. The terminal prints the command to open it. Give `grimoire import` a second path to choose another destination. It tells you how many chapters, scenes and words came across, and every word lands somewhere.
 
 ## Switching books
 
@@ -94,3 +94,5 @@ Word footnotes and endnotes follow their paragraph with a label and number. A mi
 On the phone, New book is on every shelf. Titles appear as plain text. Pick up only offers scenes in that book’s outline. It remembers the scene relative to the book, so the bookmark also works on a computer with a different shelf path.
 
 When a shelf transfer resumes, the phone checks the saved origin and every file in a completed copy. A different or incomplete book stops the transfer.
+
+New, import and copy print an open command with the full path quoted for your shell (PowerShell on Windows).

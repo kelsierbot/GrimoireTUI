@@ -42,6 +42,16 @@ const FAST_TICK: Duration = Duration::from_millis(33);
 /// that the sweep glides rather than steps.
 const RAINBOW_TICK: Duration = Duration::from_millis(80);
 
+// POSIX shells and Windows PowerShell use different escapes inside single quotes.
+fn shell_path(path: &Path) -> Result<String> {
+    let absolute = std::path::absolute(path)?;
+    let value = absolute
+        .to_str()
+        .context("the path cannot be represented in a terminal command")?;
+    let quote = if cfg!(windows) { "''" } else { "'\\''" };
+    Ok(format!("'{}'", value.replace('\'', quote)))
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let first = args.next();
@@ -117,7 +127,10 @@ fn main() -> Result<()> {
         println!("  grimoire new <dir>          start a new one: a novel, or add");
         println!("                              --short-story or --blank");
         println!("  grimoire import <draft>     bring in a draft (Word, Markdown or");
-        println!("                              text) as a new book beside it");
+        println!(
+            "                              text) into your books folder, or add a destination"
+        );
+        println!("  New, import and copy print a quoted absolute path to open.");
         println!("  grimoire where              say where your book is kept");
         println!("  A failed PDF export reports failure. Any Word file is kept.");
         println!("  Save copies outside the book. Download online-only files first.");
@@ -177,6 +190,7 @@ fn main() -> Result<()> {
         let (mut dir, mut to) = (None, None);
         while let Some(a) = args.next() {
             match a.as_str() {
+                "--to" if to.is_some() => anyhow::bail!("give --to only once"),
                 "--to" => {
                     to = Some(PathBuf::from(args.next().with_context(|| {
                         "--to needs a folder, like --to ~/Desktop\n\n  grimoire copy [book folder] [--to folder]"
@@ -185,6 +199,7 @@ fn main() -> Result<()> {
                 s if s.starts_with('-') => anyhow::bail!(
                     "unknown option '{s}'\n\n  grimoire copy [book folder] [--to folder]"
                 ),
+                _ if dir.is_some() => anyhow::bail!("copy takes one book folder"),
                 _ => dir = Some(PathBuf::from(a)),
             }
         }
@@ -202,8 +217,8 @@ fn main() -> Result<()> {
         println!("Saved a copy of {}:", books::title(&root));
         println!("  {}", file.display());
         println!(
-            "Open it on any computer with:  grimoire \"{}\"",
-            pretty(&file)
+            "Open it on any computer with:  grimoire {}",
+            shell_path(&file)?
         );
         return Ok(());
     }
@@ -212,16 +227,21 @@ fn main() -> Result<()> {
         let Some(draft) = args.next().map(PathBuf::from) else {
             anyhow::bail!("which draft?\n\n  grimoire import <draft.docx|.md|.txt> [book folder]");
         };
+        let destination = args.next();
+        anyhow::ensure!(
+            args.next().is_none(),
+            "import takes a draft and one optional destination"
+        );
         let book = grimoire_core::import::read(&draft)?;
-        let dir = match args.next() {
+        let dir = match destination {
             Some(d) => PathBuf::from(d),
-            None => books::beside(draft.parent().unwrap_or(Path::new(".")), &book.title),
+            None => books::beside(&grimoire_core::shelf::home(), &book.title),
         };
         if dir.exists() && std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_some()) {
             anyhow::bail!(
                 "{} already has things in it\n\n  grimoire import {} <another folder>",
                 pretty(&dir),
-                pretty(&draft)
+                shell_path(&draft)?
             );
         }
         grimoire_core::import::make_book(&dir, &book)?;
@@ -229,7 +249,7 @@ fn main() -> Result<()> {
         if !book.before.trim().is_empty() {
             println!("What came before the first chapter is in Notes.");
         }
-        println!("Open it with:  grimoire {}", pretty(&dir));
+        println!("Open it with:  grimoire {}", shell_path(&dir)?);
         return Ok(());
     }
 
@@ -243,6 +263,7 @@ fn main() -> Result<()> {
                 None if a.starts_with("--") => anyhow::bail!(
                     "unknown shape {a}\n\n  grimoire new [--short-story | --blank] <dir>"
                 ),
+                None if dir.is_some() => anyhow::bail!("new takes one destination folder"),
                 None => dir = Some(PathBuf::from(a)),
             }
         }
@@ -253,7 +274,7 @@ fn main() -> Result<()> {
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         project::scaffold_with(&dir, None, &shape.shape())?;
         println!("Started a manuscript in {}", pretty(&dir));
-        println!("Open it with:  grimoire {}", pretty(&dir));
+        println!("Open it with:  grimoire {}", shell_path(&dir)?);
         return Ok(());
     }
 
@@ -263,6 +284,10 @@ fn main() -> Result<()> {
     }
     // A copy of a book (one .zip) opens as a book of its own, in the books
     // folder; the copy is left as it was.
+    anyhow::ensure!(
+        args.next().is_none(),
+        "give one book folder or copy to open"
+    );
     let mut from_copy = None;
     let first = match first.map(PathBuf::from) {
         Some(p) if grimoire_core::shelf::is_copy(&p) => {

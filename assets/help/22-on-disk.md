@@ -60,3 +60,5 @@ Ordinary prose between two Markdown rules stays on the page. Grimoire reads the 
 On a shared computer, replacing a scene keeps its file access rules. If the desk cannot preserve those rules, the save stops.
 
 Rename book changes the title in novel.toml. The folder keeps its name.
+
+Desk and terminal imports both go to your books folder unless you give the terminal a destination.
