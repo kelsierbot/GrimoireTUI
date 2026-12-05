@@ -314,6 +314,7 @@ pub struct App {
     pub about_game_link: std::cell::Cell<Rect>,
     /// The last address handed to a browser (tests read it; nothing opens).
     pub last_opened: Option<String>,
+    openers: Vec<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// Whether this app starts threads and reads ~/.config; off in tests.
     background: bool,
     /// The reading aloud in progress, if there is one.
@@ -893,6 +894,7 @@ impl App {
             menu_hits: std::cell::RefCell::default(),
             about_game_link: std::cell::Cell::default(),
             last_opened: None,
+            openers: Vec::new(),
             background: setup.background,
             day_noted: None,
             reading: None,

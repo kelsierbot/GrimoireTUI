@@ -30,13 +30,7 @@ impl App {
             // file manager, and the list stays up to read.
             if matches!(key, Key::Char('o') | Key::Char('O')) {
                 let dir = self.project.root.join("exports");
-                self.msg = match super::about::open_url(&dir.to_string_lossy()) {
-                    Ok(()) => "opened the exports folder".into(),
-                    Err(_) => format!(
-                        "couldn't open it here · the files are in {}",
-                        crate::books::pretty(&dir)
-                    ),
-                };
+                self.open_external(&dir.to_string_lossy(), "opening the exports folder");
                 return;
             }
             self.overlay = Overlay::None;

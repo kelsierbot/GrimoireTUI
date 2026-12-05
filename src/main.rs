@@ -746,6 +746,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
         app.tick_speller();
         app.tick_pdf();
         app.tick_backup();
+        app.tick_openers();
         app.music.drain();
         // The player shows its own notes; anywhere else, the status bar does.
         if let Some(n) = app.music.take_fresh_note()

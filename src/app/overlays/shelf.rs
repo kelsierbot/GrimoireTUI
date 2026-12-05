@@ -340,6 +340,7 @@ impl App {
         };
         let mut next = App::with(project, setup).map_err(cant)?;
         next.books_home.clone_from(&self.books_home);
+        next.openers = std::mem::take(&mut self.openers);
         std::mem::swap(&mut next.music, &mut self.music);
         std::mem::swap(&mut next.viz, &mut self.viz);
         std::mem::swap(&mut next.pomo, &mut self.pomo);

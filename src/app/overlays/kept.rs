@@ -98,10 +98,7 @@ impl App {
     }
 
     fn show_in_file_manager(&mut self, dir: &Path, what: &str) {
-        self.msg = match super::about::open_url(&dir.to_string_lossy()) {
-            Ok(()) => format!("opened {what}"),
-            Err(_) => format!("couldn't open it here · it's {}", books::pretty(dir)),
-        };
+        self.open_external(&dir.to_string_lossy(), &format!("opening {what}"));
     }
 
     /// The whole book as one file, in the copies folder, named for the book
