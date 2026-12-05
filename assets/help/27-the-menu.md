@@ -27,7 +27,7 @@ Whichever row is highlighted says what it does, just under the list. `?` opens t
 - **New folder…** (`N`): beside the one selected, for anything that isn't a chapter.
 - **Rename…** (`r`): the file is renamed to match.
 - **Delete…** (`d`): moves it to the Trash at the bottom of the outline, and asks first.
-- **Restore from the Trash** (`u`): only while something in the Trash is highlighted. It goes back where it was.
+- **Restore from the Trash** (`u`): only while something in the Trash is highlighted. An item at the top of the Trash gets its old folder back if needed. A scene inside a trashed folder goes to the top of its section if its old parent is gone. The outline selects the restored item.
 - **Move up** (`K`) and **Move down** (`J`): the scene or folder you're on, one place. You can also drag rows with the mouse.
 - **Scene history…** (`H`): every saved version of the scene, to compare or bring back. See *History & recovery*.
 - **Search the whole book…** (`/`): a word or phrase in every scene and note, with replace. See *Find & replace*.

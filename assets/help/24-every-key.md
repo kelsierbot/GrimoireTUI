@@ -2,7 +2,9 @@
 
 `Ctrl` can be `Cmd` wherever your terminal sends it.
 
-## Everywhere
+## At the desk
+
+These shortcuts work with the desk in focus. An open box has its own keys.
 
 | Key | Does |
 |---|---|
@@ -47,7 +49,7 @@
 | `p` | new part |
 | `N` | new folder |
 | `r` | rename |
-| `d` | delete, to the Trash |
+| `d` `Delete` | delete, to the Trash |
 | `u` | restore from the Trash |
 | `i` | the scene's or note's details |
 | `K` | move up; `J` down |
@@ -70,6 +72,8 @@
 | `Ctrl-Home` | the top of the scene; `Ctrl-End` the end |
 | `Shift-→` | select as you go: Shift with any arrow, Home, End, PgUp or PgDn |
 | `Ctrl-Backspace` | delete the word before the cursor; `Ctrl-Delete` the word after |
+| `Alt-B` `Alt-F` | move back or forward one word |
+| `Alt-D` | delete the next word |
 | `Ctrl-C` | copy the selection |
 | `Ctrl-X` | cut the selection |
 | `Ctrl-Shift-Z` | redo, where the terminal can send it |

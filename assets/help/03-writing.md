@@ -46,3 +46,5 @@ A scene is saved two seconds after you stop typing. The status bar shows `○ sa
 - The page's title shows where you are, like `Chapter One / Scene Two`, and the scene's progress when it has a word target.
 
 Undo keeps recent edits when you change scenes. Long scenes reach the memory limit sooner. The desk lets go of older steps first. Saved versions are still available in History.
+
+Alt-B and Alt-F move one word back and forward. Alt-D deletes the word ahead.

@@ -20,10 +20,10 @@ Each asks for a name, with a suggestion already filled in. Type to replace it, o
 ## Renaming and deleting
 
 - `r` renames what's selected. The file is renamed to match, and keeps its number and place. Every `[[link]]` to it in the book is updated to the new name.
-- `d` deletes it. Grimoire asks first, by name, and moves it to the **Trash** section at the bottom of the outline.
+- `d` or `Delete` deletes it. Grimoire asks first, by name, and moves it to the **Trash** section at the bottom of the outline.
 - Deleting something that is **already in the Trash** removes it for good. That one asks too.
 - `d` on the **Trash** itself empties it: everything in it goes for good, after one question.
-- `u` on something in the Trash **restores** it: back to its old folder under its old name (*Restore from the Trash* in `Esc › This book` and `Ctrl-K` too). If its folder has gone since, it's made again. One scene inside a deleted chapter can come back on its own: unfold the chapter in the Trash and press `u` on the scene.
+- `u` on something in the Trash **restores** it: back to its old folder under its old name (*Restore from the Trash* in `Esc › This book` and `Ctrl-K` too). For an item at the top of the Trash, a missing parent folder is made again. For a scene inside a trashed folder, a missing parent sends the scene to the top of its section. The outline selects it and shows its destination. One scene inside a deleted chapter can come back on its own: unfold the chapter in the Trash and press `u` on the scene.
 
 ## Details
 
@@ -59,3 +59,5 @@ On a note in the notebook, `i` sets its **other names**, with commas between (*K
 - `t` or `F9` changes the theme.
 
 Link updates stay inside the book and skip linked folders and files. If another writer changes a file during a rename, check its links. When another desk is moving a scene, wait for it to finish and try again. If only part of Trash can be emptied, the remaining scenes keep their original locations.
+
+When the manuscript is empty, select Manuscript in the outline and press `n` to create its first scene.

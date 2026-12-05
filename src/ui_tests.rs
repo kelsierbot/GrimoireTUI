@@ -2080,35 +2080,35 @@ fn noticed(d: &Desk) -> String {
 /// pressing it has something to do. Kept by hand, and checked against the
 /// help both ways, so neither can change without the other.
 const EVERY_KEY: &[(&str, &str, &[&str])] = &[
-    ("Everywhere", "Esc", &[]),
-    ("Everywhere", "F1", &[]),
-    ("Everywhere", "F10", &[]),
-    ("Everywhere", "?", &[]),
-    ("Everywhere", "Ctrl-K", &[]),
-    ("Everywhere", "Tab", &[]),
-    ("Everywhere", "Shift-Tab", &[]),
-    ("Everywhere", "Ctrl-S", &[]),
-    ("Everywhere", "Ctrl-Q", &[]),
-    ("Everywhere", "Ctrl-Z", &["n", "Enter"]),
-    ("Everywhere", "Ctrl-Y", &["n", "Enter", "Ctrl-Z"]),
-    ("Everywhere", "Ctrl-F", &["Tab"]),
-    ("Everywhere", "Ctrl-D", &[]),
-    ("Everywhere", "Ctrl-T", &[]),
-    ("Everywhere", "Ctrl-O", &["Tab"]),
-    ("Everywhere", "Ctrl-V", &["Tab"]),
-    ("Everywhere", "Ctrl-A", &["Tab"]),
-    ("Everywhere", "Ctrl-B", &["Tab"]),
-    ("Everywhere", "Ctrl-I", &["Tab"]),
-    ("Everywhere", "Alt-↑", &["n", "Enter"]),
-    ("Everywhere", "Alt-↓", &[]),
-    ("Everywhere", "F2", &[]),
-    ("Everywhere", "F3", &["F2"]),
-    ("Everywhere", "F4", &[]),
-    ("Everywhere", "F5", &[]),
-    ("Everywhere", "F6", &[]),
-    ("Everywhere", "F7", &[]),
-    ("Everywhere", "F8", &[]),
-    ("Everywhere", "F9", &[]),
+    ("At the desk", "Esc", &[]),
+    ("At the desk", "F1", &[]),
+    ("At the desk", "F10", &[]),
+    ("At the desk", "?", &[]),
+    ("At the desk", "Ctrl-K", &[]),
+    ("At the desk", "Tab", &[]),
+    ("At the desk", "Shift-Tab", &[]),
+    ("At the desk", "Ctrl-S", &[]),
+    ("At the desk", "Ctrl-Q", &[]),
+    ("At the desk", "Ctrl-Z", &["n", "Enter"]),
+    ("At the desk", "Ctrl-Y", &["n", "Enter", "Ctrl-Z"]),
+    ("At the desk", "Ctrl-F", &["Tab"]),
+    ("At the desk", "Ctrl-D", &[]),
+    ("At the desk", "Ctrl-T", &[]),
+    ("At the desk", "Ctrl-O", &["Tab"]),
+    ("At the desk", "Ctrl-V", &["Tab"]),
+    ("At the desk", "Ctrl-A", &["Tab"]),
+    ("At the desk", "Ctrl-B", &["Tab"]),
+    ("At the desk", "Ctrl-I", &["Tab"]),
+    ("At the desk", "Alt-↑", &["n", "Enter"]),
+    ("At the desk", "Alt-↓", &[]),
+    ("At the desk", "F2", &[]),
+    ("At the desk", "F3", &["F2"]),
+    ("At the desk", "F4", &[]),
+    ("At the desk", "F5", &[]),
+    ("At the desk", "F6", &[]),
+    ("At the desk", "F7", &[]),
+    ("At the desk", "F8", &[]),
+    ("At the desk", "F9", &[]),
     ("The outline", "↑", &[]),
     ("The outline", "↓", &["↑"]),
     ("The outline", "j", &["↑"]),
@@ -2125,6 +2125,7 @@ const EVERY_KEY: &[(&str, &str, &[&str])] = &[
     ("The outline", "N", &[]),
     ("The outline", "r", &[]),
     ("The outline", "d", &[]),
+    ("The outline", "Delete", &[]),
     ("The outline", "u", &[]),
     ("The outline", "i", &[]),
     ("The outline", "K", &["n", "Enter"]),
@@ -2136,6 +2137,9 @@ const EVERY_KEY: &[(&str, &str, &[&str])] = &[
     ("The outline", "/", &[]),
     ("The outline", "t", &[]),
     ("The outline", "q", &[]),
+    ("The page", "Alt-B", &[]),
+    ("The page", "Alt-F", &["Home"]),
+    ("The page", "Alt-D", &["Home"]),
     ("The page", "Home", &[]),
     ("The page", "End", &["Home"]),
     ("The page", "PgUp", &[]),
@@ -2223,7 +2227,7 @@ fn desk_for(section: &str) -> (Desk, std::sync::mpsc::Receiver<music::Cmd>) {
         .map(|n| format!("Wren walked on, line {n}.\n\n"))
         .collect();
     match section {
-        "Everywhere" | "The outline" => {}
+        "At the desk" | "The outline" => {}
         "The page" => {
             d.key(KeyCode::Tab);
             for c in long.chars().take(2000) {
@@ -3476,6 +3480,11 @@ fn a_scene_comes_back_out_of_a_deleted_chapter() {
     d.app.reveal(scene);
     d.key(KeyCode::Char('u'));
     assert!(d.app.msg.starts_with("restored"), "{}", d.app.msg);
+    assert!(d.app.msg.contains(&format!(
+        "manuscript{}{}",
+        std::path::MAIN_SEPARATOR,
+        was.file_name().unwrap().to_string_lossy()
+    )));
     assert!(!was.exists(), "it left the Trash");
     let back = d
         .app
@@ -4191,4 +4200,83 @@ fn review_context_help_returns_to_filtered_palette() {
     d.key(KeyCode::F(1));
     assert_eq!(d.app.overlay, back);
     assert_eq!(d.app.caret, caret);
+}
+
+#[test]
+fn review_empty_page_names_the_next_action() {
+    let root = book("review-empty", true);
+    fs::remove_dir_all(root.join("manuscript")).unwrap();
+    fs::create_dir(root.join("manuscript")).unwrap();
+    let mut d = Desk::open(root, 120, 35);
+    d.app.open = None;
+    d.draw();
+    assert!(d.shows("press n for a new scene"));
+    let i = d
+        .app
+        .project
+        .nodes
+        .iter()
+        .position(|n| n.kind == project::Kind::Scene)
+        .unwrap();
+    d.app.open = Some(i);
+    d.app.editor = grimoire_core::editor::Editor::from_text("");
+    d.app.project.nodes[i].disk.unavailable = Some(project::Unavailable::icloud());
+    d.draw();
+    assert!(d.shows("available offline"));
+    assert!(d.shows("iCloud"));
+}
+
+#[test]
+fn review_key_aliases_act_in_the_documented_context() {
+    let mut d = Desk::open(book("review-aliases", true), 120, 35);
+    d.key(KeyCode::Delete);
+    assert!(matches!(d.app.overlay, Overlay::Confirm { .. }));
+    d.key(KeyCode::F(9));
+    assert!(matches!(d.app.overlay, Overlay::Confirm { .. }));
+    d.key(KeyCode::Esc);
+    d.key(KeyCode::Tab);
+    d.typed("one two");
+    d.press(key_named("Alt-B"));
+    assert_eq!(d.app.editor.cx, 4);
+    d.press(key_named("Alt-F"));
+    assert_eq!(d.app.editor.cx, 7);
+    d.press(key_named("Alt-B"));
+    d.press(key_named("Alt-D"));
+    assert_eq!(d.app.editor.lines[0], "one ");
+
+    // Discover all Alt-letter edits through the desktop key router.
+    let mut bindings = Vec::new();
+    for letter in 'a'..='z' {
+        d.app.editor = grimoire_core::editor::Editor::from_text("one two three");
+        d.app.editor.place(0, 4);
+        d.press(KeyEvent::new(KeyCode::Char(letter), KeyModifiers::ALT));
+        if d.app.editor.cx != 4 || d.app.editor.lines[0] != "one two three" {
+            bindings.push(format!("Alt-{}", letter.to_ascii_uppercase()));
+        }
+    }
+    let mut documented: Vec<_> = help::table_keys(help::TOPICS[help::index("keys")].body)
+        .into_iter()
+        .filter(|(section, key)| {
+            section == "The page"
+                && key
+                    .strip_prefix("Alt-")
+                    .is_some_and(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_alphabetic())
+        })
+        .map(|(_, key)| key)
+        .collect();
+    documented.sort();
+    assert_eq!(bindings, documented);
+    for focus in [
+        Focus::Tree,
+        Focus::Editor,
+        Focus::Codex,
+        Focus::Beside,
+        Focus::Clearing,
+        Focus::Music,
+    ] {
+        d.app.focus = focus;
+        d.key(KeyCode::F(9));
+        assert!(matches!(d.app.overlay, Overlay::Themes { .. }));
+        d.key(KeyCode::Esc);
+    }
 }

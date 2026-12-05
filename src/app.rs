@@ -1806,10 +1806,12 @@ impl App {
                     self.reveal(i);
                 }
                 let m = self.mod_label();
+                let destination = to.strip_prefix(&self.project.root).unwrap_or(&to).display();
                 self.msg = match note {
-                    // It couldn't go exactly where it was: say where it is.
-                    Some(note) => format!("restored {name} · {note}"),
-                    None => format!("restored {name} · {m}Z puts it back in the Trash"),
+                    Some(note) => format!("restored {name} to {destination} · {note}"),
+                    None => {
+                        format!("restored {name} to {destination} · {m}Z puts it back in the Trash")
+                    }
                 };
             }
             Err(e) => self.msg = format!("couldn't restore it: {e:#}"),

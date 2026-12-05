@@ -178,7 +178,7 @@ pub fn about_row(action: &Action, part: &str) -> (String, &'static str) {
             "outline",
         ),
         Action::Restore => (
-            "Takes what's highlighted in the Trash back to where it was, in its old folder under its old name.",
+            "Restores the selected item and highlights its destination in the outline.",
             "outline",
         ),
         Action::Italic => (

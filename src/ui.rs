@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Padding, Paragraph};
+use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
 
 use crate::app::{App, Focus, Overlay};
 use crate::music::State as MusicState;
@@ -929,11 +929,20 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
         let hint = vec![
             Line::from(""),
             Line::from(Span::styled(
-                "Select a scene on the left and press Enter.",
+                if app
+                    .project
+                    .nodes
+                    .iter()
+                    .any(|n| n.in_manuscript && n.kind == Kind::Scene)
+                {
+                    "Select a scene on the left and press Enter."
+                } else {
+                    "Select Manuscript in the outline, then press n for a new scene."
+                },
                 Style::default().fg(t.dim),
             )),
         ];
-        f.render_widget(Paragraph::new(hint), inner);
+        f.render_widget(Paragraph::new(hint).wrap(Wrap { trim: true }), inner);
         return;
     }
 
@@ -1047,7 +1056,21 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
     // An empty scene shows where the words go. It is only drawn, never
     // part of the text, and the first keystroke replaces it.
     let empty = app.editor.lines.len() == 1 && app.editor.lines[0].is_empty();
-    if empty {
+    if empty
+        && let Some(why) = app
+            .open
+            .and_then(|i| app.project.nodes[i].disk.unavailable.as_ref())
+    {
+        let action = if why.tag == "can't read" {
+            "Check the file permissions."
+        } else {
+            "Make the file available offline."
+        };
+        f.render_widget(
+            Paragraph::new(format!("{action} {}", why.why)).wrap(Wrap { trim: true }),
+            col,
+        );
+    } else if empty {
         let cue = if focused {
             "Start writing · Esc for the menu"
         } else {
