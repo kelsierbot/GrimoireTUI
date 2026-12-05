@@ -78,6 +78,7 @@ pub enum Action {
     License,
     Open(std::path::PathBuf),
     /// A whole new book, beside the one that's open, and switch to it.
+    RenameBook,
     NewBook,
     /// Switch to another book: a recent one, or one in a folder you name.
     OpenBook,
@@ -172,6 +173,7 @@ pub fn entries(app: &crate::app::App) -> Vec<Entry> {
         Entry::new("New chapter", "c", Action::NewChapter),
         Entry::new(format!("New {part}"), "p", Action::NewPart),
         Entry::new("New folder", "N", Action::NewFolder),
+        Entry::new("Rename book", "", Action::RenameBook),
         Entry::new("Start a new book", "", Action::NewBook),
         Entry::new("Open another book", "", Action::OpenBook),
         Entry::new(

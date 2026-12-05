@@ -80,3 +80,5 @@ Switches stay on screen after you press them, so you can see the change.
 - **About Grimoire…**: which version you're running, and who made it: Catfinity Studios, makers of Catfinity.
 - **License…**: free to use, even for work you sell. Credit is all it asks.
 - **Donate…**: Grimoire is free, and a tip on Ko-fi is always appreciated, never required.
+
+*This book › Rename book…* edits the title on the book and its exports. Its folder keeps its name.

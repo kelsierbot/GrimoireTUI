@@ -57,6 +57,17 @@ pub fn books_in(home: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, p)| p).collect()
 }
 
+/// Read the display title without loading every scene for a shelf row.
+pub fn book_title(root: &Path) -> Option<String> {
+    let text = fs::read_to_string(root.join("novel.toml")).ok()?;
+    let settings: toml::Table = toml::from_str(&text).ok()?;
+    settings
+        .get("title")?
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
+
 /// Is this folder a book?
 pub fn is_book(p: &Path) -> bool {
     p.join("manuscript").is_dir()

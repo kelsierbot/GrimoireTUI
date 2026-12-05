@@ -107,6 +107,10 @@ pub fn about_row(action: &Action, part: &str) -> (String, &'static str) {
             "Turn the book into a Word file, a PDF, an EPUB or a paperback, ready for readers.",
             "compile",
         ),
+        Action::RenameBook => (
+            "Change the title on the book and its exports. Its folder stays in place.",
+            "books",
+        ),
         Action::NewBook => (
             "A new novel, short story or blank book, or bring in a draft you already have. This one is saved first.",
             "books",

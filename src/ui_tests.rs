@@ -26,7 +26,8 @@ struct Desk {
 /// A new book, scaffolded like `grimoire new`. `seen` makes it look opened
 /// before, so it launches on its first scene rather than the guide.
 fn book(tag: &str, seen: bool) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("grimoire-ui-{tag}-{}", std::process::id()));
+    let name = format!("grimoire-ui-{tag}-{}", std::process::id());
+    let root = std::env::temp_dir().join(&name).join(&name);
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     project::scaffold(&root).unwrap();
@@ -142,6 +143,11 @@ impl Desk {
 impl Drop for Desk {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
+        if let Some(parent) = self.root.parent()
+            && parent.file_name() == self.root.file_name()
+        {
+            let _ = fs::remove_dir(parent);
+        }
     }
 }
 
@@ -4279,4 +4285,43 @@ fn review_key_aliases_act_in_the_documented_context() {
         assert!(matches!(d.app.overlay, Overlay::Themes { .. }));
         d.key(KeyCode::Esc);
     }
+}
+
+#[test]
+fn review_shelf_finds_copied_books_and_renames_the_current_title() {
+    let mut d = Desk::open(book("review-shelf-titles", true), 120, 35);
+    let shelf = d.root.join("shelf");
+    for folder in ["North", "South"] {
+        let root = shelf.join(folder);
+        fs::create_dir_all(root.join("manuscript")).unwrap();
+        fs::write(root.join("novel.toml"), "title = 'Twins'").unwrap();
+    }
+    d.app.books_home = shelf;
+    d.app.run_action(palette::Action::OpenBook);
+    d.draw();
+    assert!(d.shows("North") && d.shows("South"));
+    assert_eq!(d.rows().iter().filter(|r| r.contains("Twins")).count(), 2);
+    d.key(KeyCode::Esc);
+    d.app.run_action(palette::Action::RenameBook);
+    d.draw();
+    assert!(d.shows(&d.app.project.meta.title));
+    d.key(KeyCode::End);
+    d.typed(" Revised");
+    d.key(KeyCode::Enter);
+    assert!(
+        Project::load(&d.root)
+            .unwrap()
+            .meta
+            .title
+            .ends_with(" Revised")
+    );
+    fs::write(d.root.join("novel.toml"), "broken [").unwrap();
+    d.app.run_action(palette::Action::RenameBook);
+    d.typed("!");
+    d.key(KeyCode::Enter);
+    assert!(matches!(d.app.overlay, Overlay::RenameBook { .. }));
+    assert_eq!(
+        fs::read_to_string(d.root.join("novel.toml")).unwrap(),
+        "broken ["
+    );
 }

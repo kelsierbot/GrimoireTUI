@@ -58,3 +58,5 @@ EPUB and Markdown samples have the scope in their names inside exports. They can
 Ordinary prose between two Markdown rules stays on the page. Grimoire reads the opening block as metadata when it holds fields. Reordering sections also works with a sections list spread over several lines in novel.toml.
 
 On a shared computer, replacing a scene keeps its file access rules. If the desk cannot preserve those rules, the save stops.
+
+Rename book changes the title in novel.toml. The folder keeps its name.

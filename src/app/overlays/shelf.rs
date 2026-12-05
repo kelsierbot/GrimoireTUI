@@ -48,13 +48,45 @@ impl App {
     /// The rows of *Open another book…*: every other book this machine has
     /// had open, newest first. Folder and new-book rows follow them.
     pub fn other_books(&self) -> Vec<PathBuf> {
-        let Some(state) = &self.state_file else {
-            return Vec::new();
-        };
-        books::recent(state)
+        let recent = self
+            .state_file
+            .as_deref()
+            .map(books::recent)
+            .unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(
+            fs::canonicalize(&self.project.root).unwrap_or_else(|_| self.project.root.clone()),
+        );
+        recent
             .into_iter()
-            .filter(|p| *p != self.project.root)
+            .chain(grimoire_core::shelf::books_in(&self.books_home))
+            .filter(|p| seen.insert(fs::canonicalize(p).unwrap_or_else(|_| p.clone())))
             .collect()
+    }
+
+    pub(super) fn on_book_title_key(&mut self, key: Key) {
+        let Overlay::RenameBook { buf } = &mut self.overlay else {
+            return;
+        };
+        match key {
+            Key::Enter => {
+                let title = buf.trim();
+                if title.is_empty() {
+                    self.msg = "Enter a book title.".into();
+                    return;
+                }
+                match grimoire_core::submission::save_title(&self.project.root, title) {
+                    Ok(()) => {
+                        self.project.meta.title = title.into();
+                        self.msg = format!("Book renamed to {title}");
+                        self.overlay = Overlay::None;
+                    }
+                    Err(e) => self.msg = format!("Couldn't rename the book: {e:#}"),
+                }
+            }
+            Key::Esc => self.overlay = Overlay::None,
+            k => edit(buf, &mut self.caret, k),
+        }
     }
 
     pub(super) fn on_new_book_key(&mut self, key: Key) {
@@ -77,8 +109,7 @@ impl App {
     }
 
     pub(super) fn on_books_key(&mut self, key: Key) {
-        let others = self.other_books();
-        let Overlay::Books { sel } = &mut self.overlay else {
+        let Overlay::Books { sel, others } = &mut self.overlay else {
             return;
         };
         // The books, then "a book in another folder", "bring in a draft" and
@@ -308,6 +339,7 @@ impl App {
             background: self.background,
         };
         let mut next = App::with(project, setup).map_err(cant)?;
+        next.books_home.clone_from(&self.books_home);
         std::mem::swap(&mut next.music, &mut self.music);
         std::mem::swap(&mut next.viz, &mut self.viz);
         std::mem::swap(&mut next.pomo, &mut self.pomo);
@@ -576,10 +608,9 @@ fn draft_line<'a>(p: &Path, t: &Theme) -> (Line<'a>, &'static str) {
 }
 
 pub(super) fn draw_books(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
-    let Overlay::Books { sel } = &app.overlay else {
+    let Overlay::Books { sel, others } = &app.overlay else {
         return;
     };
-    let others = app.other_books();
     let mut rows: Vec<(String, String)> = others
         .iter()
         .map(|p| (books::title(p), books::pretty(p)))
@@ -619,7 +650,13 @@ pub(super) fn draw_books(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
                     format!("{name:<w$} ", w = name_w),
                     Style::default().fg(if on { t.accent } else { t.text }),
                 ),
-                Span::styled(path.clone(), Style::default().fg(t.dim)),
+                Span::styled(
+                    short_path(
+                        Path::new(path),
+                        (inner.width as usize).saturating_sub(name_w + 4),
+                    ),
+                    Style::default().fg(t.dim),
+                ),
             ])
             .style(if on {
                 Style::default().bg(t.sel)
@@ -631,4 +668,19 @@ pub(super) fn draw_books(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     lines.push(Line::from(""));
     lines.push(hint_line(" j/k move   ↵ open   esc close", t));
     f.render_widget(Paragraph::new(lines), inner);
+}
+
+pub(super) fn draw_book_title(f: &mut Frame, app: &App, area: Rect, t: &Theme, buf: &str) {
+    typed_box(
+        f,
+        area,
+        t,
+        ("RENAME BOOK", "The title on your book and its exports"),
+        (buf, app.caret),
+        (
+            Line::from(" Your book stays in the same folder."),
+            " ↵ save title   esc cancel",
+        ),
+        vec![],
+    );
 }

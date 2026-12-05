@@ -440,9 +440,11 @@ pub enum Overlay {
         sub: Sub,
         sel: usize,
     },
-    /// Naming a whole new book. A plain name goes beside the book that's
-    /// open; a path (`~/…`, `/…`) goes exactly there. `shape` is what it
-    /// starts as: a novel, a short story or blank.
+    /// Edit the book title without moving its folder.
+    RenameBook {
+        buf: String,
+    },
+    /// A plain name starts a book on the shelf, a path starts it there.
     NewBook {
         buf: String,
         shape: project::Template,
@@ -479,6 +481,7 @@ pub enum Overlay {
     },
     /// The books this machine has had open, to switch to one.
     Books {
+        others: Vec<PathBuf>,
         sel: usize,
     },
     /// A book's folder, typed, to open it; or with `draft`, a Word,
@@ -1932,7 +1935,17 @@ impl App {
                     shape: project::Template::Novel,
                 }
             }
-            Action::OpenBook => self.overlay = Overlay::Books { sel: 0 },
+            Action::RenameBook => {
+                self.overlay = Overlay::RenameBook {
+                    buf: self.project.meta.title.clone(),
+                }
+            }
+            Action::OpenBook => {
+                self.overlay = Overlay::Books {
+                    sel: 0,
+                    others: self.other_books(),
+                }
+            }
             Action::Progress => {
                 self.note_day(true);
                 self.overlay = Overlay::Progress;
@@ -5045,6 +5058,7 @@ impl App {
             Sub::Book => vec![
                 ("Where this book is kept…".into(), Action::WhereKept),
                 ("Save a copy (one file)".into(), Action::SaveCopy),
+                ("Rename book…".into(), Action::RenameBook),
                 (row("Corkboard…", "(b)"), Action::Corkboard),
                 (row("New scene…", "(n)"), Action::NewScene),
                 (row("New chapter…", "(c)"), Action::NewChapter),

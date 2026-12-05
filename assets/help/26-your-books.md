@@ -72,7 +72,7 @@ The draft itself is never changed. The new book goes in your books folder, named
 
 ## Switching books
 
-*Esc › Open another book…* lists the books you've had open on this computer, newest first. Pick one and press `Enter`: the book you're in is saved and closed, and the other opens right where you left off.
+*Esc › Open another book…* lists your recent books first, then any others found in your books folder. The folder beside each title distinguishes books with the same name. Pick one and press `Enter`: the book you're in is saved and closed, and the other opens right where you left off.
 
 - *A book in another folder…* opens one that isn't on the list yet. Type its folder, or a copy of a book (a `.zip`).
 - In `Ctrl-K`, type part of a book's name. Every book on the list is there as *Open the book …*.
@@ -83,7 +83,7 @@ Your music keeps playing, the Pomodoro keeps counting, and the theme stays just 
 
 `grimoire` on its own opens the book in the folder you're in, if you're in one. Otherwise it opens the last book you had open, so after a switch that's the one you switched to.
 
-The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, it makes **My First Book** in `Documents/Grimoire Books` and opens it on the page that shows how a book is laid out. Rename it whenever you like: it's the `title` line in the book's `novel.toml`.
+The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, it makes **My First Book** in `Documents/Grimoire Books` and opens it on the page that shows how a book is laid out. Choose *Esc › This book › Rename book…* to edit its current title. The title changes on the shelf and in exports. Its folder keeps its name.
 
 On a phone, moving a shelf between storage volumes copies each book. The original stays on its old volume so a late sync cannot erase words. Choose a destination outside your books. A name already in use or a linked research folder stops the transfer and tells you where to look.
 

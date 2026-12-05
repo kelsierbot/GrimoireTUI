@@ -82,19 +82,11 @@ pub fn remember(state: &Path, root: &Path) {
 
 /// A book's title from its `novel.toml`, or its folder's name.
 pub fn title(root: &Path) -> String {
-    std::fs::read_to_string(root.join("novel.toml"))
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("title = "))
-                .map(|v| v.trim().trim_matches('"').to_string())
-        })
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| {
-            root.file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Untitled".into())
-        })
+    grimoire_core::shelf::book_title(root).unwrap_or_else(|| {
+        root.file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Untitled".into())
+    })
 }
 
 /// A new folder in `dir` for a book called `title`, numbered if that name

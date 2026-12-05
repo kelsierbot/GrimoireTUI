@@ -49,7 +49,8 @@ impl App {
     /// to the Trash and answers yes).
     pub fn overlay_takes_text(&self) -> bool {
         match &self.overlay {
-            Overlay::NewBook { .. }
+            Overlay::RenameBook { .. }
+            | Overlay::NewBook { .. }
             | Overlay::Details { .. }
             | Overlay::Goals { .. }
             | Overlay::BookPath { .. }
@@ -114,6 +115,7 @@ impl App {
             Overlay::Recover { .. } => self.on_recover_key(key),
             Overlay::History { .. } => self.on_history_key(key),
             Overlay::Menu { .. } | Overlay::Sub { .. } => self.on_menu_key(key),
+            Overlay::RenameBook { .. } => self.on_book_title_key(key),
             Overlay::NewBook { .. } => self.on_new_book_key(key),
             Overlay::Books { .. } => self.on_books_key(key),
             Overlay::Reading => self.on_reading_key(key),
@@ -270,6 +272,7 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         Overlay::Recover { .. } => recover::draw_recover(f, app, area, t),
         Overlay::History { .. } => versions::draw_history(f, app, area, t),
         Overlay::Menu { .. } | Overlay::Sub { .. } => menu::draw_menu(f, app, area, t),
+        Overlay::RenameBook { buf } => shelf::draw_book_title(f, app, area, t, buf),
         Overlay::NewBook { .. } => shelf::draw_new_book(f, app, area, t),
         Overlay::Books { .. } => shelf::draw_books(f, app, area, t),
         Overlay::Progress => progress::draw_progress(f, app, area, t),
