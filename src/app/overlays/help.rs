@@ -37,6 +37,9 @@ impl App {
 
     /// The topic that explains where you are.
     pub fn help_context(&self) -> &'static str {
+        if self.moved_book.is_some() {
+            return "books";
+        }
         match &self.overlay {
             // In the menu, the topic for the highlighted row.
             Overlay::Menu { .. } | Overlay::Sub { .. } => self

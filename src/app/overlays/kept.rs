@@ -122,6 +122,55 @@ impl App {
             };
     }
 
+    pub(crate) fn move_reopen_failed(&mut self, from: &Path, dest: &Path, why: &str) {
+        match grimoire_core::atomic::publish_new(dest, from) {
+            Ok(()) => self.msg = format!("{why}. The book was returned to {}.", from.display()),
+            Err(error) => {
+                let describe = |p: &Path| match p.symlink_metadata() {
+                    Ok(_) => "present",
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
+                    Err(_) => "cannot inspect",
+                };
+                self.msg = format!(
+                    "{why}. Couldn't return the book ({error}). Moved folder: {} ({}). Original path: {} ({}).",
+                    dest.display(),
+                    describe(dest),
+                    from.display(),
+                    describe(from)
+                );
+                self.moved_book = Some(dest.to_owned());
+                if books::is_book(dest)
+                    && let Some(state) = &self.state_file
+                {
+                    books::remember(state, dest);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn moved_book_key(&mut self, key: Key) {
+        let Some(path) = self.moved_book.clone() else {
+            return;
+        };
+        match key {
+            Key::Char('o') => {
+                let folder = if path.is_dir() {
+                    path.as_path()
+                } else {
+                    path.parent().unwrap_or(&path)
+                };
+                self.show_in_file_manager(folder, "the moved book's location");
+            }
+            Key::Enter if books::is_book(&path) => {
+                if let Err(why) = self.load_book(&path) {
+                    self.msg = why;
+                }
+            }
+            Key::Enter => self.msg = format!("Cannot find the manuscript in {}", path.display()),
+            _ => {}
+        }
+    }
+
     /// Put the book in the books folder and carry on writing in it there.
     pub fn move_book_home(&mut self) {
         if self.kept_at_home() {
@@ -147,12 +196,7 @@ impl App {
             Ok(()) => {
                 self.msg = format!("moved · this book now lives in {}", books::pretty(&dest));
             }
-            Err(why) => {
-                // It moved but won't open from there: put it back, so the
-                // book that's open is still a book that's there.
-                let _ = fs::rename(&dest, &from);
-                self.msg = format!("{why} · so it's back where it was");
-            }
+            Err(why) => self.move_reopen_failed(&from, &dest, &why),
         }
     }
 }

@@ -184,6 +184,9 @@ pub struct App {
     baseline_date: String,
     pub msg: String,
     pub quit: bool,
+    // All edits were saved before the move. Keep the old desk suspended until
+    // the surviving book can be reopened, so no timer writes to its old path.
+    pub moved_book: Option<PathBuf>,
     pub edit_width: usize,
     pub edit_height: usize,
     pub pomo: Pomodoro,
@@ -827,6 +830,7 @@ impl App {
             baseline_date: today_string(),
             msg: String::new(),
             quit: false,
+            moved_book: None,
             edit_width: 60,
             edit_height: 20,
             pomo: Pomodoro::default(),
@@ -1574,6 +1578,9 @@ impl App {
     /// if session history is on. False (with a message) if something couldn't
     /// be saved; its words are in recovery either way.
     pub fn try_quit(&mut self) -> bool {
+        if self.moved_book.is_some() {
+            return true;
+        }
         if !self.commit_saves() {
             return false;
         }
@@ -1589,6 +1596,9 @@ impl App {
     /// Last resort after a crash: keep every unsaved scene in recovery rather
     /// than trusting a half-broken state to write the real files.
     pub fn rescue(&mut self) -> bool {
+        if self.moved_book.is_some() {
+            return true;
+        }
         let mut kept =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.flush())).is_ok();
         let root = self.project.root.clone();

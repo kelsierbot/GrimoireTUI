@@ -4373,3 +4373,23 @@ fn review_rainbow_final_contrast_through_the_cycle() {
         }
     }
 }
+
+#[test]
+fn review_failed_move_rollback_preserves_both_folders_and_can_reopen() {
+    let root = book("review-move-rollback", true);
+    let mut d = Desk::open(root.clone(), 120, 35);
+    let dest = root.with_extension("moved");
+    fs::rename(&root, &dest).unwrap();
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("arrival"), "keep").unwrap();
+    d.app.move_reopen_failed(&root, &dest, "reopen failed");
+    assert!(d.app.msg.contains(dest.to_str().unwrap()) && d.app.msg.contains("present"));
+    assert_eq!(d.app.moved_book.as_ref(), Some(&dest));
+    d.app.moved_book_key(Key::Char('o'));
+    assert_eq!(d.app.last_opened.as_deref(), dest.to_str());
+    d.app.moved_book_key(Key::Enter);
+    assert_eq!(d.app.project.root, dest);
+    assert!(d.app.moved_book.is_none());
+    assert!(root.join("arrival").is_file());
+    fs::remove_dir_all(dest).unwrap();
+}

@@ -102,3 +102,5 @@ On the phone, Pick up opens the saved paragraph and column. Leaving the scene or
 If the file manager or browser fails to open, the status message gives the path or address. F10 shows the whole message.
 
 The browser demo has two sample books. Open Notes on the Ferryman on its shelf to read The Ledger.
+
+If a moved book cannot reopen, the desk tries to return it to its old folder. If that fails too, it shows both locations and pauses writing. Press O to open the moved location, Enter to retry, or Q to close.

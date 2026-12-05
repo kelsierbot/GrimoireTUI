@@ -740,6 +740,43 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
             shutdown::done();
             return Ok(());
         }
+        if app.moved_book.is_some() {
+            use ratatui::widgets::{Paragraph, Wrap};
+            app.tick_openers();
+            let path = app.moved_book.as_ref().expect("recovering a move");
+            let message = format!(
+                "Moved book\n\n{}\n\n{}\n\nEnter retries opening the book. O opens its location. Q closes the desk.",
+                path.display(),
+                app.msg
+            );
+            let help = matches!(app.overlay, Overlay::Help { .. });
+            if help {
+                draw_frame(terminal, app)?;
+            } else {
+                terminal.draw(|frame| {
+                    frame.render_widget(
+                        Paragraph::new(message).wrap(Wrap { trim: false }),
+                        frame.area(),
+                    )
+                })?;
+            }
+            match events.recv_timeout(TICK) {
+                Ok(Ok(Event::Key(k))) if help && k.kind != KeyEventKind::Release => {
+                    on_key(app, k, &mut confirm_quit);
+                }
+                Ok(Ok(Event::Key(k))) if k.kind != KeyEventKind::Release => match k.code {
+                    KeyCode::F(1) | KeyCode::Char('?') => app.open_help(Some("books")),
+                    KeyCode::Char('q' | 'Q') => return Ok(()),
+                    KeyCode::Char('o' | 'O') => app.moved_book_key(Key::Char('o')),
+                    KeyCode::Enter => app.moved_book_key(Key::Enter),
+                    _ => {}
+                },
+                Ok(Err(e)) => return Err(e.into()),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                _ => {}
+            }
+            continue;
+        }
         app.autosave_tick();
         app.sync_tick();
         app.tick_today();

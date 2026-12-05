@@ -64,3 +64,5 @@ Rename book changes the title in novel.toml. The folder keeps its name.
 Desk and terminal imports both go to your books folder unless you give the terminal a destination.
 
 The phone uses a safe folder name for each new title. The original title stays on the book.
+
+After a failed move, read the locations on screen. If the book could not return, the moved folder remains the location to reopen.

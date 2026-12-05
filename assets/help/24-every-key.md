@@ -147,4 +147,6 @@ Type to search every topic. `Esc` clears the search, then closes the help. In a 
 
 In filter lists such as help and Notes & TKs, type to extend the filter. Backspace removes its last letter. The arrows navigate the list or article.
 
+On the moved-book recovery screen, O opens the folder, Enter retries opening the book, and Q closes the desk.
+
 In the music search, type the search words and use Backspace to shorten them. Sprint and goal fields accept digits. In a hex colour field, type hex digits. In the export sample row, type the number you want.
