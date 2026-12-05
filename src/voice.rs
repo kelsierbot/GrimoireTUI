@@ -494,6 +494,12 @@ fn windows(
         input: ChildStdin,
         done: Receiver<()>,
     }
+    impl Drop for Voice {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
     let open = || -> Result<Voice, String> {
         let mut child = Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -514,25 +520,19 @@ fn windows(
         });
         Ok(Voice { child, input, done })
     };
-    let close = |v: &mut Option<Voice>| {
-        if let Some(mut v) = v.take() {
-            let _ = v.child.kill();
-            let _ = v.child.wait();
-        }
-    };
     let (mut i, mut paused, mut speaking) = (from, false, false);
     let mut voice: Option<Voice> = None;
     loop {
         while let Ok(cmd) = cmds.try_recv() {
             match cmd {
                 Cmd::Pause => {
-                    close(&mut voice);
+                    voice.take();
                     speaking = false;
                     paused = true;
                 }
                 Cmd::Resume => paused = false,
                 Cmd::Jump(j) => {
-                    close(&mut voice);
+                    voice.take();
                     speaking = false;
                     i = j;
                     if paused && j < texts.len() {
@@ -540,18 +540,21 @@ fn windows(
                     }
                 }
                 Cmd::Stop => {
-                    close(&mut voice);
+                    voice.take();
                     return Ok(());
                 }
             }
         }
-        if speaking && voice.as_ref().is_some_and(|v| v.done.try_recv().is_ok()) {
+        if speaking
+            && let Some(v) = voice.as_mut()
+            && sentence_finished(&v.done, &mut v.child)?
+        {
             speaking = false;
             i += 1;
         }
         if !paused && !speaking {
             if i >= texts.len() {
-                close(&mut voice);
+                voice.take();
                 let _ = events.send(Event::Done);
                 return Ok(());
             }
@@ -568,6 +571,35 @@ fn windows(
         }
         std::thread::sleep(POLL);
     }
+}
+
+fn sentence_finished(done: &Receiver<()>, child: &mut Child) -> Result<bool, String> {
+    match done.try_recv() {
+        Ok(()) => Ok(true),
+        Err(mpsc::TryRecvError::Empty) => Ok(false),
+        Err(mpsc::TryRecvError::Disconnected) => {
+            let status = child
+                .try_wait()
+                .map_err(|e| e.to_string())?
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "output closed".into());
+            Err(format!("The Windows voice stopped ({status})"))
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn closed_voice_pipe_reports_the_process_exit() {
+    let (tx, rx) = mpsc::channel();
+    drop(tx);
+    let mut child = Command::new("sh").args(["-c", "exit 7"]).spawn().unwrap();
+    child.wait().unwrap();
+    assert!(
+        sentence_finished(&rx, &mut child)
+            .unwrap_err()
+            .contains('7')
+    );
 }
 
 /// A window that was closed, or a crash, mid-sentence leaves that reading's

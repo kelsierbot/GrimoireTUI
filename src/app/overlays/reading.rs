@@ -76,7 +76,15 @@ impl App {
                     return;
                 }
                 Event::Failed(why) => {
-                    self.stop_reading(&why);
+                    let retry = self
+                        .reading
+                        .as_ref()
+                        .and_then(|r| r.sentences.get(r.at))
+                        .map(|s| (s.line, s.start));
+                    self.stop_reading(&format!("{why}. Choose Read aloud to retry this sentence."));
+                    if let Some((line, column)) = retry {
+                        self.editor.place(line, column);
+                    }
                     return;
                 }
             }

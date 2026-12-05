@@ -37,3 +37,5 @@ When there's more than one, Grimoire picks the most natural. *Esc â€º Settings â
 - `Ctrl-T` lists every note and TK you left for yourself.
 - `H` shows how a scene has changed.
 - *Writing sessions* show what changed in each sitting.
+
+If the voice stops unexpectedly, the desk leaves the cursor at the start of that sentence. Choose Read aloud to retry it.
