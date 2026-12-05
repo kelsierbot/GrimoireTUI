@@ -61,3 +61,5 @@ On a note in the notebook, `i` sets its **other names**, with commas between (*K
 Link updates stay inside the book and skip linked folders and files. If another writer changes a file during a rename, check its links. When another desk is moving a scene, wait for it to finish and try again. If only part of Trash can be emptied, the remaining scenes keep their original locations.
 
 When the manuscript is empty, select Manuscript in the outline and press `n` to create its first scene.
+
+A scene title keeps the quotation marks you type when you create, rename or import it. If a folder has run out of numbers, give its files smaller number prefixes before creating or moving another scene there.

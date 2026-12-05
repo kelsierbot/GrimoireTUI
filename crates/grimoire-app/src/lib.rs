@@ -266,13 +266,7 @@ pub fn read_scene(path: &Path) -> Result<Scene> {
 /// `title: "Scene One"` out of the frontmatter, so the bar shows the scene's
 /// name rather than its file name.
 fn front_title(front: &str) -> Option<String> {
-    front
-        .lines()
-        .find_map(|l| {
-            let (k, v) = l.split_once(':')?;
-            (k.trim() == "title").then(|| v.trim().trim_matches('"').to_string())
-        })
-        .filter(|t| !t.is_empty())
+    grimoire_core::project::front_scalar(front, "title")
 }
 
 /// Prose plus the frontmatter it came with, in the same shape the terminal app

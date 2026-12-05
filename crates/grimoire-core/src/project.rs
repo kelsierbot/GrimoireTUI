@@ -1403,8 +1403,12 @@ fn unquote(v: &str) -> String {
 }
 
 /// [`front_get`] for the rest of the crate.
-pub(crate) fn front_scalar(front: &str, key: &str) -> Option<String> {
+pub fn front_scalar(front: &str, key: &str) -> Option<String> {
     front_get(front, key)
+}
+
+fn escape_scalar(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// Set `key: value` in a frontmatter block. The first line for that key is
@@ -1420,10 +1424,7 @@ pub fn set_front(front: Option<&str>, key: &str, value: &str) -> String {
     let line = if value.is_empty() {
         format!("{key}:")
     } else if needs_quotes {
-        format!(
-            "{key}: \"{}\"",
-            value.replace('\\', "\\\\").replace('"', "\\\"")
-        )
+        format!("{key}: \"{}\"", escape_scalar(value))
     } else {
         format!("{key}: {value}")
     };
@@ -1745,7 +1746,6 @@ pub fn scaffold_with(root: &Path, title: Option<&str>, shape: &Shape) -> Result<
         .map(str::to_string)
         .or_else(|| root.file_name().map(|s| display_title(Path::new(s), None)))
         .unwrap_or_else(|| "Untitled".into());
-    let quoted = |t: &str| t.replace('"', "'");
     // A TOML string, escaped as TOML wants (a `\` in a title would otherwise
     // leave a novel.toml that can't be read).
     let toml_title = toml::Value::String(title.clone()).to_string();
@@ -1799,7 +1799,7 @@ pub fn scaffold_with(root: &Path, title: Option<&str>, shape: &Shape) -> Result<
                     &path,
                     &format!(
                         "---\ntitle: \"{}\"\npov:\nstatus: {}\nsynopsis:\n{target}---\n\n{body}{}",
-                        quoted(&scene.title),
+                        escape_scalar(&scene.title),
                         scene.status,
                         if body.is_empty() { "" } else { "\n" }
                     ),
@@ -2107,7 +2107,7 @@ pub fn create(dir: &Path, name: &str, folder: bool) -> Result<PathBuf> {
         anyhow::bail!("{} already exists", path.display());
     }
     // The title is kept exactly as typed; only the filename is tidied.
-    let title = name.replace('"', "'");
+    let title = escape_scalar(name);
     write_atomic(
         &path,
         &format!("---\ntitle: \"{title}\"\npov:\nstatus: draft\nsynopsis:\n---\n\n"),
@@ -2265,7 +2265,7 @@ fn retitle(raw: &str, name: &str) -> Option<String> {
                 .split_once(':')
                 .is_some_and(|(k, _)| k.trim() == "title")
         {
-            out.push_str(&format!("title: \"{}\"{eol}", name.replace('"', "'")));
+            out.push_str(&format!("title: \"{}\"{eol}", escape_scalar(name)));
             done = true;
         } else {
             out.push_str(line);
@@ -2639,9 +2639,9 @@ pub fn move_item(root: &Path, path: &Path, up: bool) -> Result<Moved> {
             // mover takes `b_num`; going up it keeps the number and the one
             // above steps down a place, going down it steps down itself.
             if up {
-                (a_num + 1, a_num)
+                (increment_number(a_num)?, a_num)
             } else {
-                (a_num, a_num + 1)
+                (a_num, increment_number(a_num)?)
             }
         } else {
             (a_num, b_num)
@@ -2703,7 +2703,7 @@ pub fn move_item(root: &Path, path: &Path, up: bool) -> Result<Moved> {
             .unwrap_or(width)
             .max(width);
         let number = if up {
-            numbers.iter().map(|&(n, _)| n).max().unwrap_or(0) + 1
+            increment_number(numbers.iter().map(|&(n, _)| n).max().unwrap_or(0))?
         } else {
             let min = numbers.iter().map(|&(n, _)| n).min().unwrap_or(2);
             if min >= 2 {
@@ -2712,8 +2712,10 @@ pub fn move_item(root: &Path, path: &Path, up: bool) -> Result<Moved> {
                 // No room before the first: shift everything there along one.
                 for p in there.iter().rev() {
                     if let Some((n, w, r)) = split_number(p) {
-                        renames
-                            .push((p.clone(), dest.join(numbered_name(n + 1, w.max(width), &r))));
+                        renames.push((
+                            p.clone(),
+                            dest.join(numbered_name(increment_number(n)?, w.max(width), &r)),
+                        ));
                     }
                 }
                 1
@@ -2916,16 +2918,17 @@ pub fn settle_compared(
                     let rest = rest.strip_suffix(".md").unwrap_or(&rest).to_string();
                     // Everything after the original moves down one, so the
                     // copy can stand right after it.
-                    let mut renames: Vec<(PathBuf, PathBuf)> = tree_entries(dir)
-                        .into_iter()
-                        .filter_map(|p| {
-                            let (m, w, r) = split_number(&p)?;
-                            (m > n).then(|| (p.clone(), dir.join(numbered_name(m + 1, w, &r))))
-                        })
-                        .collect();
+                    let mut renames = Vec::new();
+                    for p in tree_entries(dir) {
+                        if let Some((m, w, r)) = split_number(&p)
+                            && m > n
+                        {
+                            renames.push((p, dir.join(numbered_name(increment_number(m)?, w, &r))));
+                        }
+                    }
                     renames.sort_by_key(|(from, _)| std::cmp::Reverse(from.clone()));
                     let to = dir.join(numbered_name(
-                        n + 1,
+                        increment_number(n)?,
                         width,
                         &format!("{rest}-{}.md", crate::names::stem(&label)),
                     ));
@@ -3305,6 +3308,12 @@ fn relink(
     (out, ambiguous)
 }
 
+fn increment_number(number: usize) -> Result<usize> {
+    number.checked_add(1).context(
+        "folder numbering is exhausted. Renumber its files with smaller prefixes and try again",
+    )
+}
+
 /// One more than the highest leading number among the entries in `dir`.
 fn next_number(dir: &Path) -> Result<usize> {
     let mut top = 0;
@@ -3316,7 +3325,7 @@ fn next_number(dir: &Path) -> Result<usize> {
             top = top.max(n);
         }
     }
-    Ok(top + 1)
+    increment_number(top)
 }
 
 /// iCloud (before macOS 14) replaces a file it hasn't downloaded with a
@@ -3364,6 +3373,63 @@ mod tests {
             fs::read_to_string(scene).unwrap(),
             "[[characters/01-Finch|her]] [[Bird]]"
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn review_title_quotes_survive_create_rename_and_scaffold() {
+        let root =
+            std::env::temp_dir().join(format!("grimoire-title-quotes-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut shape = Shape::novel();
+        let title = r#"The "Witness" at C:\West"#;
+        shape.parts[0].chapters[0].scenes[0].title = title.into();
+        scaffold_with(&root, Some("Book"), &shape).unwrap();
+        assert!(
+            Project::load(&root)
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|n| n.title == title)
+        );
+        let file = create(&root.join("manuscript"), title, false).unwrap();
+        assert_eq!(
+            front_title(&fs::read_to_string(&file).unwrap()).as_deref(),
+            Some(title)
+        );
+        let name = r#""Two" witnesses"#;
+        let file = rename(&file, name).unwrap();
+        assert_eq!(
+            front_title(&fs::read_to_string(file).unwrap()).as_deref(),
+            Some(name)
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn review_number_exhaustion_leaves_files_in_place() {
+        let root = std::env::temp_dir().join(format!("grimoire-exhausted-{}", std::process::id()));
+        let chapter = root.join("manuscript/01-Old");
+        let next = root.join("manuscript/02-Next");
+        fs::create_dir_all(&chapter).unwrap();
+        fs::create_dir_all(&next).unwrap();
+        let last = chapter.join(format!("{}-Last.md", usize::MAX));
+        fs::write(&last, "last").unwrap();
+        let scene = next.join("01-Next.md");
+        fs::write(&scene, "next").unwrap();
+        assert!(
+            create(&chapter, "Extra", false)
+                .unwrap_err()
+                .to_string()
+                .contains("Renumber")
+        );
+        assert!(
+            move_item(&root, &scene, true)
+                .unwrap_err()
+                .to_string()
+                .contains("Renumber")
+        );
+        assert!(scene.exists() && last.exists());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -3462,7 +3528,7 @@ mod tests {
         let (front, body) = split_frontmatter(&raw);
         assert_eq!(
             display_title(&p, front.as_deref()),
-            "Wren's 'last' letter: part 2"
+            "Wren's \"last\" letter: part 2"
         );
         assert!(body.is_empty(), "a new scene starts blank");
         fs::remove_dir_all(&d).unwrap();
