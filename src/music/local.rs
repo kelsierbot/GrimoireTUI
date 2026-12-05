@@ -44,7 +44,7 @@ impl Backend for Local {
             self.retry_at = Some(std::time::Instant::now() + RETRY_AFTER);
             return Err(e);
         }
-        self.player.advance_if_finished();
+        self.player.advance_if_finished()?;
 
         let Some(track) = self.player.current().cloned() else {
             return Ok(State::Idle);

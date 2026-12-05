@@ -44,20 +44,54 @@ fn agent() -> ureq::Agent {
 }
 
 #[cfg(feature = "audio")]
-fn download_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_connect(Some(AGENT_TIMEOUT))
-        .timeout_recv_response(Some(AGENT_TIMEOUT))
-        .timeout_global(Some(DOWNLOAD_TIMEOUT))
-        .build()
-        .new_agent()
+struct Download {
+    result: std::sync::mpsc::Receiver<Result<std::fs::File>>,
+    // Dropping the sender wakes the worker even while the server is silent.
+    _cancel: tokio::sync::oneshot::Sender<()>,
 }
 
-/// This window's own copy of the track that's playing, so two windows (or
-/// two people on one computer) never share a file.
 #[cfg(feature = "audio")]
-fn now_playing_file() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("grimoire-now-playing-{}.audio", std::process::id()))
+impl Download {
+    fn start(url: String) -> Self {
+        let (cancel, cancelled) = tokio::sync::oneshot::channel();
+        let (tx, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let transfer = || -> Result<()> {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                runtime.block_on(async {
+                    tokio::select! {
+                        biased;
+                        _ = cancelled => Ok(()),
+                        file = Self::fetch(&url) => {let _ = tx.send(file); Ok(())}
+                    }
+                })
+            };
+            if let Err(error) = transfer() {
+                let _ = tx.send(Err(error));
+            }
+        });
+        Self {
+            result,
+            _cancel: cancel,
+        }
+    }
+
+    async fn fetch(url: &str) -> Result<std::fs::File> {
+        use std::io::{Seek, Write};
+        let client = reqwest::Client::builder()
+            .connect_timeout(AGENT_TIMEOUT)
+            .timeout(DOWNLOAD_TIMEOUT)
+            .build()?;
+        let mut response = client.get(url).send().await?.error_for_status()?;
+        let mut file = tempfile::tempfile()?;
+        while let Some(chunk) = response.chunk().await? {
+            file.write_all(&chunk)?;
+        }
+        file.rewind()?;
+        Ok(file)
+    }
 }
 
 // ── Jellyfin ─────────────────────────────────────────────────────────
@@ -221,6 +255,8 @@ pub struct Jukebox {
     started: bool,
     #[cfg(feature = "audio")]
     audio: Option<Audio>,
+    #[cfg(feature = "audio")]
+    download: Option<Download>,
 }
 
 #[cfg(feature = "audio")]
@@ -228,15 +264,6 @@ struct Audio {
     // Held only to keep the device open; dropping it silences everything.
     _device: rodio::MixerDeviceSink,
     sink: rodio::Player,
-}
-
-#[cfg(feature = "audio")]
-impl Drop for Jukebox {
-    fn drop(&mut self) {
-        // The player lets go of the file first, or Windows keeps it.
-        self.audio = None;
-        let _ = std::fs::remove_file(now_playing_file());
-    }
 }
 
 impl Jukebox {
@@ -248,6 +275,8 @@ impl Jukebox {
             started: false,
             #[cfg(feature = "audio")]
             audio: None,
+            #[cfg(feature = "audio")]
+            download: None,
         }
     }
 
@@ -309,23 +338,33 @@ impl Jukebox {
         let Some(track) = self.queue.get(i).cloned() else {
             return Ok(());
         };
-        let mut res = download_agent()
-            .get(&track.url)
-            .call()
-            .context("fetching the track")?;
-        let tmp = now_playing_file();
-        let mut out = std::fs::File::create(&tmp)?;
-        std::io::copy(&mut res.body_mut().as_reader(), &mut out)?;
-        drop(out);
+        if let Some(audio) = &self.audio {
+            audio.sink.clear();
+        }
+        self.started = false;
+        self.download = Some(Download::start(track.url));
+        self.idx = i;
+        Ok(())
+    }
 
-        let file = std::io::BufReader::new(std::fs::File::open(&tmp)?);
-        let decoded = rodio::Decoder::new(file).context("decoding the track")?;
-
+    #[cfg(feature = "audio")]
+    fn finish_download(&mut self) -> Result<()> {
+        let Some(download) = &self.download else {
+            return Ok(());
+        };
+        let file = match download.result.try_recv() {
+            Ok(file) => file,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(()),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err(anyhow!("music download stopped"))
+            }
+        };
+        self.download = None;
+        let decoded =
+            rodio::Decoder::new(std::io::BufReader::new(file?)).context("decoding the track")?;
         let audio = self.device()?;
-        audio.sink.clear();
         audio.sink.append(decoded);
         audio.sink.play();
-        self.idx = i;
         self.started = true;
         Ok(())
     }
@@ -339,6 +378,9 @@ impl Jukebox {
 
     #[cfg(feature = "audio")]
     pub fn toggle(&mut self) -> Result<()> {
+        if self.download.take().is_some() {
+            return Ok(());
+        }
         self.ensure_queue()?;
         if !self.started {
             let i = self.idx;
@@ -394,11 +436,14 @@ impl Jukebox {
     }
 
     /// Roll onto the next track when the current one runs out.
-    pub fn advance_if_finished(&mut self) {
+    pub fn advance_if_finished(&mut self) -> Result<()> {
+        #[cfg(feature = "audio")]
+        self.finish_download()?;
         let (_, _, ended) = self.progress();
         if self.started && ended {
-            let _ = self.step(1);
+            self.step(1)?;
         }
+        Ok(())
     }
 }
 
@@ -443,6 +488,41 @@ mod tests {
         );
         let _ = p.step(1);
         assert_eq!(p.idx, 0, "and forward from the last wraps to the first");
+    }
+
+    #[test]
+    #[cfg(feature = "audio")]
+    fn review_silent_server_does_not_block_pause_or_next() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/track", listener.local_addr().unwrap());
+        let (tx, rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut bytes = [0; 4096];
+                assert!(socket.read(&mut bytes).unwrap() > 0);
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 999999\r\n\r\n")
+                    .unwrap();
+                tx.send(()).unwrap();
+                assert_eq!(socket.read(&mut bytes).unwrap(), 0);
+            }
+        });
+        let track = TrackRef { url, ..t("track") };
+        let mut player = Jukebox::new(Box::new(Fake(vec![track.clone(), track])));
+        player.play_at(0).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        player.step(1).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        player.toggle().unwrap();
+        server.join().unwrap();
+        assert!(!player.started() && player.download.is_none());
     }
 
     #[test]

@@ -38,3 +38,5 @@ The pane shows what's playing and, beside the time, `↻` for repeat, `↻1` for
 - **Search**: `/`, type, `Enter`. `Enter` on a result plays it now; `a` plays it next.
 
 The same keys as the music pane work everywhere in the player, and it shows repeat, shuffle, volume and like under the progress bar. `Esc` or `F7` closes it.
+
+For Jellyfin and Plex, Play/Pause cancels a track that is still downloading. Next or Previous cancels that download and starts the selected track.
