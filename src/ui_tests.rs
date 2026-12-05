@@ -2466,7 +2466,8 @@ fn a_new_book_never_lands_in_a_folder_with_other_things_in_it() {
 #[test]
 fn a_draft_brought_in_becomes_a_book_split_at_its_chapters() {
     let first = book("draft-home", true);
-    let dir = first.with_extension("drafts");
+    // Include a full path longer than the 120-character book title field.
+    let dir = first.with_file_name("drafts".repeat(20));
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("Wolf Winter.md");
     fs::write(

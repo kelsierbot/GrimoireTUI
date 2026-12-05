@@ -59,6 +59,8 @@ Already have a draft somewhere else? Bring it in and it becomes a Grimoire book,
 
 *Esc › Open another book… › Bring in a draft…*, or type a draft's path into *Start a new book…*. You can type the path, or drag the file into the terminal window. `Ctrl-K` › *Bring in a draft* works too, and from a terminal it's `grimoire import <file>`.
 
+You can paste the full path even if it is longer than the box. The text scrolls as you type.
+
 Here's how it's split up:
 
 - **Chapters** start at headings. In Word that's the *Heading 1* (or *Heading 2*) style; in Markdown it's `#` or `##`. With no headings at all, a line on its own like *Chapter Three* or *Prologue* counts.

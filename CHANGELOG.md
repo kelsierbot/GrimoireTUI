@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.3 · Find your books and keep your place
+
+- If a book cannot open after a move, Grimoire tries to put it back. If that fails too, the desk pauses writing and shows both folders. Press `O` to see the moved book or `Enter` to try again.
+- The shelf lists books you copied into your books folder. You can change a book's title without moving its files.
+- Paste a draft's full path, even when it is longer than the box. Drafts you import from the terminal now land in your books folder too.
+- Restore one scene from a deleted chapter and the outline shows where it landed. If its old chapter is gone, look at the top of its section.
+- Links follow a note when you rename it. If two notes share a name, Grimoire keeps the link as written and tells you which file to check. Scene titles keep their quotation marks.
+- Long searches keep the text you are editing in view. You can open help from Find anything and return to the same results. Highlighted text stays readable as Rainbow changes colour.
+- If the Windows reading voice stops, you can retry the interrupted sentence. If a Jellyfin or Plex track is still downloading, Play/Pause cancels it.
+
 ## 0.9.2 · Safer drafts, backups and exports
 
 - If a scene and its recovery folder both refuse a save, the desk stays open so you can copy your words. Press `F10` to read the full message.

@@ -13,7 +13,7 @@ plain files you can open with anything, even `cat`.
 
 <p align="center"><img src="assets/screenshots/themes.webp" alt="Grimoire's desk (the outline under a spellbook, a scene being written, the Pomodoro and the music pane) changing through all nineteen themes, from Rainbow to GitHub Dark" width="100%"></p>
 
-<p align="center"><b>Nineteen themes, and you can switch any time with <code>F9</code>.</b><br>
+<p align="center"><b>Nineteen themes. Press <code>F9</code> on the desk to choose one.</b><br>
 <a href="#themes">See every one below</a> · or <a href="https://grimoiretui.com/#themes">try them on the website</a>, which switches too.</p>
 
 <img src="assets/readme/rule.svg" width="100%" alt="">
@@ -35,7 +35,7 @@ and everything else was built around it.
 
 ## Install
 
-**[Download Grimoire 0.9.2](https://github.com/kelsierbot/GrimoireTUI/releases/tag/v0.9.2)**
+**[Download Grimoire 0.9.3](https://github.com/kelsierbot/GrimoireTUI/releases/tag/v0.9.3)**
 
 **Windows**: open PowerShell or Command Prompt and paste:
 
@@ -133,7 +133,8 @@ grimoire music-setup              install + connect YouTube Music
 ```
 
 Already inside Grimoire? *Esc › Start a new book…* asks for a name and opens it
-right there, and *Esc › Open another book…* hops between the ones you've had open.
+right there. *Esc › Open another book…* lists recent books first, then other books
+in your books folder. Each title shows its folder so you can tell two copies apart.
 A new book starts as a **novel** (three parts of nine chapters), a **short story**
 (three chapters: a beginning, a middle and an end) or **blank**; `Tab` picks.
 
@@ -143,7 +144,8 @@ headings, scenes at its scene breaks (`***`, `#`), with italics and bold kept.
 Anything before the first chapter, like a title page, lands in Notes, and every
 word comes across. From Google Docs, download it as Word first. In the app it's
 *Esc › Open another book… › Bring in a draft…*, or type the draft's path into
-*Start a new book…*.
+*Start a new book…*. The terminal puts the new book in your books folder too.
+Give `grimoire import` a second path to choose another folder.
 
 With no arguments it opens the current directory if it's a manuscript,
 otherwise the last one you had open. The very first time on a computer it
@@ -157,6 +159,10 @@ and Grimoire keeps track of it for you. Every book you start by name goes in
 `Documents/Grimoire Books`. *Esc › This book › Where this book is kept…* shows
 the folder and the latest local backup. It identifies recognized sync folders.
 Check your sync app to see whether a transfer has finished.
+*Rename book…* changes the title on the shelf and in exports. The folder keeps its name.
+If a book cannot open after a move and cannot return to its old folder, the desk
+pauses writing and shows both locations. Press `O` to open the moved folder or
+`Enter` to retry.
 
 **Want one file?** *Save a copy* (same menu, or `grimoire copy`) makes the
 whole book one `.zip`, named for the book and the day, in
@@ -269,7 +275,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `N` | new folder beside the selected one: outside the manuscript; in it, a chapter or part |
 | `r` | rename what's selected: the file is renamed to match and keeps its place |
 | `d` · `Delete` | delete what's selected: asks first, then moves it to `.grimoire/trash`. On the Trash itself, `d` empties it for good, after one question |
-| `u` *(in the Trash)* | restore what's selected to its old folder under its old name (the folder is made again if it's gone); on one scene inside a deleted chapter, just that scene comes back |
+| `u` *(in the Trash)* | restore the selected item and show its destination. A top-level item gets its old folder back if needed. A single scene from a deleted chapter goes to the top of its section if its old folder is gone |
 | `i` *(in the tree)* | details: a scene's status, POV, synopsis and word target, and whether it goes in exports; on a note, the other names it's known by (*Esc › Writing tools › Scene details…* too) |
 | `Ctrl-Z` `Ctrl-Y` *(in the tree)* | undo · redo a delete, rename, move or new item: a delete comes back from the trash to where it was |
 | `Alt-↑` `Alt-↓` · `K` `J` | move what's selected up or down: a scene or folder crosses chapters and parts at the ends, a section changes places with its neighbour; dragging a row in the tree does the same |
@@ -287,8 +293,8 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `Ctrl-Home` `Ctrl-End` | the top · the end of the scene |
 | `Shift` with a move key | select as you go: the arrows, `Home`, `End`, `PgUp`, `PgDn` |
 | `Ctrl-Backspace` `Ctrl-Delete` | delete the word before · after the cursor |
-| `←` `→` `Home` `End` `Delete` *(in a box)* | a caret in every one-line box: names, the synopsis, POV, author details, find and replace, book paths. A typo in the middle is mended in the middle |
-| `Ctrl-O` | open the note for the name under the cursor beside the scene, again to put it away |
+| `←` `→` `Home` `End` `Delete` *(in a text field)* | edit names, the synopsis, POV, author details, book paths, the header keyword or a search in Find anything or Find and replace |
+| `Ctrl-O` | open the link or name under the cursor beside the scene. Use a path from the book folder when two notes share a name. Press again to put the note away |
 | `v` *(in the tree)* | show the selected scene beside, read-only: `Esc` closes it, `Enter` writes in it |
 | `Ctrl-D` | focus mode: just the prose; again to leave |
 | `Ctrl-T` | notes & TKs: every `%% note %%` and TK in the book; type to filter, `Enter` to go there |
@@ -296,7 +302,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `Ctrl-S` | save now: autosave already does, two seconds after you stop typing |
 | `Ctrl-Q` · `q` in the tree | quit, saving everything first |
 | `F2` `F3` | start or pause the timer · reset |
-| `F9` · `t` | themes |
+| `F9` *(on the desk)* · `t` *(in the tree)* | themes |
 | `←` `→` | in the Pomodoro pane: switch between the Pomodoro and the Visualizer |
 | `F4` `F5` `F6` | previous · play-pause · next (with music on) |
 | *(music pane)* | the player's keys: `[` `]` track · `space` pause · `←` `→` seek · `r` repeat · `s` shuffle · `+` `-` volume · `l` like · `Enter` the player |
@@ -341,8 +347,8 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   the scene, and `Shift` with any move key selects as it goes. Double-click
   picks a word and a third click the paragraph. `Ctrl-I` and `Ctrl-B` put on
   italics and bold.
-- **A caret in every box.** Names, the synopsis, POV, author details, find
-  and replace and book paths all take `←` `→` `Home` `End` and `Delete`.
+- **Edit a search in place.** In Find anything or Find and replace, use
+  `←` and `→` to fix a word. Long searches scroll to keep the caret in view.
 - **A scene beside** (`v` in the tree): another scene, read-only, next to the
   one you're writing, for continuity.
 
@@ -403,8 +409,9 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   mistake? *Esc › Settings › Words spellcheck was taught…* lists them all,
   and `d` takes one back.
 - **Moving** a scene or folder renames only the files whose number changes,
-  and rewrites `[[links]]` in your notes that pointed at them. Renaming does
-  the same.
+  and updates links that point to those files. When you rename a note,
+  links by path or unique name follow it. If a name matches two notes,
+  Grimoire keeps the link as written and tells you which file to check.
 - **Template Sheets** are blank forms (a character sketch, a setting sketch).
   `f` on one in the outline starts a new note in Characters or Places as a
   copy of it, ready to fill in.
@@ -571,7 +578,7 @@ What each service calls its conflict copies (Grimoire recognises them all):
 
 ## Themes
 
-`F9` anywhere, or `t` from the tree. Nineteen presets: Grimoire, Gruvbox
+`F9` with the desk in focus, or `t` from the tree. Nineteen presets: Grimoire, Gruvbox
 Dark, Nord, Dracula, Solarized Dark, Catppuccin Mocha, Tokyo Night,
 Everforest, **Lost Forest**, Rosé Pine, One Dark, Monokai, Kanagawa, Ayu
 Mirage, Night Owl, Material Palenight, Synthwave '84, GitHub Dark and
@@ -797,7 +804,7 @@ remote-control sources.
 
 ## Status
 
-Grimoire 0.9.2 includes the features described here. See the [changelog](CHANGELOG.md) for the changes in each release.
+Grimoire 0.9.3 includes the features described here. See the [changelog](CHANGELOG.md) for the changes in each release.
 
 Limits: spellcheck is English only, and Spotify isn't supported on Windows.
 

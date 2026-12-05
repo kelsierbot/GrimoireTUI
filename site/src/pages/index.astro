@@ -152,8 +152,8 @@ const DEFAULT_THEME = 'Rainbow';
               <figcaption>01: the desk, in <span id="hero-theme">Rainbow</span>: the outline, the prose, the Pomodoro, the music</figcaption>
             </figure>
             <p class="try">
-              <strong>Nineteen themes</strong>, and you can change them any time with <kbd>F9</kbd> in
-              the app. Try them on this page: press <kbd>t</kbd>, or
+              <strong>Nineteen themes.</strong> Press <kbd>F9</kbd> on the desk to choose one.
+              To try them on this page, press <kbd>t</kbd> or
               <button class="link-btn" type="button" data-open-picker>pick a theme</button>.
             </p>
             <figure class="shot">
@@ -238,6 +238,7 @@ const DEFAULT_THEME = 'Rainbow';
                 <tr><td>F1 · ?</td><td>the help: every feature explained, opened where you are</td></tr>
                 <tr><td>Ctrl-K</td><td>find anything: actions, scenes, notes, themes</td></tr>
                 <tr><td>Esc › New book</td><td>start a whole new book (a novel, a short story or blank), or bring in a draft from Word, Markdown or text, split at its chapters</td></tr>
+                <tr><td>Esc › Open another book…</td><td>find your recent books and any others in your books folder. Each title shows its folder.</td></tr>
                 <tr><td>Tab</td><td>switch pane</td></tr>
                 <tr><td>n · c · p</td><td>new scene · chapter · part, named and placed for you</td></tr>
                 <tr><td>r · d</td><td>rename · delete (to the trash: u brings it back, and d on the trash empties it)</td></tr>
@@ -345,8 +346,8 @@ const DEFAULT_THEME = 'Rainbow';
           <section id="themes" role="tabpanel" aria-labelledby="tab-themes">
             <h2>themes</h2>
             <p>
-              <strong>Nineteen themes</strong>, and you can switch any time with <kbd>F9</kbd>. The
-              picker previews each one as you move through it. This page switches too; try one:
+              Press <kbd>F9</kbd> on the desk to open the <strong>nineteen themes</strong>.
+              The picker previews each one as you move through it. Try a theme on this page.
             </p>
             <div class="chips" role="group" aria-label="Themes">
               {THEMES.map((t) => (
@@ -507,8 +508,10 @@ const DEFAULT_THEME = 'Rainbow';
           <section id="status" role="tabpanel" aria-labelledby="tab-status">
             <h2>status</h2>
             <p>
-              In {VERSION}, backups keep recovery drafts and empty chapters. Sample exports have
-              their own filenames. Press <kbd>F10</kbd> on the desk to read a save error in full.
+              In {VERSION}, links follow a note when you rename it. If two notes share a name,
+              Grimoire shows which file to check. Restore a scene from the Trash and the outline
+              shows where it went. If a book move goes wrong and the book cannot move back,
+              the desk pauses writing and shows both folders.
             </p>
             <p>Not yet:</p>
             <ul>

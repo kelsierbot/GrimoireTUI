@@ -493,7 +493,7 @@ mod tests {
     #[test]
     #[cfg(feature = "audio")]
     fn review_silent_server_does_not_block_pause_or_next() {
-        use std::io::{Read, Write};
+        use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
         use std::net::TcpListener;
         use std::sync::mpsc;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -505,13 +505,25 @@ mod tests {
                 socket
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
-                let mut bytes = [0; 4096];
-                assert!(socket.read(&mut bytes).unwrap() > 0);
+                let mut request = BufReader::new(&socket);
+                let mut header = String::new();
+                loop {
+                    header.clear();
+                    assert!(request.read_line(&mut header).unwrap() > 0);
+                    if header == "\r\n" {
+                        break;
+                    }
+                }
                 socket
                     .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 999999\r\n\r\n")
                     .unwrap();
                 tx.send(()).unwrap();
-                assert_eq!(socket.read(&mut bytes).unwrap(), 0);
+                // Cancelling the request can close or reset the connection.
+                match socket.read(&mut [0]) {
+                    Ok(0) => {}
+                    Err(e) if e.kind() == ErrorKind::ConnectionReset => {}
+                    result => panic!("expected a disconnected client, got {result:?}"),
+                }
             }
         });
         let track = TrackRef { url, ..t("track") };

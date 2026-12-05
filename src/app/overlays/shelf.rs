@@ -39,9 +39,8 @@ fn look(home: &Path, typed: &str) -> Where {
     }
 }
 
-/// Typing into a one-line box, and mending what's typed.
-fn edit(buf: &mut String, caret: &mut Option<usize>, key: Key) {
-    line::edit(buf, caret, key, 120, |_| true);
+fn edit_path(buf: &mut String, caret: &mut Option<usize>, key: Key) {
+    line::edit(buf, caret, key, usize::MAX, |_| true);
 }
 
 impl App {
@@ -85,7 +84,9 @@ impl App {
                 }
             }
             Key::Esc => self.overlay = Overlay::None,
-            k => edit(buf, &mut self.caret, k),
+            k => {
+                line::edit(buf, &mut self.caret, k, 120, |_| true);
+            }
         }
     }
 
@@ -104,7 +105,7 @@ impl App {
             Key::Tab => *shape = all[(at + 1) % all.len()],
             Key::BackTab => *shape = all[(at + all.len() - 1) % all.len()],
             Key::Esc => self.overlay = Overlay::None,
-            k => edit(buf, &mut self.caret, k),
+            k => edit_path(buf, &mut self.caret, k),
         }
     }
 
@@ -173,7 +174,7 @@ impl App {
                 }
             },
             Key::Esc => self.overlay = Overlay::None,
-            k => edit(buf, &mut self.caret, k),
+            k => edit_path(buf, &mut self.caret, k),
         }
     }
 
