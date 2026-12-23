@@ -7,7 +7,7 @@ use crate::palette::{Action, Item, entries, filter};
 use crate::text::wrap_words;
 
 /// Everything the menu can ever hold, whether it's offered now or not.
-fn every_row(app: &App) -> Vec<(Sub, Item)> {
+pub(super) fn every_row(app: &App) -> Vec<(Sub, Item)> {
     Sub::ALL
         .into_iter()
         .flat_map(|sub| app.group(sub).into_iter().map(move |row| (sub, row)))

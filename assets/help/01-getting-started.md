@@ -10,6 +10,7 @@ There's no book yet the first time, so a page asks how you'd like to begin:
 
 - **Start a new book**: give it a name, press `Enter`, and you're in its first scene. What you type next is its first line.
 - **Bring in a draft**: a Word, Markdown or text file becomes a book, with its chapters and scenes in place. The file itself isn't touched. You can also just drop the file on the window.
+- **Look at an example book**: all of *Alice in Wonderland*, set out in acts, chapters and scenes, with a notebook full of the people in it. Its first page has a few things to try.
 - **Open a book you already have**: one from another computer or a synced folder, or a copy you saved as a `.zip` file.
 
 `↑` `↓` and `Enter`, or a click. `F9` picks the colours first, if you like. Nothing is made on your computer until you choose, so have a look around. From the second start on, Grimoire opens the book you had open last.
@@ -21,6 +22,8 @@ There's no book yet the first time, so a page asks how you'd like to begin:
 - **The Pomodoro**, under the outline: a timer drawn as a little world. `←` `→` turns it into the Visualizer.
 - **Music**, below that, when you've turned it on.
 - **The bottom row**. On the left, how far along you are: `10,149 of 80,000 words`, a small bar, and what you've written today. On the right, the keys that help where you are, with help and the menu always last. Click a key and it's pressed. Click the numbers and your progress opens.
+
+A narrow window shows fewer keys, and always help and the menu. When Grimoire has something to tell you, it says so on the left of the bottom row, and a long message borrows a few rows more. The next key or a click puts it away. `F10` opens one that's longer still.
 
 ## Getting around
 
@@ -50,9 +53,3 @@ Every key named at the bottom of a box can be clicked, and the `×` in its corne
 ## Donate
 
 Grimoire is free, and a donation is never required. It's always appreciated, though, and it all goes toward Grimoire's development. *Esc › Help › Donate…* (or `d` in *About Grimoire…*) opens the Ko-fi page in your browser.
-
-In a narrow window the bottom row shows fewer keys, and always keeps help and the menu. A long message takes a few rows of its own for a moment; the next key or a click puts it away. If it's longer still, `F10` opens the whole of it. On the website, Tab and Shift-Tab move between page controls. The arrow keys move between topics when the outline has focus.
-
-Find anything keeps the selected result in view as you move down a short window. Use the arrow keys to edit your search. F1 opens help over that search. Close help to return to the same results.
-
-The example book opens with *The Archive*. Try exporting the opening scene to see how a manuscript looks on the page.

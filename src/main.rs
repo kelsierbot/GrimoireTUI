@@ -2,6 +2,7 @@
 
 mod app;
 mod books;
+mod example;
 mod help;
 mod hint;
 mod library;

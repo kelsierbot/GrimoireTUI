@@ -2,11 +2,11 @@
 title: "Character Sketch"
 ---
 
-**Name:**
-**Also called:**
-**Role in the story:**
-**Age:**
-**Appearance:**
+Name:
+Also called:
+Role in the story:
+Age:
+Appearance:
 
 ## Wants
 

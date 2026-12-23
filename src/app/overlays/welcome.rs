@@ -19,7 +19,7 @@ struct Way {
 }
 
 /// The ways in. The ones after the gap are the quieter ones.
-const WAYS: [Way; 4] = [
+const WAYS: [Way; 5] = [
     Way {
         name: "Start a new book",
         key: None,
@@ -33,6 +33,13 @@ const WAYS: [Way; 4] = [
         about: "A Word, Markdown or text file becomes a book, chapter \
                 by chapter. The file itself isn't touched.",
         go: |app| app.offer_path("", true),
+    },
+    Way {
+        name: "Look at an example book",
+        key: None,
+        about: "Alice in Wonderland, the whole of it, to look around in \
+                and try things on.",
+        go: App::look_at_example,
     },
     Way {
         name: "Open a book you already have",
@@ -50,7 +57,7 @@ const WAYS: [Way; 4] = [
 ];
 
 /// Where the quieter ways start.
-const QUIETER: usize = 2;
+const QUIETER: usize = 3;
 
 /// As wide as the words under the picture get.
 const COLUMN: u16 = 52;

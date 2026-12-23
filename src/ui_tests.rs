@@ -20,6 +20,7 @@ use unicode_segmentation::UnicodeSegmentation;
 mod boxes;
 mod cork;
 mod dragging;
+mod example;
 mod keeping;
 mod menu;
 mod new_book;
@@ -2064,6 +2065,10 @@ const EVERY_KEY: &[(&str, &str, &[&str])] = &[
     ("The outline", "l", &["↑", "←"]),
     ("The outline", "←", &["↑"]),
     ("The outline", "h", &["↑"]),
+    ("The outline", "PgDn", &["Home"]),
+    ("The outline", "PgUp", &["End"]),
+    ("The outline", "End", &["Home"]),
+    ("The outline", "Home", &["End"]),
     ("The outline", "Enter", &["↑"]),
     ("The outline", "Space", &["↑"]),
     ("The outline", "n", &[]),

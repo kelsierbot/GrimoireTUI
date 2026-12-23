@@ -3,7 +3,7 @@
 use super::*;
 
 /// A window with no book in it, in a folder of its own where nothing is yet.
-fn at_the_door(tag: &str, w: u16, h: u16) -> Desk {
+pub(super) fn at_the_door(tag: &str, w: u16, h: u16) -> Desk {
     let root = std::env::temp_dir().join(format!("grimoire-door-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -37,12 +37,16 @@ fn way(d: &Desk) -> String {
         .unwrap_or_else(|| panic!("nothing is picked:\n{}", d.screen()))
 }
 
-const WAYS: [&str; 4] = [
+const WAYS: [&str; 5] = [
     "Start a new book",
     "Bring in a draft",
+    "Look at an example book",
     "Open a book you already have",
     "Quit",
 ];
+
+/// The ones that ask something first, in a box.
+const ASKS: [&str; 3] = [WAYS[0], WAYS[1], WAYS[3]];
 
 #[test]
 fn every_way_in_is_on_the_page_at_any_size() {
@@ -173,31 +177,32 @@ fn a_file_dropped_on_the_page_is_taken_for_what_it_is() {
 #[test]
 fn a_box_leads_back_to_the_way_that_opened_it() {
     let mut d = at_the_door("back", 80, 24);
-    for want in &WAYS[..3] {
-        assert_eq!(way(&d), *want);
+    for want in ASKS {
+        while way(&d) != want {
+            d.key(KeyCode::Down);
+        }
         d.key(KeyCode::Enter);
         assert!(!at_door(&d), "{want} opened nothing:\n{}", d.screen());
         d.key(KeyCode::F(1));
         d.key(KeyCode::Esc);
         d.key(KeyCode::Esc);
         assert!(at_door(&d), "{}", d.screen());
-        assert_eq!(way(&d), *want);
-        d.key(KeyCode::Down);
+        assert_eq!(way(&d), want);
     }
 }
 
 #[test]
 fn the_page_works_with_the_mouse_alone() {
     let mut d = at_the_door("mouse", 80, 24);
-    for want in &WAYS[..3] {
+    for want in ASKS {
         d.click_on(want);
         assert!(!at_door(&d), "{want} opened nothing:\n{}", d.screen());
         d.key(KeyCode::Esc);
-        assert_eq!(way(&d), *want);
+        assert_eq!(way(&d), want);
     }
     d.app.on_scroll(40, 12, false);
     d.draw();
-    assert_eq!(way(&d), WAYS[1]);
+    assert_eq!(way(&d), WAYS[2]);
     d.click_on("F9 colours");
     assert!(
         matches!(d.app.overlay, Overlay::Themes { .. }),
@@ -215,7 +220,7 @@ fn the_page_works_with_the_mouse_alone() {
 #[test]
 fn a_letter_goes_to_the_way_that_starts_with_it() {
     let mut d = at_the_door("letter", 80, 24);
-    for (c, want) in [('q', 3), ('b', 1), ('o', 2), ('s', 0)] {
+    for (c, want) in [('q', 4), ('b', 1), ('o', 3), ('l', 2), ('s', 0)] {
         d.key(KeyCode::Char(c));
         assert_eq!(way(&d), WAYS[want]);
         assert!(at_door(&d) && !d.left);

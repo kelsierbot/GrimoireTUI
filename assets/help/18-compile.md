@@ -8,6 +8,7 @@ When the book is ready to send, *Export…* in the menu (*Export for readers* in
 - **Every page after it**: Times New Roman 12, double-spaced, one-inch margins, half-inch indents, and `Surname / KEYWORD / page` in the top right corner.
 - **Chapters** start a third of the way down a new page; a part shares its first chapter's page. A Prologue or Epilogue keeps its own heading.
 - **Scene breaks** are a centred `#`, and the manuscript ends with END. A break you typed inside a scene counts too: `***`, `* * *`, `---`, `#`, `~` or `⁂`, alone on its line.
+- **Letters and verses**, the lines that start with `>`, are set in from both sides, here and in every other export.
 - **A heading or a letter inside a scene**: a line that starts with `#` and a space is centred on its own line, like the title of a song. A line that starts with `>` and a space is set in from the margins, like a letter somebody reads.
 - **Typography**: curly quotes and apostrophes, real dashes and ellipses. Your own files stay exactly as you typed them.
 - **Links** to your notebook come out as their words: `[[Vess]]` is Vess in the book.

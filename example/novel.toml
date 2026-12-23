@@ -1,7 +1,15 @@
-title = "The Archive"
-author = "Starshade"
+title = "Alice in Wonderland"
+author = "Lewis Carroll"
 draft = "1"
-target_words = 80000
-daily_target = 1000
+target_words = 30000
+daily_target = 500
 
-sections = ["format", "manuscript", "places", "characters", "front-matter", "research", "template-sheets", "notes"]
+# What this book calls its largest division: Act, Part, Book…
+part_label = "Act"
+
+[ebook]
+language = "en-GB"
+description = "A girl follows a white rabbit down a hole. Nothing after that makes much sense, and she wouldn't have missed it."
+subjects = ["Fantasy", "Classics"]
+rights = "This story is in the public domain."
+published = "1865"

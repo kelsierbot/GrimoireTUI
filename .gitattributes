@@ -1,0 +1,3 @@
+# Carried in the program as they are, so every system builds the same words.
+assets/help/** text eol=lf
+example/** text eol=lf

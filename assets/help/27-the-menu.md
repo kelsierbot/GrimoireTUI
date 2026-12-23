@@ -103,6 +103,7 @@ These show how they stand, and they stay open after you press them, so you can s
 
 - **Help…** (`F1` from anywhere, or `?` wherever you aren't typing): this.
 - **Every key…**: all the keys there are, by the place they work in.
+- **Look at an example book**: all of *Alice in Wonderland*, laid out in Grimoire, to look around in and try things on. The book you have open is saved first (see *Your books*).
 - **About Grimoire…**: which version you're running, and who made it: Catfinity Studios, makers of Catfinity.
 - **License…**: free to use, even for work you sell. Credit is all it asks.
 - **Donate…**: Grimoire is free, and a tip on Ko-fi is always appreciated, never required.

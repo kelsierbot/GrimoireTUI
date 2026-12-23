@@ -43,6 +43,8 @@ These shortcuts work with the desk in focus. An open box has its own keys.
 | `↑` `↓` | move; `j` `k` too |
 | `→` | unfold, or open a scene; `l` too |
 | `←` | fold, or go up a level; `h` too |
+| `PgDn` | a screenful down; `PgUp` up |
+| `End` | the last row; `Home` the first |
 | `Enter` | fold or unfold, or open a scene; `Space` too |
 | `n` | new scene |
 | `c` | new chapter |

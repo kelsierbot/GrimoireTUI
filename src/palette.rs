@@ -79,6 +79,8 @@ pub enum Action {
     About,
     Donate,
     License,
+    /// A whole novel that isn't theirs, to look around in.
+    Example,
     Open(std::path::PathBuf),
     /// A whole new book, beside the one that's open, and switch to it.
     RenameBook,
@@ -307,6 +309,7 @@ fn other_words(action: &Action) -> &'static str {
         Action::HelpTopic("keys") => "keyboard shortcuts hotkeys bindings cheat sheet",
         Action::About => "version credits catfinity",
         Action::License => "licence copyright terms",
+        Action::Example => "sample demo tutorial tour learn try alice wonderland",
         Action::Donate => "kofi ko-fi tip support chip in",
         Action::Quit => "exit close leave",
         Action::Conflicts => "sync copies merge",

@@ -2,9 +2,9 @@
 title: "Setting Sketch"
 ---
 
-**Name:**
-**Where it is:**
-**When:**
+Name:
+Where it is:
+When:
 
 ## First impression
 What someone notices walking in.

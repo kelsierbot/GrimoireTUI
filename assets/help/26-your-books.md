@@ -31,7 +31,7 @@ A copy is a single `.zip` named for the book and the day, like `The Long Night 2
 
 **To open a copy**, on this computer or any other: *Esc › Books › Open another book… › A book in another folder…* and type or drop in the `.zip`, or run `grimoire "The Long Night 2026-11-16.zip"`. It's unpacked into your books folder as a book of its own and opened. The copy itself stays as it was, and nothing already in your books folder is touched: a second book of the same name gets a number.
 
-If a folder in your book is a link to a folder somewhere else, its chapters and notes are in the copy too.
+Everything means everything: a draft that waits in recovery, a chapter that's still empty, and the chapters and notes behind a folder that's a link to somewhere else. Files that are only online so far (in iCloud or Dropbox, say) have to be downloaded first. One copy holds up to 4 GB.
 
 A copy is an ordinary zip, too. Unpack it by hand and the book's folder is inside, readable without Grimoire.
 
@@ -77,6 +77,16 @@ Here's how it's split up:
 
 The draft itself is never changed. The new book goes in your books folder, named after the draft. The desk opens it straight away. The terminal prints the command to open it. Give `grimoire import` a second path to choose another destination. It tells you how many chapters, scenes and words came across, and every word lands somewhere.
 
+Footnotes and endnotes from Word get their number and stand right under the paragraph they belong to.
+
+## The example book
+
+*Esc › Help › Look at an example book* opens *Alice in Wonderland*. It's the whole novel, laid out the way a book looks in Grimoire: three acts, twelve chapters, forty-one scenes with a line about each, and a notebook full of the people in it. Its first page, *Start here*, has a few things to try.
+
+Change whatever you like. It's an ordinary book in your books folder, and nothing you do in it reaches your own books. It stays the way you leave it, and choosing the example again brings you back to it.
+
+Had enough of it? Delete the folder *Alice in Wonderland* from your books folder. Ask for the example after that, and you get a fresh one.
+
 ## Switching books
 
 *Esc › Books › Open another book…* lists your recent books first, then any others found in your books folder. The folder beside each title distinguishes books with the same name. Pick one and press `Enter`: the book you're in is saved and closed, and the other opens right where you left off.
@@ -90,23 +100,15 @@ Your music keeps playing, the Pomodoro keeps counting, and the theme stays just 
 
 `grimoire` on its own opens the book in the folder you're in, if you're in one. Otherwise it opens the last book you had open, so after a switch that's the one you switched to.
 
-The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, a welcome page asks how you'd like to begin: with a new book, a draft you bring in, or a book you already have somewhere else (see *Getting started*). Nothing is made until you choose.
+The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, a welcome page asks how you'd like to begin: with a new book, a draft you bring in, an example to look at, or a book you already have somewhere else (see *Getting started*). Nothing is made until you choose.
 
 If your last book isn't where it was (it's on a drive that isn't plugged in, say), Grimoire tells you, and opens another book from your books folder or the welcome page. Nothing has happened to the one that's away. Plug the drive in, start Grimoire again, and pick it under *Esc › Books › Open another book…*.
 
-On a phone, moving a shelf between storage volumes copies each book. The original stays on its old volume so a late sync cannot erase words. Choose a destination outside your books. A name already in use or a linked research folder stops the transfer and tells you where to look.
+## On the phone
 
-Copies include recovery drafts and empty chapters. Download online-only scenes first. Keep the backup folder outside the book. A copy can hold up to 4 GiB before compression. The last-copy date counts verified archives made from this book folder. Older archives still open.
+The phone app keeps your books on a shelf, and *New book* is on every shelf. *Pick up* opens the scene you were in, at the very spot you left, even if you only read there. The spot is kept with the book, so your computer finds it too.
 
-Word footnotes and endnotes follow their paragraph with a label and number. A missing note stops the import and names the note. The new book appears in its destination after all its files are ready.
-
-On the phone, New book is on every shelf. Titles appear as plain text. Pick up only offers scenes in that book’s outline. It remembers the scene relative to the book, so the bookmark also works on a computer with a different shelf path.
-
-When a shelf transfer resumes, the phone checks the saved origin and every file in a completed copy. A different or incomplete book stops the transfer.
-
-New, import and copy print an open command with the full path quoted for your shell (PowerShell on Windows).
-
-On the phone, Pick up opens the saved paragraph and column. Leaving the scene or putting the phone app in the background remembers your place even if you only read. A book title can include a slash. Its folder stays directly on the shelf. Shelf totals count the manuscript once and list conflict copies separately.
+Moving the shelf to other storage copies each book, and leaves the old ones where they are. That way nothing that syncs late can take words from you. If a name is taken over there, or a book holds a link to a folder somewhere else, the move stops and says which one it is. After an interruption it checks every file again before it goes on.
 
 If the file manager or browser doesn't open, a message at the bottom gives you the path or the address instead.
 

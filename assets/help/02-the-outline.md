@@ -4,7 +4,7 @@ The outline is the book's folders and files, shown as a tree. Every change you m
 
 ## Moving around
 
-- `↑` `↓` or `j` `k` move.
+- `↑` `↓` or `j` `k` move, `PgUp` `PgDn` by the screenful, and `Home` and `End` go to the first and last row.
 - `→` or `l` unfolds; on a scene it opens it. `←` or `h` folds, or jumps up to the folder above.
 - `Enter` or `Space` folds and unfolds a folder, or opens a scene.
 

@@ -155,6 +155,7 @@ impl App {
             Sub::Help => vec![
                 row("Help…", Action::Help).key("F1"),
                 row("Every key…", Action::HelpTopic("keys")),
+                row("Look at an example book", Action::Example),
                 row("About Grimoire…", Action::About),
                 row("License…", Action::License),
                 row("Donate…", Action::Donate),
@@ -653,6 +654,10 @@ pub fn about_row(action: &Action, part: &str) -> (String, &'static str) {
             "getting-started",
         ),
         Action::HelpTopic("keys") => ("Every key there is, by the place it works in.", "keys"),
+        Action::Example => (
+            "Alice in Wonderland, the whole of it, to look around in and try things on. This book is saved first.",
+            "getting-started",
+        ),
         Action::About => (
             "Which version this is, and who made it: Catfinity Studios, makers of Catfinity.",
             "getting-started",

@@ -1,11 +1,12 @@
-//! Books: bringing in a draft written elsewhere, and switching to another. The book that's open is saved and put away first,
-//! just as quitting would, and the music, the Pomodoro and the look carry
-//! across.
+//! Books: bringing in a draft written elsewhere, looking at the example, and
+//! switching to another. The book that's open is saved and put away first, just
+//! as quitting would, and the music, the Pomodoro and the look carry across.
 
 use grimoire_core::{import, names};
 
 use super::*;
 use crate::app::click::Hit;
+use crate::example;
 
 /// What a typed folder would do, said before ↵ is pressed.
 pub(super) enum Where {
@@ -215,6 +216,36 @@ impl App {
                 books::pretty(&root)
             );
         }
+    }
+
+    /// The example book, on its first page: the one that's in the books folder
+    /// already, or a fresh one.
+    pub(crate) fn look_at_example(&mut self) {
+        let root = match example::in_books(&self.books_home) {
+            Some(root) => root,
+            None => {
+                let root = books::beside(&self.books_home, example::TITLE);
+                if let Err(e) = example::lay_out(&root) {
+                    self.msg = format!(
+                        "couldn't put the example in {}: {e:#}",
+                        books::pretty(&self.books_home)
+                    );
+                    return;
+                }
+                root
+            }
+        };
+        self.overlay = Overlay::None;
+        if !names::same_file(&root, &self.project.root) && !self.open_book(&root) {
+            return;
+        }
+        let first = |n: &project::Node| n.area == Area::Format;
+        if let Some(i) = self.project.nodes.iter().position(first) {
+            self.reveal(i);
+            self.open_scene(i);
+            self.focus = Focus::Tree;
+        }
+        self.msg = "an example to play with · Esc opens the menu".into();
     }
 
     /// Put this book away and open the one at `root` in its place. Anything

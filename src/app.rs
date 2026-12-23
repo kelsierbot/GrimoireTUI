@@ -2129,6 +2129,7 @@ impl App {
             Action::About => self.open_about(),
             Action::Donate => self.overlay = Overlay::Donate,
             Action::License => self.open_help(Some("license")),
+            Action::Example => self.look_at_example(),
             Action::HelpTopic(id) => self.open_help(Some(id)),
             other => self.run_feature(other),
         }
@@ -4414,6 +4415,12 @@ impl App {
 
     // ---- key handling -----------------------------------------------------
 
+    /// How far a page takes the pick in the outline: what's on the screen of
+    /// it, but for one row to find the way by.
+    fn tree_page(&self) -> usize {
+        usize::from(self.rect_tree.height.saturating_sub(3)).max(1)
+    }
+
     pub fn on_tree_key(&mut self, key: Key) {
         match key {
             Key::Char('t') => self.open_theme_picker(),
@@ -4434,10 +4441,12 @@ impl App {
             Key::Char('v') => self.open_beside(),
             Key::Char('f') => self.start_from_sheet(),
             Key::Up => self.sel = self.sel.saturating_sub(1),
-            Key::Down => {
-                if self.sel + 1 < self.visible.len() {
-                    self.sel += 1;
-                }
+            Key::Down => self.sel = (self.sel + 1).min(self.visible.len().saturating_sub(1)),
+            Key::Home => self.sel = 0,
+            Key::End => self.sel = self.visible.len().saturating_sub(1),
+            Key::PageUp => self.sel = self.sel.saturating_sub(self.tree_page()),
+            Key::PageDown => {
+                self.sel = (self.sel + self.tree_page()).min(self.visible.len().saturating_sub(1));
             }
             Key::Left => {
                 let idx = self.visible[self.sel];

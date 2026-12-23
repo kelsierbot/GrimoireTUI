@@ -28,6 +28,10 @@ Open a scene from the outline and press `Tab` (or click the page) to write in it
 
 In the file, italics are `*stars*` and bold is `**double stars**`, the way Markdown writes them, and every export turns them into real italics and bold. Stars inside a word (`d**n`) stay as you typed them.
 
+## Letters, poems and signs
+
+Start a line with `>` and the finished book sets it in from both sides: a letter, a verse, the words on a door. Do the same on the next line and it stays a line of its own.
+
 ## Undo
 
 `Ctrl-Z` undoes, a word at a time, and `Ctrl-Y` (or `Ctrl-Shift-Z`) redoes. Each scene keeps its own undo, even after you switch to another scene and back. A long chapter goes back as far as a short one: about two thousand steps. Anything older is still in *History*.
