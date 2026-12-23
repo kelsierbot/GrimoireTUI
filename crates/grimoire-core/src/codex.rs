@@ -6,10 +6,12 @@
 //! "Ashen" from "Ashen Reach", which is an ordinary word). Nothing is stored:
 //! the index is rebuilt from the files whenever the tree is read.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::project::{Area, Kind, Project};
-use crate::search;
+use crate::search::{self, Reading};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -20,6 +22,21 @@ pub struct Entry {
     pub section: String,
     /// Every spelling that means this note, longest first.
     pub names: Vec<String>,
+    /// The same names the way the search reads a line.
+    signs: Vec<Vec<char>>,
+}
+
+impl Entry {
+    fn new(note: PathBuf, title: String, section: String, names: Vec<String>) -> Entry {
+        let signs = names.iter().map(|n| Reading::of(n, true).signs).collect();
+        Entry {
+            note,
+            title,
+            section,
+            names,
+            signs,
+        }
+    }
 }
 
 /// `aliases: [Kae, the Ferryman]` or a YAML list under `aliases:`.
@@ -55,12 +72,7 @@ pub fn index(
             }
         }
         let names = names_of(&n.title, n.front.as_deref(), ordinary);
-        out.push(Entry {
-            note: n.path.clone(),
-            title: n.title.clone(),
-            section,
-            names,
-        });
+        out.push(Entry::new(n.path.clone(), n.title.clone(), section, names));
     }
     out
 }
@@ -79,7 +91,7 @@ pub(crate) fn names_of(
     let words: Vec<&str> = title.split_whitespace().collect();
     if words.len() > 1 {
         for w in words {
-            let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’');
+            let w = search::name_in(w);
             if w.chars().count() >= 4
                 && w.chars().next().is_some_and(char::is_uppercase)
                 && !ordinary(&w.to_lowercase())
@@ -98,47 +110,39 @@ pub(crate) fn names_of(
 /// Whole words only, exact case, longest name first so "Kaelen Voss" wins
 /// over "Kaelen"; a trailing possessive isn't part of the name.
 pub fn spans(line: &str, entries: &[Entry]) -> Vec<(usize, usize, usize)> {
-    let chars: Vec<char> = line.chars().collect();
-    let mut all: Vec<(usize, &str)> = entries
-        .iter()
-        .enumerate()
-        .flat_map(|(i, e)| e.names.iter().map(move |n| (i, n.as_str())))
-        .collect();
-    all.sort_by_key(|(_, n)| std::cmp::Reverse(n.chars().count()));
-    let mut taken = vec![false; chars.len()];
-    let mut out = Vec::new();
-    for (entry, name) in all {
-        let needle: Vec<char> = name.chars().collect();
-        if needle.is_empty() || needle.len() > chars.len() {
-            continue;
-        }
-        let mut i = 0;
-        while i + needle.len() <= chars.len() {
-            let end = i + needle.len();
-            let boundary_before = i == 0 || !chars[i - 1].is_alphanumeric();
-            let boundary_after =
-                end == chars.len() || !chars[end].is_alphanumeric() || is_possessive(&chars, end);
-            if chars[i..end] == needle[..]
-                && boundary_before
-                && boundary_after
-                && !taken[i..end].iter().any(|&t| t)
-            {
-                taken[i..end].iter_mut().for_each(|t| *t = true);
-                out.push((i, end, entry));
-                i = end;
-            } else {
-                i += 1;
+    let mut names: HashMap<char, Vec<(usize, &[char])>> = HashMap::new();
+    for (i, entry) in entries.iter().enumerate() {
+        for name in &entry.signs {
+            if let Some(first) = name.first() {
+                names.entry(*first).or_default().push((i, name));
             }
         }
     }
+    let text = Reading::of(line, true);
+    let word = |i: usize| search::border(&text.signs, i);
+    let mut found = Vec::new();
+    for (i, first) in text.signs.iter().enumerate() {
+        for &(entry, name) in names.get(first).into_iter().flatten() {
+            let end = i + name.len();
+            if text.stands_at(i, name) && word(i) && word(end) {
+                found.push((i, end, entry));
+            }
+        }
+    }
+    found.sort_by_key(|&(i, end, entry)| (Reverse(end - i), entry, i));
+    let mut out: Vec<(usize, usize, usize)> = Vec::new();
+    for (i, end, entry) in found {
+        if out.iter().all(|&(from, to, _)| end <= from || to <= i) {
+            out.push((i, end, entry));
+        }
+    }
     out.sort();
-    out
-}
-
-fn is_possessive(chars: &[char], at: usize) -> bool {
-    matches!(chars.get(at), Some('\'' | '’'))
-        && chars.get(at + 1) == Some(&'s')
-        && chars.get(at + 2).is_none_or(|c| !c.is_alphanumeric())
+    out.into_iter()
+        .map(|(i, end, entry)| {
+            let (start, end) = text.place(i, end);
+            (start, end, entry)
+        })
+        .collect()
 }
 
 /// The note a `[[link]]` under the cursor points at, by file name or title.
@@ -264,6 +268,7 @@ fn walk(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dice::many;
     use std::fs;
 
     #[test]
@@ -280,12 +285,12 @@ mod tests {
     }
 
     fn entry(title: &str, names: &[&str]) -> Entry {
-        Entry {
-            note: PathBuf::from(format!("{title}.md")),
-            title: title.into(),
-            section: "Characters".into(),
-            names: names.iter().map(|s| s.to_string()).collect(),
-        }
+        Entry::new(
+            PathBuf::from(format!("{title}.md")),
+            title.into(),
+            "Characters".into(),
+            names.iter().map(|s| s.to_string()).collect(),
+        )
     }
 
     #[test]
@@ -410,5 +415,76 @@ mod tests {
         assert_eq!(section("Bo"), "Characters");
         assert_eq!(section("Harbour"), "Places");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_name_is_seen_with_either_apostrophe_and_not_in_a_contraction() {
+        let e = vec![
+            entry("O'Brien", &["O'Brien"]),
+            entry("Don", &["Don"]),
+            entry("Zoë", &["Zoë"]),
+        ];
+        assert_eq!(spans("O’Brien’s coat", &e), vec![(0, 7, 0)]);
+        assert_eq!(spans("O'Brien's coat", &e), vec![(0, 7, 0)]);
+        assert_eq!(spans("Don’t, Don. Don't!", &e), vec![(7, 10, 1)]);
+        // The accent as a code of its own, behind the letter.
+        assert_eq!(spans("and Zoe\u{308} ran", &e), vec![(4, 8, 2)]);
+        let names = names_of("Zoe\u{308} Quill", None, &|_| false);
+        assert_eq!(names, ["Zoe\u{308} Quill", "Quill", "Zoe\u{308}"]);
+    }
+
+    #[test]
+    fn names_are_found_quickly_and_all_of_them() {
+        const WORDS: [&str; 16] = [
+            "Ada",
+            "Quill",
+            "Ada Quill",
+            "Don",
+            "O'Brien",
+            "O’Brien",
+            "Zoë",
+            "Zoe\u{308}",
+            "Quill Pen",
+            "Mr. Don",
+            "the",
+            "’s",
+            "'t",
+            " ",
+            ", ",
+            "—",
+        ];
+        many(30, |seed, d| {
+            for step in 0..500 {
+                let line: String = (0..d.below(9)).map(|_| *d.pick(&WORDS)).collect();
+                let e: Vec<Entry> = (0..1 + d.below(4))
+                    .map(|_| {
+                        let names = [*d.pick(&WORDS[..11]), *d.pick(&WORDS[..11])];
+                        let mut e = entry(names[0], &names);
+                        e.names.sort_by_key(|n| Reverse(n.chars().count()));
+                        entry(
+                            names[0],
+                            &e.names.iter().map(String::as_str).collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect();
+                // Every name in turn, the longest first, where no other is yet.
+                let mut names: Vec<(usize, &String)> = Vec::new();
+                for (i, entry) in e.iter().enumerate() {
+                    names.extend(entry.names.iter().map(|n| (i, n)));
+                }
+                let long = |n: &str| Reading::of(n, true).signs.len();
+                names.sort_by_key(|(_, n)| Reverse(long(n)));
+                let mut want: Vec<(usize, usize, usize)> = Vec::new();
+                for (i, name) in names {
+                    for (from, to) in search::matches_with(&line, name, Default::default()) {
+                        if want.iter().all(|&(a, b, _)| to <= a || b <= from) {
+                            want.push((from, to, i));
+                        }
+                    }
+                }
+                want.sort();
+                assert_eq!(spans(&line, &e), want, "{seed}/{step}: {line:?} {e:?}");
+            }
+        });
     }
 }

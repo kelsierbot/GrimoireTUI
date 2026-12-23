@@ -2271,12 +2271,15 @@ impl App {
     }
 
     fn replace_current(&mut self, query: &str, with: &str) {
-        let is_match = self.editor.selected_text().is_some_and(|t| {
-            search::matches_with(&t, query, self.find_opts) == vec![(0, t.chars().count())]
-        });
-        if is_match {
+        let here = self.editor.selection();
+        let hit = self
+            .scene_matches(query)
+            .into_iter()
+            .find(|&(l, s, e)| here == Some(((l, s), (l, e))));
+        if let Some((l, s, e)) = hit {
+            let put = search::replaced(&self.editor.lines[l], (s, e), query, with);
             self.editor.delete_selection();
-            self.editor.insert_str(with);
+            self.editor.insert_str(&put);
             self.flush();
         }
         self.find_step(query, true, None);
@@ -2421,7 +2424,7 @@ impl App {
         }
         let chars: Vec<char> = lines[hit.line].chars().collect();
         lines[hit.line] = chars[..hit.start].iter().collect::<String>()
-            + with
+            + &search::replaced(&lines[hit.line], (hit.start, hit.end), query, with)
             + &chars[hit.end..].iter().collect::<String>();
         let text = lines.join("\n");
         let what = format!("replace one “{query}” with “{with}”");

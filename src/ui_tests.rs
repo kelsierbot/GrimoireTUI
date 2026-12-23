@@ -21,6 +21,7 @@ mod boxes;
 mod cork;
 mod dragging;
 mod example;
+mod finding;
 mod keeping;
 mod menu;
 mod new_book;
