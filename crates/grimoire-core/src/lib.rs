@@ -5,6 +5,7 @@
 //! and an Android app on a phone, with the book itself staying plain Markdown
 //! either way.
 
+mod alike;
 pub mod atomic;
 pub mod cloud;
 pub mod codex;
@@ -28,6 +29,7 @@ pub mod paths;
 pub mod pdf;
 pub mod project;
 pub mod recovery;
+mod rename;
 pub mod resume;
 pub mod revision;
 pub mod search;

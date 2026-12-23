@@ -86,6 +86,16 @@ pub(crate) fn keep(dir: &Path, title: &str) {
     let _ = crate::atomic::write_text(&path, &text);
 }
 
+/// The title file of the folder `dir` as it was, or gone when there was none.
+pub(crate) fn put_back(dir: &Path, was: Option<&str>) {
+    let path = dir.join(FILE);
+    let _ = match was {
+        Some(text) => crate::atomic::write_text(&path, text),
+        None if path.is_file() => fs::remove_file(path).map_err(Into::into),
+        None => Ok(()),
+    };
+}
+
 fn name_of(dir: &Path) -> String {
     dir.file_name()
         .map(|n| n.to_string_lossy().to_string())

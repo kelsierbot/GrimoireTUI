@@ -54,25 +54,7 @@ pub fn index(
                 up = parents[pi];
             }
         }
-        let mut names: Vec<String> = vec![n.title.trim().to_string()];
-        if let Some(f) = &n.front {
-            names.extend(aliases(f));
-        }
-        let words: Vec<&str> = n.title.split_whitespace().collect();
-        if words.len() > 1 {
-            for w in words {
-                let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’');
-                if w.chars().count() >= 4
-                    && w.chars().next().is_some_and(char::is_uppercase)
-                    && !ordinary(&w.to_lowercase())
-                {
-                    names.push(w.to_string());
-                }
-            }
-        }
-        names.retain(|s| s.chars().count() >= 2);
-        names.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
-        names.dedup();
+        let names = names_of(&n.title, n.front.as_deref(), ordinary);
         out.push(Entry {
             note: n.path.clone(),
             title: n.title.clone(),
@@ -81,6 +63,35 @@ pub fn index(
         });
     }
     out
+}
+
+/// The names a note goes by: its title, its aliases, and the words of the title
+/// that are names on their own.
+pub(crate) fn names_of(
+    title: &str,
+    front: Option<&str>,
+    ordinary: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut names: Vec<String> = vec![title.trim().to_string()];
+    if let Some(f) = front {
+        names.extend(aliases(f));
+    }
+    let words: Vec<&str> = title.split_whitespace().collect();
+    if words.len() > 1 {
+        for w in words {
+            let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’');
+            if w.chars().count() >= 4
+                && w.chars().next().is_some_and(char::is_uppercase)
+                && !ordinary(&w.to_lowercase())
+            {
+                names.push(w.to_string());
+            }
+        }
+    }
+    names.retain(|s| s.chars().count() >= 2);
+    names.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+    names.dedup();
+    names
 }
 
 /// Where names from the index occur in one paragraph: (start, end, entry).

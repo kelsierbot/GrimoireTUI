@@ -19,7 +19,7 @@ Each asks for a name, with a suggestion already filled in. Type to replace it, o
 
 ## Renaming and deleting
 
-- `r` renames what's selected. The file is renamed to match, and keeps its number and place. Links by path or unique note name follow the rename. If a name belongs to two notes, the link stays as written and the desk names the file to check.
+- `r` renames what's selected. The file is renamed to match, and keeps its number and place. A `[[link]]` that means this one alone goes with it, and the words you wrote stay on the page. If two share the name, the link stays as written and the desk names the file to check.
 - `d` or `Delete` deletes it. Grimoire asks first, by name, and moves it to the **Trash** section at the bottom of the outline.
 - Deleting something that is **already in the Trash** removes it for good. That one asks too.
 - `d` on the **Trash** itself empties it: everything in it goes for good, after one question.
@@ -48,7 +48,7 @@ On a note in the notebook, `i` sets its **other names**, with commas between (*K
 
 ## Taking it back
 
-`Ctrl-Z` in the outline undoes the last delete, rename, move, new item or change to a scene's details; `Ctrl-Y` redoes it. A deleted scene comes back out of the Trash to exactly where it was. It works on the corkboard too, and steps back through what you did, one thing at a time.
+`Ctrl-Z` in the outline undoes the last delete, rename, move, new item or change to a scene's details; `Ctrl-Y` redoes it. A deleted scene comes back out of the Trash to exactly where it was. A rename you take back leaves the file, its title and every link just as they were. It works on the corkboard too, and steps back through what you did, one thing at a time.
 
 ## Other keys here
 

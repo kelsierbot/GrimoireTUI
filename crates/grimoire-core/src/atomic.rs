@@ -259,6 +259,10 @@ fn stage_as(path: &Path, bytes: &[u8], rights: Rights) -> Result<(PathBuf, bool)
         };
         let written = (|| -> io::Result<bool> {
             let alike = give_rights(&file, &tmp, path, rights, there);
+            #[cfg(test)]
+            if drive::cant().room {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
             file.write_all(bytes)?;
             flush(&file)?;
             Ok(alike)
@@ -966,11 +970,13 @@ pub(crate) mod drive {
         pub flush: bool,
         /// Lock a file for one program at a time (some network drives).
         pub lock: bool,
+        /// Hold one more word (a full disk).
+        pub room: bool,
     }
 
     thread_local! {
         static CANT: Cell<Cant> = const {
-            Cell::new(Cant { swap: false, claim: false, link: false, own: false, lists: false, flush: false, lock: false })
+            Cell::new(Cant { swap: false, claim: false, link: false, own: false, lists: false, flush: false, lock: false, room: false })
         };
     }
 

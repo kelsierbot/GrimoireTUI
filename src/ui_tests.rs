@@ -4605,7 +4605,7 @@ fn review_note_rename_keeps_a_distinctive_short_name() {
     d.key(KeyCode::Enter);
     assert_eq!(
         fs::read_to_string(scene).unwrap(),
-        "[[characters/01-Finch]] waited."
+        "[[characters/01-Finch|Vess]] waited."
     );
 }
 

@@ -303,14 +303,12 @@ pub(crate) fn retitled(raw: &str, title: &str) -> Option<String> {
 }
 
 /// The `title:` entry of a whole file as it's written there, to the letter.
-#[cfg(test)]
 pub(crate) fn title_entry(raw: &str) -> Option<&str> {
     let front = split(raw).0?;
     entry(front, "title").map(|e| &front[e.at])
 }
 
 /// `raw` with its `title:` entry back as [`title_entry`] gave it.
-#[cfg(test)]
 pub(crate) fn with_title_entry(raw: &str, was: &str) -> Option<String> {
     in_file(raw, |front| {
         let now = entry(front, "title")?.at;

@@ -116,12 +116,7 @@ enum TreeStep {
         links: bool,
     },
     /// A rename, by name, so a scene's `title:` goes back too.
-    Renamed {
-        from: PathBuf,
-        to: PathBuf,
-        old: String,
-        new: String,
-    },
+    Renamed { done: project::Renamed, new: String },
     /// The sections were put in a new order.
     Sections {
         what: String,
@@ -3490,10 +3485,9 @@ impl App {
         };
     }
 
-    fn rename_note_links(&self, path: &Path, name: &str) -> Result<(PathBuf, Vec<PathBuf>)> {
-        project::rename_with_dictionary(path, name, &|word| {
-            self.speller.as_ref().is_some_and(|s| s.is_correct(word))
-        })
+    /// A word anybody uses, so no name of a note's.
+    fn is_ordinary(&self, word: &str) -> bool {
+        self.speller.as_ref().is_some_and(|s| s.is_correct(word))
     }
 
     fn finish_rename(&mut self, path: PathBuf, name: String) {
@@ -3501,24 +3495,17 @@ impl App {
         if !self.commit_saves() {
             return;
         }
-        let old = self
-            .project
-            .nodes
-            .iter()
-            .find(|n| n.path == path)
-            .map(|n| n.title.clone())
-            .unwrap_or_default();
-        let (to, pending) = match self.rename_note_links(&path, &name) {
-            Ok(p) => p,
+        let done = project::rename_with_dictionary(&path, &name, &|w| self.is_ordinary(w));
+        let done = match done {
+            Ok(done) => done,
             Err(e) => {
                 self.msg = format!("couldn't rename it: {e}");
                 return;
             }
         };
+        let (to, pending) = (done.to.clone(), done.pending.clone());
         self.record(TreeStep::Renamed {
-            from: path.clone(),
-            to: to.clone(),
-            old,
+            done,
             new: name.trim().to_string(),
         });
         self.follow_paths(&path, &to);
@@ -3990,14 +3977,16 @@ impl App {
                     what,
                 )
             }
-            TreeStep::Renamed { from, to, old, new } => {
-                let (at, name) = if back { (&to, &old) } else { (&from, &new) };
-                let result = self.rename_note_links(at, name).map(|(now, _)| {
-                    self.follow_paths(at, &now);
+            TreeStep::Renamed { mut done, new } => {
+                // To the letter: the steps before this one know the files by
+                // the names they had.
+                let result = project::rename_back(&done, &|w| self.is_ordinary(w)).map(|now| {
+                    self.follow_paths(&now.from, &now.to);
+                    done = now;
                 });
-                let show = Some(if back { from.clone() } else { to.clone() });
+                let show = Some(done.to.clone());
                 let what = format!("rename to {new}");
-                (result, TreeStep::Renamed { from, to, old, new }, show, what)
+                (result, TreeStep::Renamed { done, new }, show, what)
             }
             TreeStep::Sections {
                 what,
