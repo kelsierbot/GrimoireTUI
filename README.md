@@ -311,7 +311,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `Ctrl-O` | open the link or name under the cursor beside the scene. Use a path from the book folder when two notes share a name. Press again to put the note away |
 | `v` *(in the outline)* | show the selected scene beside, read-only: `Esc` closes it, `Enter` writes in it |
 | `Ctrl-D` | focus mode: just the prose; again to leave |
-| `Ctrl-T` | notes & TKs: every `%% note %%` and TK in the book; type to filter, `Enter` to go there |
+| `Ctrl-T` | notes to yourself: every `%% note %%` and TK in the book; type to filter, `Enter` to go there |
 | `F8` | spelling suggestions for this word, or the next misspelling |
 | `Ctrl-S` | save now: autosave already does, two seconds after you stop typing |
 | `Ctrl-Q` · `q` in the outline | quit, saving everything first |

@@ -48,9 +48,9 @@ copyright = "Catfinity Studios LLC"
 section = "editors"
 priority = "optional"
 extended-description = """\
-A writing desk for novels that lives in your terminal: an outline of parts, \
-chapters and scenes, a quiet page to write on, notes and TKs, spelling, \
-sprints, a Pomodoro, music, and export to Word, PDF, EPUB and paperback. \
+A writing desk for novels that lives in your terminal: an outline of acts, \
+chapters and scenes, a quiet page to write on, notes to yourself, spelling, \
+sprints, a timer, music, and export to Word, PDF, EPUB and paperback. \
 Your book is a folder of plain Markdown files. Made by Catfinity Studios, \
 makers of Catfinity. https://grimoiretui.com"""
 depends = "$auto"
