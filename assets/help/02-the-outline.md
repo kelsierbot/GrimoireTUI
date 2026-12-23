@@ -41,10 +41,10 @@ On a note in the notebook, `i` sets its **other names**, with commas between (*K
 
 ## Moving things
 
-- `K` and `J`, or `Alt-↑` and `Alt-↓`, move the selected scene or folder up and down (*Move up* and *Move down* in `Ctrl-K`). At the ends of a chapter a scene crosses into the next one.
+- `K` and `J`, or `Alt-↑` and `Alt-↓`, move the selected scene or folder up and down (*Move up* and *Move down* in `Ctrl-K`). One press is one place. At the end of a chapter a scene crosses over: down, it becomes the first scene of the next chapter, and up, the last scene of the one before.
 - You can also **drag** a row with the mouse.
 - On a section heading (Characters, Places…), the same keys change the order of the sections.
-- `[[links]]` in your notes follow a scene when it moves.
+- `[[links]]` in your notes follow a scene when it moves. So do its conflict copies, if it has any.
 
 ## Taking it back
 

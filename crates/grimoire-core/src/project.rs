@@ -17,6 +17,8 @@
 
 use crate::front::{self, eol_of, get as front_get, one_line};
 pub use crate::front::{get as front_scalar, set as set_front, set_list as set_front_list};
+use crate::moving::{self, increment_number, split_number, tree_entries};
+pub use crate::moving::{Moved, move_item, order_names};
 use crate::novel_toml::{self, Setting};
 use crate::submission::{Choice, Contact, Manuscript};
 use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
@@ -2381,70 +2383,12 @@ pub fn destroy(path: &Path) -> Result<()> {
     .with_context(|| format!("deleting {}", path.display()))
 }
 
-/// What a move did on disk: every rename in order (old path → new path), where
-/// the moved item ended up, and how many files had links rewritten.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Moved {
-    pub renames: Vec<(PathBuf, PathBuf)>,
-    pub target: PathBuf,
-    pub links: usize,
-}
-
-/// What the tree orders in a folder: subfolders and `.md` files, nothing
-/// hidden — and no conflict copies, which aren't places in the book but
-/// versions of one, and travel with their original (see [`with_copies`]).
-fn tree_entries(dir: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-                .map(|e| e.path())
-                .filter(|p| p.is_dir() || p.extension().and_then(|s| s.to_str()) == Some("md"))
-                .collect()
-        })
-        .unwrap_or_default();
-    let stems = sync::md_stems(dir);
-    let hint = sync::provider_of(dir);
-    v.retain(|p| {
-        p.is_dir()
-            || p.file_stem()
-                .is_none_or(|s| sync::copy_of(dir, &s.to_string_lossy(), &stems, hint).is_none())
-    });
-    v.sort_by(|a, b| {
-        let name = |p: &PathBuf| {
-            p.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string()
-        };
-        order_names(&name(a), &name(b))
-    });
-    v
-}
-
-/// The order of things in a folder, everywhere the book decides it: by the
-/// leading number as a number (so `100-` comes after `99-`, not after `10-`),
-/// then by name. Anything without a number comes after the numbered ones.
-pub fn order_names(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    let number = |s: &str| -> Option<u128> {
-        let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
-        s[..end].parse().ok()
-    };
-    match (number(a), number(b)) {
-        (Some(x), Some(y)) => x.cmp(&y).then_with(|| a.cmp(b)),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => a.cmp(b),
-    }
-}
-
 /// A scene that moves or is renamed takes its conflict copies with it,
 /// renamed to follow ("01-Scene-One (Ada's conflicted copy).md" becomes
 /// "02-Scene-One (Ada's conflicted copy).md"), so a copy is never left
 /// behind under a number that now belongs to something else.
-fn with_copies(renames: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
-    let mut out = renames.to_vec();
+pub(crate) fn with_copies(renames: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
+    let mut copies: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (from, to) in renames {
         if !from.is_file() {
             continue;
@@ -2452,264 +2396,25 @@ fn with_copies(renames: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
         let (Some(dir), Some(stem)) = (to.parent(), to.file_stem()) else {
             continue;
         };
-        let stem = stem.to_string_lossy().to_string();
+        let stem = stem.to_string_lossy();
         for (copy, c) in sync::copies_of(from) {
-            let dest = dir.join(format!("{stem}{}.md", c.suffix));
-            // Never onto something already there: a copy left where it was
-            // is still a copy, but a rename onto a file replaces it.
-            let taken = dest.exists() && !out.iter().any(|(f, _)| *f == dest);
-            if taken || out.iter().any(|(f, _)| *f == copy) {
-                continue;
+            if !renames.iter().chain(&copies).any(|(f, _)| *f == copy) {
+                copies.push((copy, dir.join(format!("{stem}{}.md", c.suffix))));
             }
-            out.push((copy, dest));
         }
     }
+    // Never onto something that's there and stays: a copy left where it was is
+    // still a copy, but a rename onto a file replaces it. Looked at once all of
+    // them are known, as two scenes that swap places swap their copies too.
+    let stays = |at: &Path, copies: &[(PathBuf, PathBuf)]| {
+        at.exists() && !renames.iter().chain(copies).any(|(f, _)| f == at)
+    };
+    while let Some(i) = copies.iter().position(|(_, to)| stays(to, &copies)) {
+        copies.remove(i);
+    }
+    let mut out = renames.to_vec();
+    out.append(&mut copies);
     out
-}
-
-/// `07-Low-Tide.md` → (7, 2, "Low-Tide.md").
-fn split_number(path: &Path) -> Option<(usize, usize, String)> {
-    let name = path.file_name()?.to_string_lossy();
-    let (number, width, rest) = crate::titles::order_number(&name)?;
-    Some((number, width, rest.to_string()))
-}
-
-fn numbered_name(n: usize, width: usize, rest: &str) -> String {
-    // `12.md` has no name but its number.
-    let dash = if rest.is_empty() || rest == ".md" {
-        ""
-    } else {
-        "-"
-    };
-    format!("{n:0width$}{dash}{rest}")
-}
-
-/// Move a scene or folder one place up or down. Within its folder it swaps
-/// numbers with its neighbour; at the top or bottom it crosses into the
-/// neighbouring chapter (or act, for a chapter) — onto the end going up, the
-/// start going down. Only files whose number has to change are renamed, and
-/// `[[links]]` to anything renamed are rewritten across the book.
-pub fn move_item(root: &Path, path: &Path, up: bool) -> Result<Moved> {
-    let parent = path.parent().context("that has no folder")?.to_path_buf();
-    let top: Vec<PathBuf> = Area::ALL.iter().map(|a| a.path(root)).collect();
-    if top.contains(&path.to_path_buf()) || path.starts_with(root.join(".grimoire")) {
-        anyhow::bail!("that can't be moved");
-    }
-    // Order lives in the leading number. A folder where something has none
-    // (a note made in another app, say) is numbered first, in the order it
-    // shows, so the move has numbers to swap.
-    let mut numbering: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let entries = tree_entries(&parent);
-    let at = entries
-        .iter()
-        .position(|p| p == path)
-        .context("it isn't in its folder any more")?;
-    let beside = if up {
-        at.checked_sub(1)
-    } else {
-        (at + 1 < entries.len()).then_some(at + 1)
-    };
-    if beside.is_some_and(|b| split_number(path).is_none() || split_number(&entries[b]).is_none()) {
-        let width = entries.len().to_string().len().max(2);
-        for (i, p) in entries.iter().enumerate() {
-            let name = p
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            let rest = split_number(p).map_or(name, |(_, _, r)| r);
-            let to = parent.join(numbered_name(i + 1, width, &rest));
-            if to != *p {
-                numbering.push((p.clone(), to));
-            }
-        }
-        numbering = with_copies(&numbering);
-        rename_all(&numbering)?;
-        rewrite_links(root, &numbering);
-    }
-    let path = &numbering
-        .iter()
-        .find(|(f, _)| f == path)
-        .map_or(path.to_path_buf(), |(_, t)| t.clone());
-    let siblings = tree_entries(&parent);
-    let pos = siblings
-        .iter()
-        .position(|p| p == path)
-        .context("it isn't in its folder any more")?;
-    let neighbour = if up {
-        pos.checked_sub(1)
-    } else {
-        (pos + 1 < siblings.len()).then_some(pos + 1)
-    };
-
-    let mut renames: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let target;
-    if let Some(n) = neighbour.map(|i| siblings[i].clone()) {
-        // Swap numbers with the neighbour.
-        let (a_num, a_w, a_rest) = split_number(path)
-            .context("only numbered items can be moved — give it a number first")?;
-        let (b_num, b_w, b_rest) = split_number(&n)
-            .context("its neighbour has no number, so there's nothing to swap with")?;
-        let (a_num, b_num) = if a_num == b_num {
-            // Same number (it happens): order by name, so just nudge. The
-            // mover takes `b_num`; going up it keeps the number and the one
-            // above steps down a place, going down it steps down itself.
-            if up {
-                (increment_number(a_num)?, a_num)
-            } else {
-                (a_num, increment_number(a_num)?)
-            }
-        } else {
-            (a_num, b_num)
-        };
-        let a_to = parent.join(numbered_name(b_num, a_w.max(b_w), &a_rest));
-        let b_to = parent.join(numbered_name(a_num, a_w.max(b_w), &b_rest));
-        renames.push((path.to_path_buf(), a_to.clone()));
-        renames.push((n, b_to));
-        target = a_to;
-    } else {
-        // Cross into the neighbouring folder at the parent's level.
-        if top.contains(&parent) || parent == root {
-            anyhow::bail!(if up {
-                "it's already first"
-            } else {
-                "it's already last"
-            });
-        }
-        let grand = parent.parent().context("no folder above")?;
-        let uncles: Vec<PathBuf> = tree_entries(grand)
-            .into_iter()
-            .filter(|p| p.is_dir())
-            .collect();
-        let at = uncles
-            .iter()
-            .position(|p| *p == parent)
-            .context("its folder moved")?;
-        let dest = if up {
-            at.checked_sub(1)
-        } else {
-            (at + 1 < uncles.len()).then_some(at + 1)
-        }
-        .map(|i| uncles[i].clone())
-        .or_else(|| cousin_folder(root, &parent, up))
-        .with_context(|| {
-            if up {
-                "it's already first"
-            } else {
-                "it's already last"
-            }
-        })?;
-        let (_, width, rest) = split_number(path).unwrap_or((
-            0,
-            2,
-            path.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string(),
-        ));
-        let there = tree_entries(&dest);
-        let numbers: Vec<(usize, usize)> = there
-            .iter()
-            .filter_map(|p| split_number(p).map(|(n, w, _)| (n, w)))
-            .collect();
-        let width = numbers
-            .iter()
-            .map(|&(_, w)| w)
-            .max()
-            .unwrap_or(width)
-            .max(width);
-        let number = if up {
-            increment_number(numbers.iter().map(|&(n, _)| n).max().unwrap_or(0))?
-        } else {
-            let min = numbers.iter().map(|&(n, _)| n).min().unwrap_or(2);
-            if min >= 2 {
-                min - 1
-            } else {
-                // No room before the first: shift everything there along one.
-                for p in there.iter().rev() {
-                    if let Some((n, w, r)) = split_number(p) {
-                        renames.push((
-                            p.clone(),
-                            dest.join(numbered_name(increment_number(n)?, w.max(width), &r)),
-                        ));
-                    }
-                }
-                1
-            }
-        };
-        let to = dest.join(numbered_name(number, width, &rest));
-        renames.push((path.to_path_buf(), to.clone()));
-        target = to;
-    }
-
-    let renames = with_copies(&renames);
-    for (_, to) in &renames {
-        if to.exists() && !renames.iter().any(|(from, _)| from == to) {
-            anyhow::bail!("{} already exists", to.display());
-        }
-    }
-    rename_all(&renames)?;
-    let links = rewrite_links(root, &renames);
-    // Report it as one set of moves from where everything started.
-    let renames = compose(&numbering, &renames);
-    Ok(Moved {
-        renames,
-        target,
-        links,
-    })
-}
-
-/// `first` then `then`, as one list from the original paths to the final ones.
-fn compose(first: &[(PathBuf, PathBuf)], then: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
-    if first.is_empty() {
-        return then.to_vec();
-    }
-    let mut out: Vec<(PathBuf, PathBuf)> = first
-        .iter()
-        .map(|(a, b)| {
-            (
-                a.clone(),
-                then.iter()
-                    .find(|(f, _)| f == b)
-                    .map_or(b.clone(), |(_, t)| t.clone()),
-            )
-        })
-        .collect();
-    for (f, t) in then {
-        if !first.iter().any(|(_, b)| b == f) {
-            out.push((f.clone(), t.clone()));
-        }
-    }
-    out
-}
-
-/// At the edge of an act, the chapter before or after is in the neighbouring
-/// act: the last folder of the previous one, or the first of the next.
-fn cousin_folder(root: &Path, folder: &Path, up: bool) -> Option<PathBuf> {
-    let grand = folder.parent()?;
-    let great = grand.parent()?;
-    if great == root {
-        return None;
-    }
-    let aunts: Vec<PathBuf> = tree_entries(great)
-        .into_iter()
-        .filter(|p| p.is_dir())
-        .collect();
-    let at = aunts.iter().position(|p| p == grand)?;
-    let aunt = if up {
-        at.checked_sub(1)?
-    } else {
-        (at + 1 < aunts.len()).then_some(at + 1)?
-    };
-    let kids: Vec<PathBuf> = tree_entries(&aunts[aunt])
-        .into_iter()
-        .filter(|p| p.is_dir())
-        .collect();
-    if up {
-        kids.last().cloned()
-    } else {
-        kids.first().cloned()
-    }
 }
 
 /// Save the order of the tree's sections in novel.toml.
@@ -2817,42 +2522,23 @@ pub fn settle_compared(
         }
         Settle::KeepBoth => {
             let label = format!("{} copy", of.source.name());
-            let name = match split_number(&original) {
-                Some((n, width, rest)) => {
-                    let rest = rest.strip_suffix(".md").unwrap_or(&rest).to_string();
-                    // Everything after the original moves down one, so the
-                    // copy can stand right after it.
-                    let mut renames = Vec::new();
-                    for p in tree_entries(dir) {
-                        if let Some((m, w, r)) = split_number(&p)
-                            && m > n
-                        {
-                            renames.push((p, dir.join(numbered_name(increment_number(m)?, w, &r))));
-                        }
-                    }
-                    renames.sort_by_key(|(from, _)| std::cmp::Reverse(from.clone()));
-                    let to = dir.join(numbered_name(
-                        increment_number(n)?,
-                        width,
-                        &format!("{rest}-{}.md", crate::names::stem(&label)),
-                    ));
-                    renames.push((copy.to_path_buf(), to.clone()));
-                    (renames, to)
+            let stem = crate::names::stem(&label);
+            let (renames, to) = match split_number(&original) {
+                // Right after the original. Whatever has that number already
+                // moves along.
+                Some((_, _, rest)) => {
+                    let rest = rest.strip_suffix(".md").unwrap_or(&rest);
+                    let name = format!("{rest}-{stem}.md");
+                    let moved = moving::place_after(root, copy, &original, name)?;
+                    (moved.renames, moved.target)
                 }
                 None => {
-                    let to = dir.join(format!("{}-{}.md", of.original, crate::names::stem(&label)));
-                    (vec![(copy.to_path_buf(), to.clone())], to)
+                    let to = dir.join(format!("{}-{stem}.md", of.original));
+                    let renames = with_copies(&[(copy.to_path_buf(), to.clone())]);
+                    apply_moves(root, &renames, true)?;
+                    (renames, to)
                 }
             };
-            let (renames, to) = name;
-            let renames = with_copies(&renames);
-            for (_, dest) in &renames {
-                if dest.exists() && !renames.iter().any(|(from, _)| from == dest) {
-                    anyhow::bail!("{} already exists", dest.display());
-                }
-            }
-            rename_all(&renames)?;
-            rewrite_links(root, &renames);
             out.links = true;
             out.moves = renames;
             // Titled as what it is, so the tree tells the two apart.
@@ -2887,7 +2573,8 @@ pub fn apply_moves(root: &Path, renames: &[(PathBuf, PathBuf)], links: bool) -> 
                 from.file_name().unwrap_or_default().to_string_lossy()
             );
         }
-        if to.exists() && !renames.iter().any(|(f, _)| f == to) {
+        let moves = |(f, _): &(PathBuf, PathBuf)| f == to || crate::names::same_file(f, to);
+        if to.exists() && !renames.iter().any(moves) {
             anyhow::bail!(
                 "{} is already taken",
                 to.file_name().unwrap_or_default().to_string_lossy()
@@ -3367,12 +3054,6 @@ fn relink(text: &str, moves: &[LinkMove], names: &LinkNames) -> (String, bool) {
     }
     out.push_str(rest);
     (out, ambiguous)
-}
-
-fn increment_number(number: usize) -> Result<usize> {
-    number.checked_add(1).context(
-        "folder numbering is exhausted. Renumber its files with smaller prefixes and try again",
-    )
 }
 
 /// One more than the highest leading number among the entries in `dir`.

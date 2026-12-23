@@ -22,6 +22,7 @@ pub mod history;
 pub mod import;
 pub mod letters;
 pub mod manuscript;
+mod moving;
 pub mod names;
 pub mod notes;
 pub mod novel_toml;

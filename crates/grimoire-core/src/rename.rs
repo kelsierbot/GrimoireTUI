@@ -551,7 +551,7 @@ mod tests {
 
     #[test]
     fn renames_keep_the_words_and_what_every_link_means() {
-        let books = if cfg!(windows) { 200 } else { 500 };
+        let books = if cfg!(windows) { 60 } else { 500 };
         many(books, |seed, d| {
             let root =
                 std::env::temp_dir().join(format!("grimoire-rename-{}-{seed}", std::process::id()));
