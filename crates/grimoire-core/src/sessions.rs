@@ -25,7 +25,7 @@ use chrono::{DateTime, Local, NaiveDateTime, Timelike};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -726,6 +726,17 @@ impl ScratchIndex {
         let scratch = ScratchIndex(path);
         if real.is_file() {
             fs::copy(&real, &scratch.0).context("copying git's index")?;
+            // Git looks twice at a file that was written in the same second
+            // as the index. A copy that seems newer would hide a change that
+            // left the file as long as it was.
+            let when = fs::metadata(&real).and_then(|m| m.modified());
+            when.and_then(|t| {
+                File::options()
+                    .write(true)
+                    .open(&scratch.0)?
+                    .set_modified(t)
+            })
+            .context("copying git's index")?;
         } else {
             let _ = fs::remove_file(&scratch.0);
         }
@@ -2030,6 +2041,35 @@ mod tests {
     }
 
     // --- with real git -----------------------------------------------------
+
+    /// One letter for another, right after a session was saved: the file is as
+    /// long as before and, to the second, as old.
+    #[test]
+    fn a_quick_change_that_keeps_the_length_still_counts() {
+        let Some(d) = book("quick") else { return };
+        enable(&d).unwrap();
+        // The test can't set the time a file's record changed.
+        run(&d, &["config", "core.trustctime", "false"]);
+        let then = std::time::SystemTime::now() - Duration::from_secs(60);
+        let as_of_then = |p: &Path| {
+            let file = File::options().write(true).open(p).unwrap();
+            file.set_modified(then).unwrap();
+        };
+        let scene = d.join(native_path(A1));
+        let before = fs::read_to_string(&scene).unwrap();
+        fs::write(&scene, before.replace("Wren", "Oren")).unwrap();
+        as_of_then(&scene);
+        commit_session(&d, tuesday_evening()).unwrap().unwrap();
+        assert_eq!(pending_label(&d, tuesday_evening()).unwrap(), None);
+        as_of_then(&d.join(run(&d, &["rev-parse", "--git-path", "index"])));
+
+        fs::write(&scene, &before).unwrap();
+        as_of_then(&scene);
+        assert!(
+            pending_label(&d, tuesday_evening()).unwrap().is_some(),
+            "a changed scene was taken for the old one"
+        );
+    }
 
     #[test]
     fn enabling_a_new_book_ignores_machine_state_and_saves_the_first_session() {
