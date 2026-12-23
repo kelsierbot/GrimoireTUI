@@ -254,3 +254,42 @@ fn recovered_words_wait_for_a_scene_that_cant_take_them() {
     let p = Project::load(&root).unwrap();
     assert_eq!(recovery::pending(&p).len(), 1);
 }
+
+/// Obsidian renames the open scene, and the next thing done here reads the
+/// book again before the regular look at the disk does.
+#[test]
+fn an_open_scene_that_moved_away_is_followed_or_closed_whoever_looks_first() {
+    for gone in [false, true] {
+        let root = book("moved-away", true);
+        let scene = first_scene(&root);
+        let mut d = Desk::open(root.clone(), 120, 35);
+        d.key(KeyCode::Tab);
+        d.typed("mine ");
+        assert!(d.app.commit_saves(), "{}", d.app.msg);
+        let words = fs::read_to_string(&scene).unwrap();
+        let elsewhere = scene.with_file_name("01-Somewhere Else.md");
+        if gone {
+            fs::remove_file(&scene).unwrap();
+        } else {
+            fs::rename(&scene, &elsewhere).unwrap();
+        }
+        // A new chapter: the book is read again, and no scene opens.
+        d.app.focus = Focus::Tree;
+        d.key(KeyCode::Char('c'));
+        d.typed("Another");
+        d.key(KeyCode::Enter);
+        assert!(d.app.msg.contains("Another"), "{}", d.app.msg);
+        d.app.focus = Focus::Editor;
+        d.typed("later ");
+        d.app.commit_saves();
+        if gone {
+            assert!(!d.app.editor.text().contains("later"), "typed into nothing");
+            assert_eq!(d.app.editor.text(), "");
+            assert!(d.app.msg.contains("no scene is open"), "{}", d.app.msg);
+        } else {
+            let now = fs::read_to_string(&elsewhere).unwrap();
+            assert!(now.contains("later "), "{}", d.app.msg);
+            assert_eq!(now.replace("later ", ""), words);
+        }
+    }
+}

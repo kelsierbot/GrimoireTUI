@@ -34,6 +34,8 @@ In the file, italics are `*stars*` and bold is `**double stars**`, the way Markd
 
 If another program changes a scene while you're away from it, that change is a step of its own when you come back. Undoing it leaves your own words alone.
 
+If another program renames or moves the scene you have open, Grimoire follows it. If the scene is deleted there, the page closes. On an empty page letters go nowhere, and Grimoire says so: pick a scene in the outline and press `Enter`.
+
 ## Saving
 
 A scene is saved two seconds after you stop typing. The bottom row shows `○ saving` while a change waits and a brief `✓ saved` once it's written. If a save ever fails, the words go to recovery and Grimoire keeps trying.
