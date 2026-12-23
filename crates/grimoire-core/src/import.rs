@@ -1073,6 +1073,60 @@ mod tests {
         assert!(text.contains("footnote words") && text.contains("endnote words"));
     }
 
+    /// The outline of the finished book, as the desk shows it.
+    fn outline_of(draft: &Draft, tag: &str) -> Vec<String> {
+        let root = std::env::temp_dir().join(format!("grimoire-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        make_book(&root, draft).unwrap();
+        let book = crate::project::Project::load(&root).unwrap();
+        let titles = book
+            .nodes
+            .iter()
+            .filter(|n| n.in_manuscript && n.kind == crate::project::Kind::Container)
+            .map(|n| n.title.clone())
+            .collect();
+        std::fs::remove_dir_all(&root).unwrap();
+        titles
+    }
+
+    #[test]
+    fn a_heading_keeps_its_colon_and_its_question_mark_in_the_book() {
+        use std::io::{Cursor, Write};
+        let headings = ["Chapter 1: The Wall", "Chapter 2: Who Is There?"];
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let body: String = headings
+            .iter()
+            .map(|h| {
+                format!(
+                    "<w:p><w:pPr><w:pStyle w:val='Heading1'/></w:pPr><w:r><w:t>{h}</w:t></w:r></w:p>\
+                     <w:p><w:r><w:t>Words.</w:t></w:r></w:p>"
+                )
+            })
+            .collect();
+        z.start_file(
+            "word/document.xml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        write!(
+            z,
+            "<w:document xmlns:w='{W}'><w:body>{body}</w:body></w:document>"
+        )
+        .unwrap();
+        let word = read_bytes(
+            "heading-marks",
+            "draft.docx",
+            &z.finish().unwrap().into_inner(),
+        );
+        assert_eq!(outline_of(&word, "heading-marks-word"), headings);
+        let markdown: String = headings
+            .iter()
+            .map(|h| format!("# {h}\n\nWords.\n\n"))
+            .collect();
+        let markdown = read_bytes("heading-marks", "draft.md", markdown.as_bytes());
+        assert_eq!(outline_of(&markdown, "heading-marks-md"), headings);
+    }
+
     #[test]
     fn review_failed_import_leaves_no_book_on_the_shelf() {
         let root =
