@@ -28,6 +28,7 @@ pub mod paths;
 pub mod pdf;
 pub mod project;
 pub mod recovery;
+mod rename;
 pub mod resume;
 pub mod revision;
 pub mod search;

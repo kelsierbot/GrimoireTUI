@@ -188,7 +188,7 @@ pub fn save_guarded(path: &Path, text: &str, seen: Option<Fingerprint>) -> Resul
 
 #[cfg(test)]
 thread_local! {
-    static BEFORE_PUBLISH: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    pub(crate) static BEFORE_PUBLISH: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     static JUST_SWAPPED: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 

@@ -293,3 +293,83 @@ fn an_open_scene_that_moved_away_is_followed_or_closed_whoever_looks_first() {
         }
     }
 }
+
+/// Every file of a book with its words, but for the app's own folder.
+fn everything(root: &Path) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for e in fs::read_dir(&dir).unwrap().flatten() {
+            if e.file_name() == ".grimoire" {
+            } else if e.path().is_dir() {
+                dirs.push(e.path());
+            } else {
+                let words = fs::read(e.path()).unwrap();
+                out.push((e.path(), String::from_utf8_lossy(&words).into_owned()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The same files with the same words, or what's different.
+fn same_files(root: &Path, want: &[(PathBuf, String)], when: &str) {
+    let now = everything(root);
+    let only = |a: &[(PathBuf, String)], b: &[(PathBuf, String)]| {
+        let odd = a.iter().filter(|f| !b.contains(f)).cloned();
+        odd.collect::<Vec<_>>()
+    };
+    let (more, less) = (only(&now, want), only(want, &now));
+    assert!(
+        more.is_empty() && less.is_empty(),
+        "{when}\n now: {more:#?}\nwant: {less:#?}"
+    );
+}
+
+/// A file whose name says something else than its title, as a book from
+/// another app or an older Grimoire has them.
+#[test]
+fn a_rename_taken_back_leaves_every_file_as_it_was() {
+    for (file, front) in [
+        ("01-Scene-One.md", "---\ntitle: Gravel\n---\n\n"),
+        ("1-low tide.md", ""),
+        (
+            "Loose.md",
+            "---\r\n# mine\r\ntitle: 'It''s low' # for now\r\npov: Wren\r\n---\r\n",
+        ),
+        ("07 Low.md", "\u{feff}---\ntitle: |-\n  Low\n  tide\n---\nx"),
+    ] {
+        let root = book("rename-back", true);
+        let first = first_scene(&root);
+        let dir = first.parent().unwrap().to_path_buf();
+        fs::remove_file(&first).unwrap();
+        let scene = dir.join(file);
+        fs::write(&scene, format!("{front}The lot was empty.\n")).unwrap();
+        fs::create_dir_all(root.join("characters")).unwrap();
+        let link = format!("[[{}]]", file.trim_end_matches(".md"));
+        fs::write(root.join("characters/Wren.md"), format!("In {link}.\n")).unwrap();
+        let before = everything(&root);
+
+        let mut d = Desk::open(root.clone(), 120, 35);
+        d.app.focus = Focus::Tree;
+        for path in [scene.clone(), dir.clone()] {
+            let i = d.app.project.nodes.iter().position(|n| n.path == path);
+            d.app.sel = d.app.visible.iter().position(|&v| Some(v) == i).unwrap();
+            d.key(KeyCode::Char('r'));
+            d.typed(" of Glass");
+            d.key(KeyCode::Enter);
+            assert!(d.app.msg.contains("renamed to"), "{file}: {}", d.app.msg);
+        }
+        let after = everything(&root);
+        assert_ne!(after, before);
+        for _ in 0..2 {
+            d.ctrl('z');
+            d.ctrl('z');
+            same_files(&root, &before, &format!("undo, {file}: {}", d.app.msg));
+            d.ctrl('y');
+            d.ctrl('y');
+            same_files(&root, &after, &format!("redo, {file}: {}", d.app.msg));
+        }
+    }
+}

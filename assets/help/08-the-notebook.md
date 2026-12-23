@@ -30,4 +30,6 @@ Put the cursor on a name and press `Ctrl-O` (*Open the note for the name under t
 
 Your notebook's names also teach the spellchecker, so they're never underlined.
 
-Ctrl-O follows the link under the cursor. After the closing brackets it looks up the name at the cursor. Use a path from the book folder when two notes have the same name. Links that match a unique title, alias or distinctive word in a note name follow a rename.
+Ctrl-O follows the link under the cursor. After the closing brackets it looks up the name at the cursor. Use a path from the book folder when two notes have the same name.
+
+Rename a note and the links to it go along, whether they use its path, its file name, its title or a first name no other note has. A nickname that's still in the note stays as you wrote it. When a word stops being one of the note's names, the link keeps that word on the page and finds the note by its place: `[[characters/01-Finch|Vess]]` shows you Vess and opens Finch.
