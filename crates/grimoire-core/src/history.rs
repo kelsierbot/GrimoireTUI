@@ -141,7 +141,7 @@ fn snapshot_at(
     let stamp = now.format(STAMP).to_string();
     let mut file = dir.join(format!("{stamp}.md"));
     let mut n = 2;
-    let staged = crate::atomic::stage(&file, text.as_bytes())?;
+    let staged = crate::atomic::stage_like(&file, text.as_bytes(), scene)?;
     #[cfg(test)]
     BEFORE_HISTORY_WRITE.with(|hook| {
         if let Some(other) = hook.take() {
@@ -287,6 +287,23 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// A scene that only its writer may read stays that way in every copy.
+    #[cfg(unix)]
+    #[test]
+    fn a_version_of_a_private_scene_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = root("private");
+        for want in [0o600, 0o640, 0o644] {
+            let scene = d.join(format!("scene-{want:o}.md"));
+            fs::write(&scene, "words").unwrap();
+            fs::set_permissions(&scene, fs::Permissions::from_mode(want)).unwrap();
+            assert!(snapshot(&d, &scene, "words", None).unwrap());
+            let kept = newest(&d, &scene).unwrap().file;
+            let mode = fs::metadata(kept).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, want, "as open as the scene");
+        }
     }
 
     #[test]

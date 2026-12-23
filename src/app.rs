@@ -4065,7 +4065,7 @@ impl App {
             })
             .collect();
         format!(
-            "brought back {} left hidden by a move that didn't finish: {}{}",
+            "brought back {} left hidden by a move or a save that didn't finish: {}{}",
             back.len(),
             names.join(", "),
             if back.len() > 3 { ", …" } else { "" }

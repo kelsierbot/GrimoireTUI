@@ -716,7 +716,7 @@ pub mod shelf {
                 // before fs::copy applies the source file's permissions.
                 let destination = options.open(&target)?;
                 fs::copy(&path, &target)?;
-                destination.sync_all()?;
+                grimoire_core::atomic::flush(&destination)?;
                 #[cfg(test)]
                 super::tests::copied(&path);
             } else {

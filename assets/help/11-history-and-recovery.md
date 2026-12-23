@@ -6,6 +6,8 @@ Grimoire never lets go of your words. There are several nets under them.
 
 Every scene is saved two seconds after you stop typing, and never waits longer than twenty. Each save goes through a temporary file, so a crash can't tear a scene in half. Closing the terminal window, or the computer shutting down, saves first too.
 
+If the power goes out in the middle of a save, open the book again. Words that didn't make it into the scene come back as a copy right beside it in the outline, with the time in its name. Compare the two and keep what you want.
+
 ## History
 
 Every scene keeps dated copies of itself as you work: at most one every five minutes, plus how it was before today's first change and before anything drastic (a replace across the book, restoring an old version).
@@ -36,7 +38,7 @@ If the scene and its recovery folder both refuse a write, the desk stays open. C
 
 On a phone, a local draft keeps your latest typing. The editor saves before switching scenes and when the app goes into the background. If saving fails, the scene stays open. Tap Retry save or copy your text. If a desktop version changes while you compare it, read the updated version before choosing Keep mine.
 
-If another writer saves during the final file change, their version stays beside the scene as a conflict copy. Both drafts survive. A filesystem that refuses the safe replacement leaves your draft pending or parked and shows a save error.
+If another writer saves during the final file change, their version stays beside the scene as a conflict copy. Both drafts survive. That goes for a network drive or a USB stick too.
 
 Restore brings back the title, export setting and text together. Undo returns all three. If the desk cannot keep the first history copy, it holds your edits and tells you how to retry.
 

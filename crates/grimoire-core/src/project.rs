@@ -16,7 +16,8 @@
 //! Obsidian and anything else can read and write it without us mangling it.
 
 use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
-use anyhow::{Context, Result};
+use crate::{atomic, names};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -2284,21 +2285,30 @@ pub fn trash(root: &Path, path: &Path) -> Result<PathBuf> {
     let name = path
         .file_name()
         .context("there is nothing there to delete")?
-        .to_string_lossy()
-        .to_string();
+        .to_string_lossy();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     // Every chapter's first scene has the same file name, so two deletes in
     // one second would share a name — and a rename onto a file replaces it.
-    let mut target = dir.join(format!("{stamp}-{name}"));
-    let mut n = 2;
-    while target.symlink_metadata().is_ok() {
-        target = dir.join(format!("{stamp}-{n}-{name}"));
-        n += 1;
-    }
-    fs::rename(path, &target).with_context(|| format!("moving {} to the trash", path.display()))?;
+    let mut n = 1;
+    let target = loop {
+        let before = match n {
+            1 => format!("{stamp}-"),
+            n => format!("{stamp}-{n}-"),
+        };
+        let went = names::squeezed(&before, &name, |name| {
+            let target = dir.join(name);
+            atomic::publish_new(path, &target).map(|()| target)
+        });
+        match went {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            went => {
+                break went.with_context(|| format!("moving {} to the trash", path.display()))?;
+            }
+        }
+    };
     // Where it came from, so Restore can put it back there. A hidden file,
     // so the Trash section never shows it.
     note_trash_origin(root, &target, path);
@@ -3012,22 +3022,43 @@ pub fn apply_moves(root: &Path, renames: &[(PathBuf, PathBuf)], links: bool) -> 
 /// [`restore_stranded`] under the name it had.
 const MOVING: &str = ".grimoire-moving-";
 
-/// Rename in two passes through temporary names, so a swap (or a shift along)
-/// never collides with itself. All or nothing: if any rename fails, the ones
-/// already made are undone, so nothing is left hidden under a temporary name.
-fn outline_lock(root: &Path) -> Result<fs::File> {
+/// Hold the book's outline: one window changes it at a time. `None` on a drive
+/// that has no locks, as some network drives don't; the change goes ahead.
+fn outline_lock(root: &Path) -> Result<Option<fs::File>> {
     let dir = root.join(".grimoire");
     fs::create_dir_all(&dir)?;
+    let path = dir.join("outline.lock");
     let file = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join("outline.lock"))?;
-    file.try_lock()
-        .context("another desk is changing the outline")?;
-    Ok(file)
+        .open(&path)
+        // In a shared folder it can be someone else's. Reading is enough.
+        .or_else(|_| fs::File::open(&path))?;
+    // A move takes a moment. It's worth waiting for one.
+    for _ in 0..10 {
+        let held = file.try_lock();
+        #[cfg(test)]
+        let held = if atomic::drive::cant().lock {
+            Err(fs::TryLockError::Error(atomic::drive::no()))
+        } else {
+            held
+        };
+        match held {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::Error(_)) => return Ok(None),
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    }
+    bail!("another window is rearranging this book right now")
 }
 
+/// Rename in two passes through temporary names, so a swap (or a shift along)
+/// never collides with itself. All or nothing: if any rename fails, the ones
+/// already made are undone, so nothing is left hidden under a temporary name.
+/// Nothing lands on a file that's in the way.
 fn rename_all(renames: &[(PathBuf, PathBuf)]) -> Result<()> {
     let Some(parent) = renames.first().and_then(|(from, _)| from.parent()) else {
         return Ok(());
@@ -3045,12 +3076,17 @@ fn rename_all(renames: &[(PathBuf, PathBuf)]) -> Result<()> {
     let host = moving_host();
     for (i, (from, to)) in renames.iter().enumerate() {
         let name = from.file_name().unwrap_or_default().to_string_lossy();
-        let tmp = from.with_file_name(format!("{MOVING}{i}-{pid}~{host}-{name}"));
-        if let Err(e) = fs::rename(from, &tmp) {
-            unstage(&staged);
-            return Err(e).with_context(|| format!("moving {}", from.display()));
+        let waiting = names::squeezed(&format!("{MOVING}{i}-{pid}~{host}-"), &name, |name| {
+            let tmp = from.with_file_name(name);
+            atomic::publish_new(from, &tmp).map(|()| tmp)
+        });
+        match waiting {
+            Ok(tmp) => staged.push((from.clone(), tmp, to.clone())),
+            Err(e) => {
+                unstage(&staged);
+                return Err(e).with_context(|| format!("moving {}", from.display()));
+            }
         }
-        staged.push((from.clone(), tmp, to.clone()));
     }
     let mut made: Vec<PathBuf> = Vec::new();
     for (k, (_, tmp, to)) in staged.iter().enumerate() {
@@ -3065,7 +3101,13 @@ fn rename_all(renames: &[(PathBuf, PathBuf)]) -> Result<()> {
                 fs::create_dir_all(d).with_context(|| format!("creating {}", d.display()))?;
                 made.append(&mut missing);
             }
-            fs::rename(tmp, to).with_context(|| format!("moving to {}", to.display()))
+            atomic::publish_new(tmp, to).map_err(|e| match e.kind() {
+                std::io::ErrorKind::AlreadyExists => {
+                    let name = to.file_name().unwrap_or_default().to_string_lossy();
+                    anyhow!("there's already something called {name} there")
+                }
+                _ => anyhow::Error::from(e).context(format!("moving to {}", to.display())),
+            })
         })();
         if let Err(e) = landed {
             for (_, tmp, to) in staged[..k].iter().rev() {
@@ -3086,20 +3128,25 @@ fn rename_all(renames: &[(PathBuf, PathBuf)]) -> Result<()> {
 /// power cut between the two passes of [`rename_all`] — so a scene can never
 /// silently vanish from the tree. Each goes back beside where it was waiting,
 /// under its old name (or that name with "recovered" if the old one has since
-/// been taken). Returns where they went.
+/// been taken). Words that a save left hidden the same way go on show as a
+/// copy beside their scene. Returns where they went.
 pub fn restore_stranded(root: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    find_stranded(root, &mut found);
-    if found.is_empty() {
+    restore_stranded_at(root, std::time::SystemTime::now())
+}
+
+pub(crate) fn restore_stranded_at(root: &Path, now: std::time::SystemTime) -> Vec<PathBuf> {
+    let mut found = Hidden::default();
+    find_hidden(root, &mut found);
+    if found.moved.is_empty() && found.saved.is_empty() {
         return Vec::new();
     }
-    let Ok(_lock) = outline_lock(root) else {
+    let Ok(lock) = outline_lock(root) else {
         return Vec::new();
     };
-    found.clear();
-    find_stranded(root, &mut found);
+    found = Hidden::default();
+    find_hidden(root, &mut found);
     let mut out = Vec::new();
-    for tmp in found {
+    for tmp in found.moved {
         let raw = tmp
             .file_name()
             .unwrap_or_default()
@@ -3117,14 +3164,21 @@ pub fn restore_stranded(root: &Path) -> Vec<PathBuf> {
         // Another machine's move, arrived through a sync app: that machine
         // puts it back itself if it was cut short. Restoring it here would
         // make a second copy of the scene the moment the move finishes there.
-        if host.is_some_and(|h| h != moving_host()) {
+        let elsewhere = host.is_some_and(|h| h != moving_host());
+        // Whoever is in the middle of a move here holds the lock. Only on a
+        // drive without locks is there anything left to ask.
+        let under_way = lock.is_none()
+            && pid
+                .and_then(|p| p.parse::<u32>().ok())
+                .is_some_and(|p| p != std::process::id() && process_alive(p));
+        // No move takes a day. A machine can have been given a new name since,
+        // and the number of a program goes to the next one.
+        let a_day = std::time::Duration::from_secs(24 * 3600);
+        let long_ago = atomic::here_since(&tmp)
+            .and_then(|t| now.duration_since(t).ok())
+            .is_some_and(|age| age > a_day);
+        if (elsewhere || under_way) && !long_ago {
             continue;
-        }
-        if pid
-            .and_then(|p| p.parse::<u32>().ok())
-            .is_some_and(|p| p != std::process::id() && process_alive(p))
-        {
-            continue; // another Grimoire is in the middle of this move
         }
         let name = match name {
             Some(n) if !n.is_empty() => n.to_string(),
@@ -3146,10 +3200,12 @@ pub fn restore_stranded(root: &Path) -> Vec<PathBuf> {
             to = tmp.with_file_name(format!("{stem}-{tag}{ext}"));
             n += 1;
         }
-        if fs::rename(&tmp, &to).is_ok() {
+        if atomic::publish_new(&tmp, &to).is_ok() {
             out.push(to);
         }
     }
+    // After the moves, so a scene that was hidden itself is back for a look.
+    out.extend(sync::unhide(root, &found.saved, now));
     out
 }
 
@@ -3163,15 +3219,38 @@ fn moving_host() -> String {
     if host.is_empty() { "here".into() } else { host }
 }
 
-fn find_stranded(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        let path = e.path();
-        let name = e.file_name().to_string_lossy().to_string();
-        if name.starts_with(MOVING) {
-            out.push(path);
-        } else if name != ".git" && e.file_type().is_ok_and(|t| t.is_dir()) {
-            find_stranded(&path, out);
+/// What moves and saves that didn't finish left in a book under hidden names.
+#[derive(Default)]
+struct Hidden {
+    moved: Vec<PathBuf>,
+    saved: Vec<PathBuf>,
+}
+
+fn find_hidden(root: &Path, out: &mut Hidden) {
+    // A section can be a link to a folder somewhere else, and that can lead
+    // back here. Each folder once.
+    let mut been = std::collections::HashSet::new();
+    let trash = trash_dir(root);
+    let mut to_do = vec![trash.clone(), root.to_path_buf()];
+    while let Some(dir) = to_do.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with(MOVING) {
+                out.moved.push(path);
+            } else if atomic::is_temp(&path) {
+                // What's at the top is Grimoire's own, and so is the list
+                // in the trash. There are no scenes among them.
+                if dir != root && dir != trash {
+                    out.saved.push(path);
+                }
+            } else if dir != trash && name != ".git" && name != ".grimoire" && path.is_dir() {
+                let linked = e.file_type().is_ok_and(|t| t.is_symlink());
+                if !linked || fs::canonicalize(&path).is_ok_and(|real| been.insert(real)) {
+                    to_do.push(path);
+                }
+            }
         }
     }
 }
@@ -3477,6 +3556,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::atomic::drive;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("grimoire-test-{tag}-{}", std::process::id()));
@@ -4011,15 +4091,136 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    /// On a drive with locks the lock says so. On one without, the number of
+    /// the program that's moving it does.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_move_another_grimoire_is_making_right_now_is_left_alone() {
         let d = temp_dir("stranded-live");
+        let _back = drive::that_cant(drive::Cant {
+            lock: true,
+            ..drive::Cant::default()
+        });
         // pid 1 is always running.
         fs::write(d.join(".grimoire-moving-0-1-01-Busy.md"), "mid-move").unwrap();
         assert!(restore_stranded(&d).is_empty());
         assert!(d.join(".grimoire-moving-0-1-01-Busy.md").exists());
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The number of a program that's gone is soon some other program's.
+    /// Holding the book's lock is proof enough that no move is under way.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_scene_comes_back_when_another_program_has_the_old_number() {
+        let d = temp_dir("stranded-number");
+        fs::write(d.join(".grimoire-moving-0-1-01-Gone.md"), "my words").unwrap();
+        assert_eq!(restore_stranded(&d), [d.join("01-Gone.md")]);
+        assert_eq!(
+            fs::read_to_string(d.join("01-Gone.md")).unwrap(),
+            "my words"
+        );
+    }
+
+    /// A laptop can have another name on every network. What it left hidden
+    /// under the old one isn't hidden for good.
+    #[test]
+    fn a_scene_from_a_computer_with_another_name_comes_back_after_a_day() {
+        let d = temp_dir("stranded-renamed");
+        let hidden = d.join(".grimoire-moving-0-1~AIR_AT_HOME-01-Gone.md");
+        fs::write(&hidden, "my words").unwrap();
+        let hours =
+            |h: u64| std::time::SystemTime::now() + std::time::Duration::from_secs(h * 3600);
+        assert!(restore_stranded_at(&d, hours(1)).is_empty());
+        assert!(hidden.exists(), "that computer may still be at it");
+        assert_eq!(restore_stranded_at(&d, hours(25)), [d.join("01-Gone.md")]);
+        assert_eq!(
+            fs::read_to_string(d.join("01-Gone.md")).unwrap(),
+            "my words"
+        );
+    }
+
+    /// Some network drives have no locks. That's no reason to say another
+    /// window is busy with the book.
+    #[test]
+    fn a_book_on_a_drive_without_locks_can_be_rearranged() {
+        let d = temp_dir("no-locks");
+        let (a, b) = (d.join("01-One.md"), d.join("02-Two.md"));
+        fs::write(&a, "one").unwrap();
+        fs::write(&b, "two").unwrap();
+        let _back = drive::that_cant(drive::Cant {
+            lock: true,
+            ..drive::Cant::default()
+        });
+        rename_all(&[(a.clone(), b.clone()), (b.clone(), a.clone())]).unwrap();
+        assert_eq!(fs::read_to_string(&a).unwrap(), "two");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "one");
+    }
+
+    /// A file that another program (a sync app, say) puts in the way after the
+    /// tree was read is never written over.
+    #[test]
+    fn a_move_never_lands_on_another_file() {
+        for plain in [false, true] {
+            let d = temp_dir(if plain {
+                "in-the-way-plain"
+            } else {
+                "in-the-way"
+            });
+            let _back = drive::that_cant(drive::Cant {
+                claim: plain,
+                link: plain,
+                ..drive::Cant::default()
+            });
+            let (a, b, c) = (
+                d.join("01-One.md"),
+                d.join("02-Two.md"),
+                d.join("03-Three.md"),
+            );
+            fs::write(&a, "one").unwrap();
+            fs::write(&b, "two").unwrap();
+            fs::write(&c, "from the phone").unwrap();
+            let e = rename_all(&[(a.clone(), b.clone()), (b.clone(), c.clone())]).unwrap_err();
+            assert_eq!(fs::read_to_string(&a).unwrap(), "one");
+            assert_eq!(fs::read_to_string(&b).unwrap(), "two");
+            assert_eq!(fs::read_to_string(&c).unwrap(), "from the phone");
+            assert_eq!(
+                short_reason(&e),
+                "there's already something called 03-Three.md there"
+            );
+            let mut names: Vec<String> = fs::read_dir(&d)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+                .filter(|n| n != ".grimoire")
+                .collect();
+            names.sort();
+            assert_eq!(names, ["01-One.md", "02-Two.md", "03-Three.md"]);
+        }
+    }
+
+    /// Another program can give a scene any name the disk takes.
+    #[test]
+    fn a_scene_with_the_longest_name_moves_and_comes_back_from_the_trash() {
+        let d = temp_dir("longest");
+        let ch = d.join("manuscript");
+        fs::create_dir_all(&ch).unwrap();
+        // 252 bytes and ".md": the most a name can be on nearly every disk.
+        let long = format!("01-{}.md", "é".repeat(124) + "e");
+        assert_eq!(long.len(), 255);
+        let (a, b) = (ch.join(&long), ch.join(long.replacen("01", "02", 1)));
+        fs::write(&a, "words").unwrap();
+        rename_all(&[(a.clone(), b.clone())]).unwrap();
+        assert_eq!(fs::read_to_string(&b).unwrap(), "words");
+        let went = trash(&d, &b).unwrap();
+        assert!(!b.exists());
+        assert_eq!(fs::read_to_string(&went).unwrap(), "words");
+        assert_eq!(
+            went.extension().unwrap(),
+            "md",
+            "still a scene in the Trash"
+        );
+        assert_eq!(restore(&d, &went).unwrap(), b, "back under its own name");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "words");
     }
 
     #[test]

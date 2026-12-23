@@ -11,11 +11,13 @@
 //! is written and the caller is handed both versions to sort out — which is
 //! the one thing a writing app must never get wrong.
 
-use crate::atomic;
+use crate::atomic::{self, Replaced};
+use crate::names;
 use anyhow::{Context, Result};
+use chrono::{DateTime, Local};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 /// What a file looked like when it was read: its size and a hash of its bytes.
 /// Size alone would miss an edit that happens to be the same length; the hash
@@ -145,31 +147,50 @@ pub fn save_guarded(path: &Path, text: &str, seen: Option<Fingerprint>) -> Resul
             change(path);
         }
     });
-    let staged = atomic::stage(path, text.as_bytes())?;
-    let saved = if let Some(expected) = seen {
-        publish_parked(path.parent().unwrap_or(Path::new(".")), path, |backup| {
-            atomic::replace_keep(&staged, path, backup)
-        })
-        .map(|backup| {
-            // A racing writer's version stays visible. Only the known baseline can go.
-            atomic::sync_parent(path);
-            if Fingerprint::read(&backup) == Some(expected) {
-                let _ = fs::remove_file(backup);
-            }
-        })
-    } else {
-        atomic::publish_new(&staged, path).map_err(anyhow::Error::from)
+    let file = atomic::real(path);
+    let at = || format!("publishing {}", path.display());
+    let Some(expected) = seen else {
+        let staged = atomic::stage(&file, text.as_bytes())?;
+        if let Err(e) = atomic::publish_new(&staged, &file) {
+            let _ = fs::remove_file(&staged);
+            return Err(e).with_context(at);
+        }
+        atomic::sync_parent(&file);
+        return Ok(SaveOutcome::Written);
     };
-    if let Err(e) = saved {
-        let _ = fs::remove_file(&staged);
-        return Err(e).with_context(|| format!("publishing {}", path.display()));
+    let same = |bytes: &[u8]| Fingerprint::of_bytes(bytes) == expected;
+    let hidden = match atomic::replace_keep(&file, text.as_bytes(), &same).with_context(at)? {
+        Replaced::Kept(hidden) => Some(hidden),
+        Replaced::Done => None,
+        Replaced::Changed => {
+            let on_disk = fs::read_to_string(path).unwrap_or_default();
+            return Ok(SaveOutcome::Conflict { on_disk });
+        }
+    };
+    #[cfg(test)]
+    JUST_SWAPPED.with(|cb| {
+        if let Some(look) = cb.take() {
+            look(path);
+        }
+    });
+    atomic::sync_parent(&file);
+    if let Some(hidden) = hidden {
+        // A racing writer's version is put on show. Only the known baseline
+        // can go, and nobody ever sees it as a second file.
+        if Fingerprint::read(&hidden) == Some(expected) {
+            let _ = fs::remove_file(hidden);
+        } else {
+            let _ = show(&hidden, path, Local::now());
+        }
     }
-    atomic::sync_parent(path);
     Ok(SaveOutcome::Written)
 }
 
 #[cfg(test)]
-thread_local! { static BEFORE_PUBLISH: std::cell::Cell<Option<fn(&Path)>> = const {std::cell::Cell::new(None)}; }
+thread_local! {
+    static BEFORE_PUBLISH: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    static JUST_SWAPPED: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+}
 
 /// Keep the losing version rather than discarding it: write it beside the
 /// scene as "The Crossing (from bazzite, 2026-09-17 15-04).md". A writer can
@@ -177,23 +198,103 @@ thread_local! { static BEFORE_PUBLISH: std::cell::Cell<Option<fn(&Path)>> = cons
 /// them.
 pub fn write_conflict_copy(path: &Path, text: &str) -> Result<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new("."));
-    park(dir, path, text)
+    park(dir, path, text.as_bytes(), Local::now())
 }
 
-/// Write `text` into `dir` under the conflict-copy name for `scene`. Two
+/// Put a version that's only in a hidden file on show beside its scene, under
+/// the conflict-copy name.
+pub(crate) fn show(hidden: &Path, scene: &Path, when: DateTime<Local>) -> Result<PathBuf> {
+    let dir = scene.parent().unwrap_or(Path::new("."));
+    if let Ok(copy) = publish_parked(dir, scene, when, |copy| atomic::publish_new(hidden, copy)) {
+        return Ok(copy);
+    }
+    // The scene is a link to another drive, and a file can't be renamed across.
+    let copy = park(dir, scene, &fs::read(hidden)?, when)?;
+    let _ = fs::remove_file(hidden);
+    Ok(copy)
+}
+
+/// What a crash or a power cut left of a save: hidden files beside their
+/// scenes. One with words that are nowhere else goes on show as a copy beside
+/// its scene, and the others are cleared away. Returns the copies.
+pub(crate) fn unhide(root: &Path, hidden: &[PathBuf], now: SystemTime) -> Vec<PathBuf> {
+    // A save takes a moment, on a slow drive a few seconds.
+    let old = Duration::from_secs(120);
+    let mut shown = Vec::new();
+    for tmp in hidden {
+        let Some((dir, scene)) = tmp.parent().zip(scene_of(tmp)) else {
+            continue;
+        };
+        let left = atomic::here_since(tmp)
+            .and_then(|since| now.duration_since(since).ok())
+            .is_some_and(|age| age > old);
+        let Some(bytes) = left.then(|| fs::read(tmp).ok()).flatten() else {
+            continue;
+        };
+        // The end of a file can come out of a power cut as zeros, or with
+        // half a letter in it.
+        let end = bytes.iter().rposition(|b| *b != 0).map_or(0, |at| at + 1);
+        let text = String::from_utf8_lossy(&bytes[..end]);
+        let text = text.trim_end_matches('\u{fffd}');
+        let known = says(&fs::read_to_string(&scene).unwrap_or_default(), text)
+            || crate::history::versions(root, &scene)
+                .iter()
+                .any(|v| says(&v.text, text));
+        if !known {
+            let when = fs::metadata(tmp).and_then(|m| m.modified()).unwrap_or(now);
+            match park(dir, &scene, text.as_bytes(), when.into()) {
+                Ok(copy) => shown.push(copy),
+                Err(_) => continue,
+            }
+        }
+        let _ = fs::remove_file(tmp);
+    }
+    shown
+}
+
+/// The scene a hidden file was to become. A long name is cut short in the
+/// hidden one, so then it's the one scene here that starts that way.
+fn scene_of(tmp: &Path) -> Option<PathBuf> {
+    let name = atomic::temp_for(tmp)?;
+    if name.ends_with(".md") {
+        return Some(tmp.with_file_name(name));
+    }
+    let mut like = fs::read_dir(tmp.parent()?).ok()?.flatten().filter(|e| {
+        let other = e.file_name().to_string_lossy().to_string();
+        other.starts_with(&name) && other.ends_with(".md")
+    });
+    match (like.next(), like.next()) {
+        (Some(only), None) => Some(only.path()),
+        _ => None,
+    }
+}
+
+/// Is every word of `part` in `whole`, in the same order? The last one may be
+/// cut short.
+fn says(whole: &str, part: &str) -> bool {
+    let mut whole = whole.split_whitespace();
+    let mut part = part.split_whitespace().peekable();
+    while let Some(word) = part.next() {
+        let last = part.peek().is_none();
+        if !whole.any(|w| w == word || (last && w.starts_with(word))) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Write these bytes into `dir` under the conflict-copy name for `scene`. Two
 /// clashes in the same minute get "… 2", "… 3": a parked version must never
 /// land on top of another one.
-fn park(dir: &Path, scene: &Path, text: &str) -> Result<PathBuf> {
+fn park(dir: &Path, scene: &Path, bytes: &[u8], when: DateTime<Local>) -> Result<PathBuf> {
     fs::create_dir_all(dir)?;
-    let staged = atomic::stage(
-        &dir.join(scene.file_name().context("missing scene name")?),
-        text.as_bytes(),
-    )?;
-    let result = publish_parked(dir, scene, |copy| atomic::publish_new(&staged, copy));
-    if result.is_err() {
-        let _ = fs::remove_file(staged);
+    let name = scene.file_name().context("missing scene name")?;
+    let staged = atomic::stage_like(&dir.join(name), bytes, scene)?;
+    let result = publish_parked(dir, scene, when, |copy| atomic::publish_new(&staged, copy));
+    if let Ok(copy) = &result {
+        atomic::sync_parent(copy);
     } else {
-        atomic::sync_parent(scene);
+        let _ = fs::remove_file(staged);
     }
     result
 }
@@ -201,29 +302,33 @@ fn park(dir: &Path, scene: &Path, text: &str) -> Result<PathBuf> {
 fn publish_parked(
     dir: &Path,
     scene: &Path,
+    when: DateTime<Local>,
     publish: impl Fn(&Path) -> std::io::Result<()>,
 ) -> Result<PathBuf> {
-    let stem = scene
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "scene".into());
-    let ext = scene
-        .extension()
-        .map(|e| e.to_string_lossy().to_string())
-        .unwrap_or_else(|| "md".into());
-    let when = chrono::Local::now().format("%Y-%m-%d %H-%M");
-    let machine = crate::resume::machine_name();
+    let part = |s: Option<&std::ffi::OsStr>, or: &str| {
+        s.map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| or.into())
+    };
+    let stem = part(scene.file_stem(), "scene");
+    let ext = part(scene.extension(), "md");
+    let machine = names::cut(&crate::resume::machine_name(), 40);
+    let from = format!(" (from {machine}, {})", when.format("%Y-%m-%d %H-%M"));
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let base = format!("{stem} (from {machine}, {when})");
-    let mut copy = dir.join(format!("{base}.{ext}"));
-    let mut n = 2;
+    // The longest name a disk takes, in bytes: 255 nearly everywhere, 143 in
+    // an encrypted home on Linux. The scene's own name may use all of it.
+    let mut room = 255;
+    let mut n = 1;
     loop {
+        let tail = match n {
+            1 => format!("{from}.{ext}"),
+            n => format!("{from} {n}.{ext}"),
+        };
+        let stem = names::cut(&stem, room.max(tail.len()) - tail.len());
+        let copy = dir.join(format!("{stem}{tail}"));
         match publish(&copy) {
             Ok(()) => return Ok(copy),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                copy = dir.join(format!("{base} {n}.{ext}"));
-                n += 1;
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidFilename && room > 143 => room = 143,
             Err(e) => return Err(e.into()),
         }
     }
@@ -235,7 +340,12 @@ fn publish_parked(
 /// book's trash instead, under the conflict-copy name: on screen, and nothing
 /// lost.
 pub fn park_in_trash(root: &Path, scene: &Path, text: &str) -> Result<PathBuf> {
-    park(&crate::project::trash_dir(root), scene, text)
+    park(
+        &crate::project::trash_dir(root),
+        scene,
+        text.as_bytes(),
+        Local::now(),
+    )
 }
 
 // ── other programs' conflict copies ─────────────────────────────────
@@ -575,6 +685,310 @@ mod tests {
             .collect();
         assert!(words.contains(&"other writing".to_owned()));
         assert!(words.contains(&"my writing".to_owned()));
+    }
+
+    use crate::atomic::drive::{self, Cant};
+
+    /// What anyone looking at the folder sees, sorted: a sync app, Obsidian,
+    /// a second Grimoire.
+    fn on_show(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| !n.starts_with('.'))
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn all(dir: &Path) -> usize {
+        fs::read_dir(dir).unwrap().count()
+    }
+
+    /// Drives that can't trade two files in one step, from the ones that only
+    /// miss that (exFAT, SMB) to the ones with no hard links either.
+    fn plain_drives() -> [(&'static str, Cant); 3] {
+        let cant = Cant::default();
+        [
+            ("no swap", Cant { swap: true, ..cant }),
+            (
+                "no claim",
+                Cant {
+                    swap: true,
+                    claim: true,
+                    ..cant
+                },
+            ),
+            (
+                "no links",
+                Cant {
+                    swap: true,
+                    claim: true,
+                    link: true,
+                    ..cant
+                },
+            ),
+        ]
+    }
+
+    /// Every save used to put the version before it on show as "scene (from
+    /// this-computer, …).md" for a moment: long enough for a sync app to
+    /// upload it, and it stayed when the power went.
+    #[test]
+    fn a_save_never_shows_a_second_file() {
+        let d = scratch("noshow");
+        let f = d.join("scene.md");
+        fs::write(&f, "morning").unwrap();
+        JUST_SWAPPED.with(|cb| {
+            cb.set(Some(|p| {
+                assert_eq!(on_show(p.parent().unwrap()), ["scene.md"]);
+                assert_eq!(fs::read_to_string(p).unwrap(), "evening");
+            }))
+        });
+        let seen = Fingerprint::read(&f);
+        assert_eq!(
+            save_guarded(&f, "evening", seen).unwrap(),
+            SaveOutcome::Written
+        );
+        assert!(JUST_SWAPPED.with(|cb| cb.take()).is_none(), "it looked");
+        assert_eq!(all(&d), 1);
+    }
+
+    #[test]
+    fn a_save_works_on_a_drive_that_cant_swap_files() {
+        for (what, cant) in plain_drives() {
+            let d = scratch("plain-drive");
+            let f = d.join("scene.md");
+            let _back = drive::that_cant(cant);
+            let mut seen = None;
+            for text in ["first", "second", "third"] {
+                let out = save_guarded(&f, text, seen).unwrap_or_else(|e| panic!("{what}: {e:#}"));
+                assert_eq!(out, SaveOutcome::Written, "{what}");
+                assert_eq!(fs::read_to_string(&f).unwrap(), text, "{what}");
+                assert_eq!(all(&d), 1, "{what}: {:?}", on_show(&d));
+                seen = Some(Fingerprint::of(text));
+            }
+        }
+    }
+
+    /// Someone else's save lands between the check and ours, on a drive that
+    /// can't swap: their words and ours both survive.
+    #[test]
+    fn a_race_on_a_plain_drive_keeps_both_versions() {
+        for (what, cant) in plain_drives() {
+            let d = scratch("plain-race");
+            let f = d.join("scene.md");
+            fs::write(&f, "start").unwrap();
+            let seen = Fingerprint::read(&f);
+            let _back = drive::that_cant(cant);
+            BEFORE_PUBLISH.with(|cb| cb.set(Some(|p| fs::write(p, "other writing").unwrap())));
+            let out =
+                save_guarded(&f, "my writing", seen).unwrap_or_else(|e| panic!("{what}: {e:#}"));
+            let words: Vec<_> = fs::read_dir(&d)
+                .unwrap()
+                .flatten()
+                .filter_map(|e| fs::read_to_string(e.path()).ok())
+                .collect();
+            assert!(words.contains(&"other writing".to_owned()), "{what}");
+            assert!(
+                words.contains(&"my writing".to_owned())
+                    || matches!(out, SaveOutcome::Conflict { .. }),
+                "{what}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_scene_with_the_longest_name_saves_and_parks() {
+        let d = scratch("longest");
+        let f = d.join(format!(
+            "{}.md",
+            "a very long title ".repeat(20).get(..252).unwrap()
+        ));
+        fs::write(&f, "theirs").unwrap();
+        let seen = Fingerprint::read(&f);
+        assert_eq!(
+            save_guarded(&f, "mine", seen).unwrap(),
+            SaveOutcome::Written
+        );
+        let a = write_conflict_copy(&f, "parked").unwrap();
+        let b = write_conflict_copy(&f, "parked too").unwrap();
+        assert_ne!(a, b);
+        for (copy, text) in [(&a, "parked"), (&b, "parked too")] {
+            assert_eq!(fs::read_to_string(copy).unwrap(), text);
+            assert!(is_conflict_copy(copy), "{}", copy.display());
+        }
+        assert_eq!(all(&d), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_scene_saves_into_the_real_file() {
+        let d = scratch("linked");
+        fs::create_dir_all(d.join("shared")).unwrap();
+        fs::create_dir_all(d.join("book")).unwrap();
+        fs::write(d.join("shared/scene.md"), "old").unwrap();
+        let link = d.join("book/scene.md");
+        std::os::unix::fs::symlink("../shared/scene.md", &link).unwrap();
+        let seen = Fingerprint::read(&link);
+        save_guarded(&link, "new", seen).unwrap();
+        assert!(link.symlink_metadata().unwrap().is_symlink());
+        assert_eq!(
+            fs::read_to_string(d.join("shared/scene.md")).unwrap(),
+            "new"
+        );
+        // And a race is parked in the book, where the writer sees it.
+        BEFORE_PUBLISH.with(|cb| cb.set(Some(|p| fs::write(p, "other writing").unwrap())));
+        save_guarded(&link, "newer", Some(Fingerprint::of("new"))).unwrap();
+        assert_eq!(fs::read_to_string(&link).unwrap(), "newer");
+        assert_eq!(on_show(&d.join("book")).len(), 2, "the scene and the copy");
+        assert_eq!(all(&d.join("shared")), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_of_a_private_scene_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = scratch("private");
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        for want in [0o600, 0o640, 0o644] {
+            let f = d.join(format!("scene-{want:o}.md"));
+            fs::write(&f, "words").unwrap();
+            fs::set_permissions(&f, fs::Permissions::from_mode(want)).unwrap();
+            let copy = write_conflict_copy(&f, "other words").unwrap();
+            assert_eq!(mode(&copy), want, "the copy is as open as the scene");
+        }
+    }
+
+    /// A book with one scene, and a file that a save left hidden beside it.
+    fn cut_short(tag: &str, scene: &str, name: &str, hidden: &[u8]) -> (PathBuf, PathBuf, PathBuf) {
+        let root = scratch(tag);
+        let ch = root.join("manuscript");
+        fs::create_dir_all(&ch).unwrap();
+        let f = ch.join("01-Gravel.md");
+        fs::write(&f, scene).unwrap();
+        let left = ch.join(name);
+        fs::write(&left, hidden).unwrap();
+        (root, f, left)
+    }
+
+    fn later(minutes: u64) -> std::time::SystemTime {
+        std::time::SystemTime::now() + std::time::Duration::from_secs(minutes * 60)
+    }
+
+    /// The lights go out between the writing of a save and its rename: the
+    /// newest words are in the hidden file and nowhere else.
+    #[test]
+    fn words_from_a_save_cut_short_come_back() {
+        let old = "---\ntitle: Gravel\n---\n\nThe lot was empty.\n";
+        let new = "---\ntitle: Gravel\n---\n\nThe lot was empty. Then it wasn't.\n";
+        for name in [
+            ".~lock.01-Gravel.md.4242.7.tmp",
+            ".~lock.01-Gravel.md.4242.tmp",
+            ".01-Gravel.md.saving",
+        ] {
+            let (root, f, left) = cut_short("cut-short", old, name, new.as_bytes());
+            let back = crate::project::restore_stranded_at(&root, later(5));
+            assert_eq!(back.len(), 1, "{name}: {back:?}");
+            assert_eq!(fs::read_to_string(&back[0]).unwrap(), new);
+            assert_eq!(
+                fs::read_to_string(&f).unwrap(),
+                old,
+                "the scene stays as it is"
+            );
+            assert!(!left.exists());
+            let shown = back[0].file_name().unwrap().to_string_lossy().to_string();
+            assert!(shown.starts_with("01-Gravel (from "), "{shown}");
+            assert!(crate::project::restore_stranded_at(&root, later(5)).is_empty());
+        }
+    }
+
+    /// What a cut can do to the end of a file: zeros, half a letter, half a
+    /// word. What's readable is brought back as text that opens.
+    #[test]
+    fn a_save_cut_in_the_middle_of_a_letter_still_opens() {
+        let mut half = "The lot was empty. Then a caf\u{e9}".as_bytes().to_vec();
+        half.pop();
+        half.extend([0; 40]);
+        let name = ".~lock.01-Gravel.md.4242.7.tmp";
+        let (root, _, _) = cut_short("half", "The lot was empty.\n", name, &half);
+        let back = crate::project::restore_stranded_at(&root, later(5));
+        assert_eq!(back.len(), 1);
+        assert_eq!(
+            fs::read_to_string(&back[0]).unwrap(),
+            "The lot was empty. Then a caf"
+        );
+    }
+
+    /// Nothing to show when every word is in the scene or its history.
+    #[test]
+    fn a_leftover_with_nothing_new_is_cleared_away() {
+        let scene = "The lot was empty. Then it wasn't. Rain.\n";
+        let name = ".~lock.01-Gravel.md.4242.7.tmp";
+        for (what, hidden) in [
+            ("the same", scene.as_bytes()),
+            ("less", b"The lot was empty. Rain.\n"),
+            ("cut in a word", b"The lot was empty. Then it was"),
+            ("nothing", b""),
+            ("zeros", &[0; 64]),
+        ] {
+            let (root, f, left) = cut_short("nothing-new", scene, name, hidden);
+            assert!(
+                crate::project::restore_stranded_at(&root, later(5)).is_empty(),
+                "{what}"
+            );
+            assert!(!left.exists(), "{what}");
+            assert_eq!(fs::read_to_string(&f).unwrap(), scene);
+            assert_eq!(
+                fs::read_dir(f.parent().unwrap()).unwrap().count(),
+                1,
+                "{what}"
+            );
+        }
+        let (root, f, left) = cut_short("in-history", "All new.\n", name, scene.as_bytes());
+        crate::history::snapshot(&root, &f, scene, None).unwrap();
+        assert!(crate::project::restore_stranded_at(&root, later(5)).is_empty());
+        assert!(!left.exists(), "it's in the scene's history");
+    }
+
+    /// Another window's save is under way for a moment. That's its own.
+    #[test]
+    fn a_save_under_way_in_another_window_is_left_alone() {
+        let name = ".~lock.01-Gravel.md.4242.7.tmp";
+        let (root, f, left) = cut_short("under-way", "Old.\n", name, b"New words.\n");
+        assert!(crate::project::restore_stranded(&root).is_empty());
+        assert!(left.exists());
+        assert_eq!(fs::read_to_string(&f).unwrap(), "Old.\n");
+    }
+
+    /// A long name is cut short in the hidden one. The scene is still found.
+    #[test]
+    fn a_save_cut_short_is_brought_back_beside_a_scene_with_a_long_name() {
+        let root = scratch("cut-long");
+        let ch = root.join("manuscript");
+        fs::create_dir_all(&ch).unwrap();
+        let f = ch.join(format!("01-{}.md", "é".repeat(124)));
+        fs::write(&f, "Old.\n").unwrap();
+        fs::write(atomic::temp_path(&f), "New words.\n").unwrap();
+        let back = crate::project::restore_stranded_at(&root, later(5));
+        assert_eq!(back.len(), 1);
+        assert_eq!(fs::read_to_string(&back[0]).unwrap(), "New words.\n");
+        assert_eq!(back[0].extension().unwrap(), "md");
+    }
+
+    /// Grimoire's own files at the top of a book are made again when they're
+    /// needed; a copy of one is nothing to show.
+    #[test]
+    fn a_leftover_of_the_books_own_files_is_not_shown() {
+        let root = scratch("own-files");
+        fs::write(root.join("project.md"), "# Old\n").unwrap();
+        fs::write(root.join(".~lock.project.md.4242.7.tmp"), "# New words\n").unwrap();
+        assert!(crate::project::restore_stranded_at(&root, later(5)).is_empty());
+        assert_eq!(
+            fs::read_to_string(root.join("project.md")).unwrap(),
+            "# Old\n"
+        );
     }
 
     #[test]

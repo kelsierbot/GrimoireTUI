@@ -215,7 +215,7 @@ fn save_copy_with_limit(
         .unwrap_or_else(|| name.clone());
 
     let files = files_of(root)?;
-    let tmp = crate::atomic::stage(&into.join(&basename), &[])?;
+    let tmp = crate::atomic::stage_like(&into.join(&basename), &[], &root.join("novel.toml"))?;
     let result = (|| -> Result<()> {
         let out = fs::OpenOptions::new().write(true).open(&tmp)?;
         let mut z = zip::ZipWriter::new(std::io::BufWriter::new(out));
@@ -247,7 +247,7 @@ fn save_copy_with_limit(
         }
         let mut w = z.finish()?;
         w.flush()?;
-        w.get_ref().sync_all()?;
+        crate::atomic::flush(w.get_ref())?;
         Ok(())
     })();
     if let Err(e) = result {
@@ -411,7 +411,7 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
             if std::io::copy(&mut (&mut e).take(size + 1), &mut dest)? != size {
                 bail!("incomplete archive entry");
             }
-            dest.sync_all()?;
+            crate::atomic::flush(&dest)?;
         }
         if !is_book(&staging) {
             bail!(not_ours());
@@ -468,6 +468,22 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// A book that only its writer may read stays that way as a copy.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_of_a_private_book_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("private");
+        let root = book(&d, "Ash");
+        let day = day();
+        for want in [0o600, 0o644] {
+            fs::set_permissions(root.join("novel.toml"), fs::Permissions::from_mode(want)).unwrap();
+            let copy = save_copy(&root, "Ash", &d.join("copies"), day).unwrap();
+            let mode = fs::metadata(copy).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, want, "as open as the book");
+        }
     }
 
     fn book(dir: &Path, name: &str) -> PathBuf {
