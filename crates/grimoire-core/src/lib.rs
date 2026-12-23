@@ -38,3 +38,4 @@ pub mod submission;
 pub mod sync;
 pub mod titles;
 pub mod typeset;
+mod walk;

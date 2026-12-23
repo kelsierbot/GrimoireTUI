@@ -18,6 +18,7 @@
 use crate::novel_toml::{self, Setting};
 use crate::submission::{Choice, Contact, Manuscript};
 use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
+use crate::walk::Trail;
 use crate::{atomic, names};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
@@ -730,6 +731,7 @@ impl Project {
         // inflating the wordcount. The trash is last,
         // and folded: what's been deleted is still on screen, so nothing ever
         // simply disappears, but it counts for nothing and compiles into nothing.
+        let mut trail = Trail::from(root);
         for area in Area::ordered(&p.meta) {
             let path = area.path(root);
             if area == Area::Format {
@@ -739,7 +741,7 @@ impl Project {
                 }
                 continue;
             }
-            if !path.is_dir() {
+            if !path.is_dir() || !trail.enter(&path) {
                 continue;
             }
             let idx = p.push(Node {
@@ -766,7 +768,8 @@ impl Project {
                 copy_of: None,
                 disk: DiskState::default(),
             });
-            let kids = p.scan(idx, &path, 1, area);
+            let kids = p.scan(idx, &path, 1, area, &mut trail);
+            trail.leave();
             p.nodes[idx].children = kids;
             p.roots.push(idx);
         }
@@ -826,7 +829,14 @@ impl Project {
     /// that can't be read becomes a row that says so rather than stopping the
     /// book opening: an online-only file with no connection is a normal thing
     /// to have in a synced book.
-    fn scan(&mut self, at: usize, dir: &Path, depth: usize, area: Area) -> Vec<usize> {
+    fn scan(
+        &mut self,
+        at: usize,
+        dir: &Path,
+        depth: usize,
+        area: Area,
+        trail: &mut Trail,
+    ) -> Vec<usize> {
         let rd = match fs::read_dir(dir) {
             Ok(rd) => rd,
             Err(e) => {
@@ -875,6 +885,9 @@ impl Project {
             if stub {
                 out.push(self.placeholder(&path, depth, area, Unavailable::icloud(), None));
             } else if path.is_dir() {
+                if !trail.enter(&path) {
+                    continue;
+                }
                 let idx = self.push(Node {
                     kind: Kind::Container,
                     area,
@@ -903,7 +916,8 @@ impl Project {
                     copy_of: None,
                     disk: DiskState::default(),
                 });
-                let kids = self.scan(idx, &path, depth + 1, area);
+                let kids = self.scan(idx, &path, depth + 1, area, trail);
+                trail.leave();
                 self.nodes[idx].children = kids;
                 out.push(idx);
             } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
@@ -1346,6 +1360,7 @@ impl Project {
             return false;
         }
         let mut on_disk = std::collections::BTreeSet::new();
+        let mut trail = Trail::from(&self.root);
         for area in Area::ordered(&self.meta) {
             let path = area.path(&self.root);
             if area == Area::Format {
@@ -1354,9 +1369,10 @@ impl Project {
                 }
                 continue;
             }
-            if path.is_dir() {
+            if path.is_dir() && trail.enter(&path) {
                 on_disk.insert(path.clone());
-                list_tree(&path, &mut on_disk);
+                list_tree(&path, &mut on_disk, &mut trail);
+                trail.leave();
             }
         }
         let in_tree: std::collections::BTreeSet<PathBuf> =
@@ -1371,7 +1387,7 @@ impl Project {
 
 /// Every folder and `.md` file under `dir`, as [`Project::load`] would read
 /// them (hidden names skipped).
-fn list_tree(dir: &Path, out: &mut std::collections::BTreeSet<PathBuf>) {
+fn list_tree(dir: &Path, out: &mut std::collections::BTreeSet<PathBuf>, trail: &mut Trail) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         if let Some(real) = icloud_stub_for(&e.path()) {
@@ -1385,8 +1401,11 @@ fn list_tree(dir: &Path, out: &mut std::collections::BTreeSet<PathBuf>) {
         }
         let path = e.path();
         if path.is_dir() {
-            out.insert(path.clone());
-            list_tree(&path, out);
+            if trail.enter(&path) {
+                out.insert(path.clone());
+                list_tree(&path, out, trail);
+                trail.leave();
+            }
         } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
             out.insert(path);
         }
