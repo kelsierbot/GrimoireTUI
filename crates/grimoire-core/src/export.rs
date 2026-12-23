@@ -146,6 +146,9 @@ pub struct Exported {
     pub tks: Vec<String>,
     /// Scenes, chapters and parts left out because nothing was written in them.
     pub empty: usize,
+    /// Files of an earlier export that somebody worked in, where they are
+    /// now. See [`crate::made`].
+    pub kept: Vec<PathBuf>,
     /// The PDF couldn't be made, and why. The other files were still written.
     pub pdf_error: Option<String>,
     /// Anything else worth saying about what was (or wasn't) written, e.g.
@@ -203,9 +206,10 @@ pub fn export(p: &Project, opts: &ExportOptions) -> Result<Exported> {
     let manuscript = manuscript_stem(&book, opts.parts.is_some(), opts.scope);
 
     let mut files = Vec::new();
+    let mut kept = Vec::new();
     let mut put = |name: &str, bytes: &[u8]| -> Result<PathBuf> {
         let path = dir.join(name);
-        crate::atomic::write(&path, bytes)?;
+        kept.extend(crate::made::put(&p.root, &path, bytes)?);
         files.push(path.clone());
         Ok(path)
     };
@@ -215,16 +219,20 @@ pub fn export(p: &Project, opts: &ExportOptions) -> Result<Exported> {
         if opts.pdf {
             match crate::pdf::find() {
                 None => pdf_error = Some(crate::pdf::HOW_TO_GET.to_string()),
-                Some(office) => match crate::pdf::convert(&office, &docx_path) {
-                    Ok(pdf) => files.push(pdf),
-                    Err(e) => pdf_error = Some(format!("{e:#}")),
-                },
+                Some(office) => {
+                    let old = docx_path.with_extension("pdf");
+                    kept.extend(crate::made::step_aside(&p.root, &old)?);
+                    match crate::pdf::convert(&office, &docx_path) {
+                        Ok(pdf) => files.push(pdf),
+                        Err(e) => pdf_error = Some(format!("{e:#}")),
+                    }
+                }
             }
         }
     }
     let mut put = |name: &str, bytes: &[u8]| -> Result<()> {
         let path = dir.join(name);
-        crate::atomic::write(&path, bytes)?;
+        kept.extend(crate::made::put(&p.root, &path, bytes)?);
         files.push(path);
         Ok(())
     };
@@ -258,10 +266,13 @@ pub fn export(p: &Project, opts: &ExportOptions) -> Result<Exported> {
         // Named like the manuscript: `Marlowe_The-Salt-Archive_Paperback`.
         let paper = manuscript.replacen("_Manuscript", "_Paperback", 1);
         let docx_path = dir.join(format!("{paper}.docx"));
-        crate::atomic::write(&docx_path, &docx_bytes)?;
+        kept.extend(crate::made::put(&p.root, &docx_path, &docx_bytes)?);
         files.push(docx_path.clone());
         let pdf_path = docx_path.with_extension("pdf");
         if opts.paperback_pdf {
+            if crate::pdf::find().is_some() {
+                kept.extend(crate::made::step_aside(&p.root, &pdf_path)?);
+            }
             match crate::export_print::to_pdf(&document, &pdf_path) {
                 Ok(pdf) => files.push(pdf),
                 Err(e) => notes.push(format!("{e:#}")),
@@ -279,6 +290,7 @@ pub fn export(p: &Project, opts: &ExportOptions) -> Result<Exported> {
         pages: pages(&book),
         tks: book.tks.clone(),
         empty: book.empty,
+        kept,
         pdf_error,
         notes,
         paperback_document,
@@ -3538,6 +3550,85 @@ mod tests {
         assert_eq!(fs::read_to_string(&c.path).unwrap(), expected);
         assert_eq!((c.words, c.chapters, c.scenes, c.skipped), (33, 3, 4, 1));
         assert_eq!(markdown(&book(&p, None, Scope::Whole).unwrap()), expected);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// What an editor wrote in the exported file is somebody's work.
+    #[test]
+    fn a_file_somebody_worked_in_steps_aside() {
+        let d = book_dir("worked-in");
+        let p = Project::load(&d).unwrap();
+        let opts = ExportOptions {
+            markdown: true,
+            ..Default::default()
+        };
+        let everything = || -> Vec<(String, Vec<u8>)> {
+            let mut all: Vec<_> = fs::read_dir(d.join("exports"))
+                .unwrap()
+                .chain(fs::read_dir(&d).unwrap())
+                .map(|e| e.unwrap().path())
+                .filter(|f| f.is_file())
+                .map(|f| {
+                    let name = f.file_name().unwrap().to_string_lossy().to_string();
+                    (name, fs::read(&f).unwrap())
+                })
+                .collect();
+            all.sort();
+            all
+        };
+        let made = export(&p, &opts).unwrap().files;
+        let map = crate::manuscript::compile(&p).unwrap().path;
+        for (n, file) in made.iter().chain([&map]).enumerate() {
+            fs::write(file, format!("Comment {n}: cut the lamp.")).unwrap();
+        }
+        let kept = export(&p, &opts).unwrap().kept;
+        assert_eq!(kept.len(), made.len());
+        let day = chrono::Local::now().format("%Y-%m-%d");
+        let aside = |file: &Path| {
+            let (stem, ext) = (file.file_stem().unwrap(), file.extension().unwrap());
+            let (stem, ext) = (stem.to_string_lossy(), ext.to_string_lossy());
+            file.with_file_name(format!("{stem} (changed {day}).{ext}"))
+        };
+        assert_eq!(kept, made.iter().map(|f| aside(f)).collect::<Vec<_>>());
+        let c = crate::manuscript::compile(&p).unwrap();
+        assert_eq!((&c.path, c.kept), (&map, Some(aside(&map))));
+        for n in 0..=made.len() {
+            let words = format!("Comment {n}: cut the lamp.");
+            assert!(
+                everything().iter().any(|(_, b)| b == words.as_bytes()),
+                "gone: {words}"
+            );
+        }
+        // As Grimoire left them now, so they're made new in their place.
+        let all = everything();
+        let rewritten = |words: &str| {
+            let scene = "manuscript/01-Act-One/01-Chapter-One/01-Scene-One.md";
+            fs::write(d.join(scene), words).unwrap();
+            Project::load(&d).unwrap()
+        };
+        let p = rewritten("Other words now.\n");
+        assert_eq!(export(&p, &opts).unwrap().kept, Vec::<PathBuf>::new());
+        assert_eq!(crate::manuscript::compile(&p).unwrap().kept, None);
+        let now = everything();
+        let names = |all: &[(String, Vec<u8>)]| all.iter().map(|f| f.0.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&now), names(&all), "nothing more in the folder");
+        assert_ne!(now, all);
+        // Changed twice on one day; and a list that is gone keeps them all.
+        fs::write(&map, "Once more.").unwrap();
+        let again = crate::manuscript::compile(&p).unwrap().kept.unwrap();
+        assert!(
+            again
+                .to_string_lossy()
+                .ends_with(&format!("(changed {day}, 2).md"))
+        );
+        assert_eq!(fs::read_to_string(again).unwrap(), "Once more.");
+        fs::remove_file(d.join(".grimoire/made.txt")).unwrap();
+        // (Word files and ebooks have the time in them, this one hasn't.)
+        let same = crate::manuscript::compile(&p).unwrap();
+        assert_eq!(same.kept, None, "nothing new in it");
+        fs::remove_file(d.join(".grimoire/made.txt")).unwrap();
+        let p = rewritten("And other words again.\n");
+        assert_eq!(export(&p, &opts).unwrap().kept.len(), made.len());
         fs::remove_dir_all(&d).unwrap();
     }
 

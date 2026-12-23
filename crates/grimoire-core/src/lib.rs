@@ -21,6 +21,7 @@ mod front;
 pub mod history;
 pub mod import;
 pub mod letters;
+pub mod made;
 pub mod manuscript;
 mod moving;
 pub mod names;

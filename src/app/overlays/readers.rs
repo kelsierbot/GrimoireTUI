@@ -7,7 +7,7 @@ use crate::text::{count, pad, size, tail, thousands, width};
 use grimoire_core::export::{ExportOptions, Scope};
 use grimoire_core::export_print::Trim;
 use grimoire_core::project::EbookMeta;
-use grimoire_core::{export, export_print, manuscript, pdf};
+use grimoire_core::{export, export_print, made, manuscript, pdf};
 
 const FORMATS: usize = 5;
 const PDF: usize = 1;
@@ -378,6 +378,10 @@ impl App {
             Err(e) => return vec![format!("couldn't export: {e}")],
         };
         let mut lines: Vec<String> = done.files.iter().map(|f| self.made(f)).collect();
+        // One that somebody worked in since the last export stays.
+        let mut kept = done.kept.clone();
+        let root = self.project.root.clone();
+        let mut make_room = |pdf: &Path| kept.extend(made::step_aside(&root, pdf).ok().flatten());
         // The PDFs LibreOffice makes, off the main thread: the manuscript's
         // from its DOCX, the paperback's from its layout.
         let mut jobs: Vec<PdfJob> = Vec::new();
@@ -388,12 +392,14 @@ impl App {
                     && !f.to_string_lossy().ends_with("_Paperback.docx")
             });
             if let (Some(office), Some(docx)) = (office.clone(), docx.cloned()) {
+                make_room(&docx.with_extension("pdf"));
                 jobs.push(("PDF", Box::new(move || pdf::convert(&office, &docx))));
             }
         }
         if let Some((document, path)) = done.paperback_document.clone()
             && office.is_some()
         {
+            make_room(&path);
             jobs.push((
                 "paperback PDF",
                 Box::new(move || export_print::to_pdf(&document, &path)),
@@ -406,6 +412,7 @@ impl App {
                     .into(),
             );
         }
+        lines.extend(kept.iter().map(|old| made::kept_line(old)));
         lines.extend(done.notes.iter().cloned());
         if !jobs.is_empty() {
             for (label, _) in &jobs {

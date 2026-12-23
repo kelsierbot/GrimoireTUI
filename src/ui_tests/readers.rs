@@ -95,6 +95,39 @@ fn export_says_what_tks_are_left_before_it_writes_anything() {
     assert!(d.root.join("exports").exists());
 }
 
+/// The last export has an editor's comments in it. It stays, and the box
+/// says where.
+#[test]
+fn an_export_somebody_wrote_in_is_kept_and_the_box_says_so() {
+    let mut d = export_desk("wrote-in", "She took the lamp.");
+    d.typed("x");
+    assert!(d.shows("Done.") && !d.shows("it's kept"));
+    let words = || -> Vec<PathBuf> {
+        let mut all: Vec<_> = fs::read_dir(d.root.join("exports"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|f| f.extension().is_some_and(|x| x == "docx"))
+            .collect();
+        all.sort();
+        all
+    };
+    let docx = words().remove(0);
+    fs::write(&docx, "Cut the lamp.").unwrap();
+    let before = words().len();
+    d.key(KeyCode::Esc);
+    d.app.open_export();
+    d.resize(80, 24);
+    d.typed("x");
+    assert!(d.shows("it's kept"), "{}", d.screen());
+    assert!(d.shows("(changed "), "{}", d.screen());
+    let all: Vec<_> = fs::read_dir(d.root.join("exports"))
+        .unwrap()
+        .map(|e| fs::read(e.unwrap().path()).unwrap())
+        .collect();
+    assert_eq!(all.iter().filter(|b| *b == b"Cut the lamp.").count(), 1);
+    assert_eq!(before, 1);
+}
+
 #[test]
 fn t_goes_from_the_word_about_tks_to_where_they_are() {
     let mut d = export_desk("tk-show", "She took the TK from her coat.");

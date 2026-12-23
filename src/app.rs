@@ -4935,6 +4935,9 @@ impl App {
                     c.words,
                     c.path.file_name().unwrap_or_default().to_string_lossy()
                 );
+                if let Some(old) = &c.kept {
+                    self.msg = format!("{} · {}", self.msg, grimoire_core::made::kept_line(old));
+                }
             }
             Err(e) => self.msg = format!("compile failed: {e}"),
         }

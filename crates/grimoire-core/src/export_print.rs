@@ -1476,7 +1476,7 @@ fn convert(cmd: &[String], stage: &Path, src: &Path, pdf: &Path) -> Result<PathB
         bail!("no PDF: LibreOffice couldn't lay out the paperback");
     }
     let bytes = std::fs::read(&made).context("reading the PDF")?;
-    crate::atomic::write(pdf, &bytes)?;
+    crate::made::put(crate::made::book_of(pdf), pdf, &bytes)?;
     Ok(pdf.to_path_buf())
 }
 

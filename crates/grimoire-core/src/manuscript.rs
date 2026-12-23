@@ -372,6 +372,8 @@ pub struct Compiled {
     pub chapters: usize,
     pub scenes: usize,
     pub skipped: usize,
+    /// The last one, if somebody worked in it. See [`crate::made`].
+    pub kept: Option<PathBuf>,
 }
 
 /// Assemble the draft into one Markdown file in standard manuscript shape.
@@ -386,7 +388,7 @@ pub fn compile(p: &Project) -> Result<Compiled> {
     let path = p
         .root
         .join(format!("{}-manuscript.md", crate::export::slug(book.name)));
-    crate::atomic::write_text(&path, &crate::export::markdown(&book))?;
+    let kept = crate::made::put(&p.root, &path, crate::export::markdown(&book).as_bytes())?;
 
     Ok(Compiled {
         path,
@@ -394,6 +396,7 @@ pub fn compile(p: &Project) -> Result<Compiled> {
         chapters: book.chapters,
         scenes: book.scenes,
         skipped: book.skipped,
+        kept,
     })
 }
 
