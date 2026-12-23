@@ -21,7 +21,7 @@ mod conflicts;
 mod details;
 mod find;
 mod help;
-mod kept;
+pub(crate) mod kept;
 mod kit;
 mod line;
 mod looks;

@@ -50,7 +50,7 @@ pub struct Plan {
 }
 
 /// Which section the selection sits in. Nothing is made in the trash or in
-/// Novel Format, so those make things in the manuscript.
+/// How this book works, so those make things in the manuscript.
 fn area(p: &Project, sel: Option<usize>) -> Area {
     match sel.map(|i| p.nodes[i].area) {
         Some(Area::Trash | Area::Format) | None => Area::Manuscript,

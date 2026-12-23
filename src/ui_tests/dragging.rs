@@ -304,3 +304,112 @@ fn an_undo_that_stops_half_way_leaves_the_book_as_it_was() {
     d.app.reload_tree().unwrap();
     assert_eq!(d.manuscript(), moved);
 }
+
+/// Where a row is on the screen now.
+fn on_row(d: &Desk, title: &str) -> (u16, u16) {
+    let r = d.app.rect_tree;
+    (r.x + 4, r.y + (d.row_of(title) - d.app.tree_scroll) as u16)
+}
+
+#[test]
+fn a_chapter_opens_when_the_button_goes_up_not_while_its_dragged() {
+    let mut d = chapters("drag-fold", &TWO_PARTS);
+    d.open_all();
+    let open = |d: &Desk, title: &str| {
+        let i = d.app.visible[d.row_of(title)];
+        d.app.project.nodes[i].expanded
+    };
+    let rows = d.app.visible.len();
+    let (x, y) = on_row(&d, "One");
+    d.app.on_click(x, y);
+    d.draw();
+    assert_eq!(d.app.visible.len(), rows, "no row moves under the hand");
+    // A drag that comes back to its own row was no click.
+    let (_, away) = on_row(&d, "Two");
+    d.app.on_drag(x, away);
+    d.app.on_drag(x, y);
+    d.app.drop_tree_drag();
+    assert!(open(&d, "One"), "{}", d.screen());
+    // A click is: press, and let go.
+    d.click(x, y);
+    assert!(!open(&d, "One") && d.app.visible.len() < rows);
+    d.click(x, y);
+    assert!(open(&d, "One") && d.app.visible.len() == rows);
+}
+
+#[test]
+fn a_row_held_at_the_edge_takes_the_outline_along() {
+    let files: Vec<String> = (1..=60).map(|n| format!("01-One/{n:02}-S{n}.md")).collect();
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let mut d = chapters("drag-edge", &files);
+    d.open_all();
+    d.resize(120, 30);
+    let r = d.app.rect_tree;
+    assert!(d.app.visible.len() > r.height as usize + 10);
+    let (x, y) = on_row(&d, "S1");
+    d.app.on_click(x, y);
+    d.app.on_drag(x, y + 1);
+    let still = d.app.tree_scroll;
+    d.app.tick_drag();
+    assert_eq!(d.app.tree_scroll, still, "only at the edge");
+    // Held below the last row, the outline goes on until the end of the book.
+    d.app.on_drag(x, r.y + r.height + 2);
+    for _ in 0..200 {
+        d.app.tick_drag();
+        d.draw();
+    }
+    let bottom = d.app.visible.len() - r.height as usize;
+    assert_eq!(d.app.tree_scroll, bottom, "to the end, and not past it");
+    let (_, to) = on_row(&d, "S60");
+    d.app.on_drag(x, to);
+    d.app.drop_tree_drag();
+    d.draw();
+    let order = d.manuscript();
+    let one = order.iter().find(|l| l.starts_with("One:")).unwrap();
+    assert!(one.ends_with("S59 S60 S1"), "{one}");
+    // And back up again.
+    let (x, y) = on_row(&d, "S1");
+    d.app.on_click(x, y);
+    d.app.on_drag(x, r.y);
+    for _ in 0..200 {
+        d.app.tick_drag();
+        d.draw();
+    }
+    assert_eq!(d.app.tree_scroll, 0);
+    let (_, to) = on_row(&d, "S2");
+    d.app.on_drag(x, to);
+    d.app.drop_tree_drag();
+    let order = d.manuscript();
+    let one = order.iter().find(|l| l.starts_with("One:")).unwrap();
+    assert!(one.starts_with("One: S1 S2 S3"), "{one}");
+}
+
+#[test]
+fn only_a_row_that_takes_the_drop_is_marked() {
+    let mut d = chapters("drag-mark", &TWO_PARTS);
+    d.open_all();
+    let marked = |d: &Desk, title: &str| {
+        let (x, y) = on_row(d, title);
+        let cell = &d.term.backend().buffer()[(x + 6, y)];
+        cell.modifier.contains(Modifier::UNDERLINED)
+    };
+    let (x, y) = on_row(&d, "A");
+    d.app.on_click(x, y);
+    let (_, to) = on_row(&d, "C");
+    d.app.on_drag(x, to);
+    d.draw();
+    assert!(marked(&d, "C"), "{}", d.screen());
+    // A scene of the story has no place among the characters.
+    let notebook = d
+        .app
+        .project
+        .roots
+        .iter()
+        .find(|&&r| !d.app.project.nodes[r].in_manuscript);
+    let title = d.app.project.nodes[*notebook.unwrap()].title.clone();
+    let (_, to) = on_row(&d, &title);
+    d.app.on_drag(x, to);
+    d.draw();
+    assert!(!marked(&d, &title), "{}", d.screen());
+    d.app.tree_drag = None;
+}

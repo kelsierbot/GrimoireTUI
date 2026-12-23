@@ -155,8 +155,11 @@ impl App {
         if let Some(what) = self.under(x, y) {
             return self.act(what);
         }
-        // A box on top: a click mustn't reach the panes under it.
-        if !matches!(self.overlay, Overlay::None | Overlay::Spelling { .. }) {
+        // A box on top: a click mustn't reach the panes under it. Nor is
+        // there a desk while a book that was moved doesn't open.
+        if !matches!(self.overlay, Overlay::None | Overlay::Spelling { .. })
+            || self.moved_book.is_some()
+        {
             return None;
         }
         self.click_pane(x, y);
@@ -172,13 +175,11 @@ impl App {
                 self.tree_drag = Some((row, row));
                 self.sel = row;
                 let idx = self.visible[row];
-                match self.project.nodes[idx].kind {
-                    Kind::Container | Kind::Category => {
-                        let open = self.project.nodes[idx].expanded;
-                        self.project.nodes[idx].expanded = !open;
-                        self.refresh_visible();
-                    }
-                    Kind::Scene => self.open_scene(idx),
+                // A folder opens or closes when the button goes up again:
+                // now, its rows would move away under a drag.
+                self.tree_fold = self.project.nodes[idx].kind != Kind::Scene;
+                if !self.tree_fold {
+                    self.open_scene(idx);
                 }
             }
         } else if hit(self.rect_codex, x, y) && self.codex.is_some() {
@@ -273,12 +274,9 @@ impl App {
     /// Extend the editor selection while the left button is held — or, in the
     /// tree, track where a dragged row would land.
     pub fn on_drag(&mut self, x: u16, y: u16) {
-        if let Some((from, _)) = self.tree_drag {
-            let r = self.rect_tree;
-            let cy = y.clamp(r.y, r.y + r.height.saturating_sub(1));
-            let row =
-                (self.tree_scroll + (cy - r.y) as usize).min(self.visible.len().saturating_sub(1));
-            self.tree_drag = Some((from, row));
+        if self.tree_drag.is_some() {
+            self.tree_held_at = Some(y);
+            self.follow_drag();
             return;
         }
         if self.focus != Focus::Editor || self.open.is_none() {
@@ -302,6 +300,38 @@ impl App {
         }
     }
 
+    /// The row under the held button is where the drag would land.
+    fn follow_drag(&mut self) {
+        let (Some((from, _)), Some(y)) = (self.tree_drag, self.tree_held_at) else {
+            return;
+        };
+        let r = self.rect_tree;
+        let cy = y.clamp(r.y, r.y + r.height.saturating_sub(1));
+        let row =
+            (self.tree_scroll + (cy - r.y) as usize).min(self.visible.len().saturating_sub(1));
+        self.tree_drag = Some((from, row));
+        // On its way it's a move, also when it comes back to its own row.
+        self.tree_fold &= row == from;
+    }
+
+    /// A row held at the upper or lower edge of the outline takes the outline
+    /// along, a row at a time, so it can go further than the window shows.
+    pub fn tick_drag(&mut self) {
+        let (Some(_), Some(y)) = (self.tree_drag, self.tree_held_at) else {
+            return;
+        };
+        let r = self.rect_tree;
+        if y <= r.y {
+            self.tree_scroll = self.tree_scroll.saturating_sub(1);
+        } else if y + 1 >= r.y + r.height {
+            // The outline stops at its end when it's drawn.
+            self.tree_scroll += 1;
+        } else {
+            return;
+        }
+        self.follow_drag();
+    }
+
     /// Wheel scrolls whichever pane is under the pointer, without stealing focus.
     pub fn on_scroll(&mut self, x: u16, y: u16, down: bool) {
         const STEP: usize = 3;
@@ -323,6 +353,7 @@ impl App {
             } else {
                 self.tree_scroll = self.tree_scroll.saturating_sub(STEP);
             }
+            self.follow_drag();
         } else if hit(self.rect_prose, x, y) {
             let rows = self.editor.layout(self.edit_width);
             if down {

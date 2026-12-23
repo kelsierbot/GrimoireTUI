@@ -170,6 +170,6 @@ Type to search every topic. A click on a topic opens it. `Esc` clears the search
 
 In a list with a search on top, like this help or *Notes to yourself…*, just type to narrow it. `Backspace` takes the last letter away, and the arrows move through what's left.
 
-On the moved-book recovery screen, O opens the folder, Enter retries opening the book, and Q closes the desk.
+On the page for a book that was moved and doesn't open, Enter tries again, o shows you the folder, and Esc or q closes Grimoire.
 
 In the music search, type the search words and use Backspace to shorten them. Sprint and goal fields accept digits. In a hex colour field, type hex digits. On *How much* in the export box, type the number you want.

@@ -28,7 +28,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let t = app.colours();
     app.screen = (f.area().width, f.area().height);
     app.hits.borrow_mut().clear();
-    if app.no_book() {
+    if app.moved_book.is_some() {
+        crate::app::overlays::kept::draw_moved(f, app, &t);
+        if app.overlay != Overlay::None {
+            app.hits.borrow_mut().clear();
+            crate::app::overlays::draw(f, app, f.area(), &t);
+        }
+    } else if app.no_book() {
         draw_welcome(f, app, &t);
     } else {
         draw_desk(f, app, &t);
@@ -482,9 +488,7 @@ fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
             _ if open => Style::default().fg(t.accent),
             _ => Style::default().fg(t.text),
         };
-        let dragging_to = app
-            .tree_drag
-            .is_some_and(|(from, to)| from != to && row == to);
+        let dragging_to = app.takes_drop(row);
         let base = if dragging_to {
             Style::default()
                 .bg(t.sel)

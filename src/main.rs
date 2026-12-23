@@ -795,36 +795,14 @@ fn run(
         }
         app.window.heard = events.ground;
         if app.moved_book.is_some() {
-            use ratatui::widgets::{Paragraph, Wrap};
             app.tick_openers();
-            let path = app.moved_book.as_ref().expect("recovering a move");
-            let message = format!(
-                "Moved book\n\n{}\n\n{}\n\nEnter retries opening the book. O opens its location. Q closes the desk.",
-                path.display(),
-                app.msg
-            );
-            let help = matches!(app.overlay, Overlay::Help { .. });
-            if help {
-                draw_frame(terminal, app)?;
-            } else {
-                terminal.draw(|frame| {
-                    frame.render_widget(
-                        Paragraph::new(message).wrap(Wrap { trim: false }),
-                        frame.area(),
-                    )
-                })?;
-            }
+            draw_frame(terminal, app)?;
             match events.next(TICK) {
-                Ok(Ok(Event::Key(k))) if help && k.kind != KeyEventKind::Release => {
-                    on_key(app, k, &mut confirm_quit);
+                Ok(Ok(ev)) => {
+                    if on_moved_page(app, ev, &mut confirm_quit) {
+                        return Ok(());
+                    }
                 }
-                Ok(Ok(Event::Key(k))) if k.kind != KeyEventKind::Release => match k.code {
-                    KeyCode::F(1) | KeyCode::Char('?') => app.open_help(Some("books")),
-                    KeyCode::Char('q' | 'Q') => return Ok(()),
-                    KeyCode::Char('o' | 'O') => app.moved_book_key(Key::Char('o')),
-                    KeyCode::Enter => app.moved_book_key(Key::Enter),
-                    _ => {}
-                },
                 Ok(Err(e)) => return Err(e.into()),
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
                 _ => {}
@@ -841,6 +819,7 @@ fn run(
         }
         app.tick_openers();
         app.tick_pick();
+        app.tick_drag();
         app.music.drain();
         // The player shows its own notes; anywhere else, the status bar does.
         if let Some(n) = app.music.take_fresh_note()
@@ -935,6 +914,40 @@ fn run(
             return Ok(());
         }
     }
+}
+
+/// A key or a click while a book that Grimoire moved doesn't open again. There
+/// is no desk then, only the page that says so, and the help. True when it
+/// means leave: nothing is waiting to be saved.
+fn on_moved_page(app: &mut App, ev: Event, confirm_quit: &mut bool) -> bool {
+    let k = match ev {
+        Event::Key(k) if k.kind != KeyEventKind::Release => k,
+        Event::Mouse(m) => match m.kind {
+            MouseEventKind::Down(MouseButton::Left) => match app.on_click(m.column, m.row) {
+                Some(k) => k,
+                None => return false,
+            },
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                if app.overlay != Overlay::None {
+                    app.on_scroll(m.column, m.row, m.kind == MouseEventKind::ScrollDown);
+                }
+                return false;
+            }
+            _ => return false,
+        },
+        _ => return false,
+    };
+    if app.overlay != Overlay::None {
+        return on_key(app, k, confirm_quit);
+    }
+    match k.code {
+        KeyCode::Esc | KeyCode::Char('q' | 'Q') => return true,
+        KeyCode::F(1) | KeyCode::Char('?') => app.open_help(Some("books")),
+        KeyCode::Char('o' | 'O') => app.moved_book_key(Key::Char('o')),
+        KeyCode::Enter => app.moved_book_key(Key::Enter),
+        _ => {}
+    }
+    false
 }
 
 /// One key press, routed the way the running app routes it: the find bar's

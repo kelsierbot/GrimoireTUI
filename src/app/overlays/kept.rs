@@ -4,6 +4,7 @@
 //! place that says where it is and makes it one file when one file is wanted.
 
 use super::*;
+use crate::text::{width, wrap_words};
 use grimoire_core::shelf;
 
 /// What can be done from the box, top to bottom.
@@ -124,21 +125,16 @@ impl App {
 
     pub(crate) fn move_reopen_failed(&mut self, from: &Path, dest: &Path, why: &str) {
         match grimoire_core::atomic::publish_new(dest, from) {
-            Ok(()) => self.msg = format!("{why}. The book was returned to {}.", from.display()),
+            Ok(()) => {
+                self.msg = format!("{why} · so it's back where it was: {}", books::pretty(from));
+            }
             Err(error) => {
-                let describe = |p: &Path| match p.symlink_metadata() {
-                    Ok(_) => "present",
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
-                    Err(_) => "cannot inspect",
-                };
-                self.msg = format!(
-                    "{why}. Couldn't return the book ({error}). Moved folder: {} ({}). Original path: {} ({}).",
-                    dest.display(),
-                    describe(dest),
-                    from.display(),
-                    describe(from)
-                );
-                self.moved_book = Some(dest.to_owned());
+                self.msg.clear();
+                self.moved_book = Some(MovedBook {
+                    now: dest.to_owned(),
+                    was: from.to_owned(),
+                    why: format!("{why}. Moving it back didn't work either: {error}."),
+                });
                 if books::is_book(dest) {
                     books::remember(&books::state_in(&self.config), dest);
                 }
@@ -147,7 +143,7 @@ impl App {
     }
 
     pub(crate) fn moved_book_key(&mut self, key: Key) {
-        let Some(path) = self.moved_book.clone() else {
+        let Some(path) = self.moved_book.as_ref().map(|b| b.now.clone()) else {
             return;
         };
         match key {
@@ -157,14 +153,19 @@ impl App {
                 } else {
                     path.parent().unwrap_or(&path)
                 };
-                self.show_in_file_manager(folder, "the moved book's location");
+                self.show_in_file_manager(folder, "the folder your book is in");
             }
-            Key::Enter if books::is_book(&path) => {
-                if let Err(why) = self.load_book(&path) {
-                    self.msg = why;
+            Key::Enter => {
+                let tried = if books::is_book(&path) {
+                    self.load_book(&path)
+                } else {
+                    Err("There's no book in that folder just now.".into())
+                };
+                if let (Err(why), Some(book)) = (tried, &mut self.moved_book) {
+                    book.why = why;
+                    self.msg = "tried again just now, and it still doesn't open".into();
                 }
             }
-            Key::Enter => self.msg = format!("Cannot find the manuscript in {}", path.display()),
             _ => {}
         }
     }
@@ -197,6 +198,72 @@ impl App {
             Err(why) => self.move_reopen_failed(&from, &dest, &why),
         }
     }
+}
+
+/// A book that Grimoire moved, couldn't open in its new folder, and couldn't
+/// put back. Until it opens again nothing is written, and its page stands in
+/// for the desk.
+pub struct MovedBook {
+    pub now: PathBuf,
+    pub was: PathBuf,
+    pub why: String,
+}
+
+/// Where the book is, what went wrong and the ways to go on.
+pub(crate) fn draw_moved(f: &mut Frame, app: &App, t: &Theme) {
+    let Some(book) = &app.moved_book else {
+        return;
+    };
+    let area = f.area();
+    let wide = area.width.saturating_sub(2).min(78);
+    let room = wide.saturating_sub(kit::EDGES) as usize;
+    let there = |p: &Path| match p.symlink_metadata() {
+        Ok(_) => "that folder is there",
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "nothing is there now",
+        Err(_) => "can't look there just now",
+    };
+    let mut rows: Vec<Line> = Vec::new();
+    for (words, path) in [("Your book is in", &book.now), ("It was in", &book.was)] {
+        rows.push(kit::heading_with(words, there(path), room, t));
+        rows.extend(whole_path(path, room).into_iter().map(Line::from));
+        rows.push(Line::default());
+    }
+    rows.push(kit::heading("What went wrong", t));
+    rows.extend(wrap_words(&book.why, room).into_iter().map(Line::from));
+    if !app.msg.is_empty() {
+        rows.push(Line::default());
+        let said = wrap_words(&app.msg, room).into_iter();
+        rows.extend(said.map(|l| Line::styled(l, Style::default().fg(t.accent))));
+    }
+    let body = kit::Sheet {
+        title: "Your book is safe, but it isn't open",
+        says: "Grimoire moved it, couldn't open it in its new folder, and couldn't move it back. Every word is still in it, and nothing is written until it opens again.",
+        foot: "Enter try again   o show me the folder   Esc close Grimoire",
+        width: wide,
+        rows: rows.len() as u16,
+    }
+    .open(f, app, area, t);
+    f.render_widget(Paragraph::new(rows), body);
+}
+
+/// A path over as many lines as it needs, broken after a slash where it can
+/// be: somebody has to find that folder, so there's no "…" in it.
+fn whole_path(p: &Path, room: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut line = String::new();
+    for piece in books::pretty(p).split_inclusive(['/', '\\']) {
+        if !line.is_empty() && width(&line) + width(piece) > room {
+            out.push(std::mem::take(&mut line));
+        }
+        for c in piece.chars() {
+            if width(&line) + 2 > room.max(4) {
+                out.push(std::mem::take(&mut line));
+            }
+            line.push(c);
+        }
+    }
+    out.push(line);
+    out
 }
 
 pub(super) fn draw_kept(f: &mut Frame, app: &App, area: Rect, t: &Theme) {

@@ -136,6 +136,7 @@ impl Desk {
         if let Some(k) = self.app.on_click(x, y) {
             self.press(k);
         }
+        self.app.drop_tree_drag();
         self.draw();
     }
 
@@ -2976,6 +2977,13 @@ fn the_goals_to_start_from_are_one_click_away() {
     assert_eq!(d.app.overlay, Overlay::None);
     let meta = &d.app.project.meta;
     assert_eq!((meta.target_words, meta.daily_target), (5_000, 500));
+    // The date takes a click too, and typing goes there.
+    let mut d = Desk::open(book("goals-date", true), 120, 35);
+    d.app.run_action(palette::Action::Goals);
+    d.draw();
+    d.click_on("no date");
+    d.typed("31 January");
+    assert!(d.shows("31 January█"), "{}", d.rows().join("\n"));
 }
 
 #[test]
@@ -4597,11 +4605,68 @@ fn review_failed_move_rollback_preserves_both_folders_and_can_reopen() {
     fs::create_dir(&root).unwrap();
     fs::write(root.join("arrival"), "keep").unwrap();
     d.app.move_reopen_failed(&root, &dest, "reopen failed");
-    assert!(d.app.msg.contains(dest.to_str().unwrap()) && d.app.msg.contains("present"));
-    assert_eq!(d.app.moved_book.as_ref(), Some(&dest));
-    d.app.moved_book_key(Key::Char('o'));
+    let page = |d: &mut Desk, ev: Event| {
+        let left = crate::on_moved_page(&mut d.app, ev, &mut false);
+        d.draw();
+        left
+    };
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    // The page says where the book is, that the words are safe, and why.
+    for (w, h) in [(120, 35), (80, 24), (52, 30)] {
+        d.resize(w, h);
+        let said = d.said();
+        let whole: String = said.split_whitespace().collect();
+        for path in [&dest, &root] {
+            let path: String = crate::books::pretty(path).replace(' ', "");
+            // Over two lines there's a border between them.
+            let bare = whole.replace('│', "");
+            assert!(bare.contains(&path), "{path}\n{}", d.screen());
+        }
+        assert!(said.contains("Your book is safe"), "{}", d.screen());
+        assert!(said.contains("reopen failed"), "{}", d.screen());
+        assert_eq!(said.matches("that folder is there").count(), 2);
+        assert!(d.place("Enter try again").is_some(), "{}", d.screen());
+        assert!(d.place("Esc close Grimoire").is_some(), "{}", d.screen());
+    }
+    d.resize(120, 35);
+    // Trying again says that it tried, and why it still can't.
+    fs::rename(dest.join("manuscript"), dest.join("away")).unwrap();
+    assert!(!page(&mut d, key(KeyCode::Enter)));
+    assert!(d.said().contains("tried again just now"), "{}", d.screen());
+    assert!(
+        d.said().contains("no book in that folder"),
+        "{}",
+        d.screen()
+    );
+    fs::rename(dest.join("away"), dest.join("manuscript")).unwrap();
+    // The help opens on its page and leads back here.
+    assert!(!page(&mut d, key(KeyCode::F(1))));
+    assert_eq!(help_topic(&d), Some("books"));
+    page(&mut d, key(KeyCode::Esc));
+    page(&mut d, key(KeyCode::Esc));
+    assert!(d.said().contains("Your book is safe"), "{}", d.screen());
+    // The rows of keys take a click; nothing of the desk is under the page.
+    let click = |(x, y): (u16, u16)| {
+        Event::Mouse(ratatui::crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    let at = d.place("show me the folder").unwrap();
+    assert!(!page(&mut d, click(at)));
     assert_eq!(d.app.last_opened.as_deref(), dest.to_str());
-    d.app.moved_book_key(Key::Enter);
+    let open = d.app.open;
+    for y in 0..35 {
+        page(&mut d, click((3, y)));
+    }
+    assert_eq!((d.app.open, d.app.tree_drag), (open, None));
+    let at = d.place("close Grimoire").unwrap();
+    assert!(page(&mut d, click(at)), "it closes");
+    assert!(page(&mut d, key(KeyCode::Char('q'))), "as it always did");
+    let at = d.place("try again").unwrap();
+    page(&mut d, click(at));
     assert_eq!(d.app.project.root, dest);
     assert!(d.app.moved_book.is_none());
     assert!(root.join("arrival").is_file());

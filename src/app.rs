@@ -13,6 +13,7 @@ use crate::music::{self, Music};
 use crate::palette::{self, Action, Sub};
 use crate::picker::{Picking, Wanted};
 use crate::scene::{Mode, Pomodoro};
+use crate::text::count;
 use crate::theme::{self, Theme};
 use crate::visualizer::Visualizer;
 use crate::window::Window;
@@ -35,6 +36,7 @@ mod aids;
 pub(crate) mod click;
 pub(crate) mod overlays;
 pub use aids::{MarkRow, Sprint};
+pub use overlays::kept::MovedBook;
 
 /// A scene being read aloud: the voice at work on its own thread, the
 /// scene's sentences, and which one it's on.
@@ -214,7 +216,7 @@ pub struct App {
     pub quit: bool,
     // All edits were saved before the move. Keep the old desk suspended until
     // the surviving book can be reopened, so no timer writes to its old path.
-    pub moved_book: Option<PathBuf>,
+    pub moved_book: Option<MovedBook>,
     pub edit_width: usize,
     pub edit_height: usize,
     pub pomo: Pomodoro,
@@ -288,6 +290,11 @@ pub struct App {
     speller_rx: Option<std::sync::mpsc::Receiver<spell::Speller>>,
     /// A tree row being dragged to a new place: (row it started on, row now under the pointer).
     pub tree_drag: Option<(usize, usize)>,
+    /// The press was on a folder, and nothing has been dragged since: it opens
+    /// or closes when the button goes up.
+    pub(crate) tree_fold: bool,
+    /// The screen row the held button is on, once it has moved.
+    pub(crate) tree_held_at: Option<u16>,
     /// The whole terminal's size at the last draw, for layouts that depend on it.
     pub screen: (u16, u16),
     /// Every notebook note and the names that mean it.
@@ -923,6 +930,8 @@ impl App {
             config: setup.config,
             speller_rx: None,
             tree_drag: None,
+            tree_fold: false,
+            tree_held_at: None,
             screen: (120, 40),
             codex_index: Vec::new(),
             codex: None,
@@ -1002,11 +1011,12 @@ impl App {
                 .filter(|n| n.disk.unavailable.is_some())
                 .count();
             if let Some(why) = &app.project.meta_unreadable {
-                app.msg = format!("{why} · opened with the defaults, and it won't be rewritten");
+                app.msg = format!("{why} · the book is open with the usual settings, and that file stays as it is");
             } else if unreadable > 0 {
                 app.msg = format!(
-                    "{unreadable} file{} can't be read right now (not downloaded, or offline?) · shown, kept, and never saved over",
-                    if unreadable == 1 { "" } else { "s" }
+                    "{unreadable} file{} can't be read right now (not downloaded yet, or offline?) · nothing writes over {}",
+                    if unreadable == 1 { "" } else { "s" },
+                    if unreadable == 1 { "it" } else { "them" }
                 );
             }
             app
@@ -4369,9 +4379,29 @@ impl App {
         Ok(())
     }
 
+    /// Does the row `to` take what is held? Only then is it marked.
+    pub(crate) fn takes_drop(&self, to: usize) -> bool {
+        let Some((from, at)) = self.tree_drag else {
+            return false;
+        };
+        let (Some(&it), Some(&onto)) = (self.visible.get(from), self.visible.get(to)) else {
+            return false;
+        };
+        if to != at || from == to {
+            return false;
+        }
+        if self.project.roots.contains(&it) {
+            return !std::iter::successors(Some(onto), |&i| self.parents[i]).any(|i| i == it);
+        }
+        (self.project.in_trash(onto) && !self.project.in_trash(it))
+            || matches!(project::spot_for(&self.project, it, onto), Ok(Some(_)))
+    }
+
     /// A drag in the tree ended on another row: what was dragged goes there in
     /// one move, however far it is, and it's one thing to undo.
     pub fn drop_tree_drag(&mut self) {
+        self.tree_held_at = None;
+        let fold = std::mem::take(&mut self.tree_fold);
         let Some((from, to)) = self.tree_drag.take() else {
             return;
         };
@@ -4379,6 +4409,11 @@ impl App {
             return;
         };
         if from == to {
+            if fold {
+                let open = self.project.nodes[it].expanded;
+                self.project.nodes[it].expanded = !open;
+                self.refresh_visible();
+            }
             return;
         }
         self.sel = from;
@@ -4907,11 +4942,11 @@ impl App {
         match manuscript::write_project_file(&self.project) {
             Ok(p) => {
                 self.msg = format!(
-                    "project map written to {}",
+                    "the map is in {}, in the book's folder",
                     p.file_name().unwrap_or_default().to_string_lossy()
                 )
             }
-            Err(e) => self.msg = format!("could not write project.md: {e}"),
+            Err(e) => self.msg = format!("couldn't make the map: {e:#}"),
         }
     }
 
@@ -4920,23 +4955,22 @@ impl App {
         self.flush();
         match manuscript::compile(&self.project) {
             Ok(c) => {
-                let skipped = if c.skipped > 0 {
-                    format!(", {} skipped", c.skipped)
-                } else {
-                    String::new()
+                let left_out = match c.skipped {
+                    0 => String::new(),
+                    n => format!(" · {} left out", count(n, "scene")),
                 };
                 self.msg = format!(
-                    "compiled {} ch / {} scenes / {} words{skipped} -> {}",
-                    c.chapters,
-                    c.scenes,
-                    c.words,
-                    c.path.file_name().unwrap_or_default().to_string_lossy()
+                    "made {} · {}, {}, {}{left_out}",
+                    c.path.file_name().unwrap_or_default().to_string_lossy(),
+                    count(c.chapters, "chapter"),
+                    count(c.scenes, "scene"),
+                    count(c.words, "word"),
                 );
                 if let Some(old) = &c.kept {
                     self.msg = format!("{} · {}", self.msg, grimoire_core::made::kept_line(old));
                 }
             }
-            Err(e) => self.msg = format!("compile failed: {e}"),
+            Err(e) => self.msg = format!("couldn't make the Markdown file: {e:#}"),
         }
     }
 

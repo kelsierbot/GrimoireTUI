@@ -124,4 +124,4 @@ If the file manager or browser doesn't open, a message at the bottom gives you t
 
 The browser demo has two sample books. Open Notes on the Ferryman on its shelf to read The Ledger.
 
-If a moved book cannot reopen, the desk tries to return it to its old folder. If that fails too, it shows both locations and pauses writing. Press O to open the moved location, Enter to retry, or Q to close.
+If a book that Grimoire moved doesn't open in its new folder, it goes back to the old one by itself. When that doesn't work either, a page says where your book is and what went wrong. Every word is still in it. `Enter` tries again, `o` shows you the folder, and `Esc` closes Grimoire.

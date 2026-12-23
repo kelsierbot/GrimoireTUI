@@ -480,3 +480,19 @@ fn an_unsaved_scene_shows_its_own_details_after_the_book_is_read_again() {
     assert_eq!(picked(&d).status.as_deref(), Some("done"));
     assert_eq!(picked(&d).pov.as_deref(), Some("Ilse"));
 }
+
+/// The bar only says the numbers again: a name is worth more than it.
+#[test]
+fn a_name_on_a_card_is_whole_before_there_is_a_bar() {
+    let mut d = board_desk("cork-name", 120, 40);
+    let i = picked(&d).idx;
+    d.app.project.nodes[i].set_meta("target", "1500");
+    d.app.project.nodes[i].set_meta("pov", "Bo");
+    d.draw();
+    let bar = |d: &Desk| d.rows().iter().any(|r| r.contains("Bo") && r.contains('━'));
+    assert!(bar(&d), "{}", d.screen());
+    d.app.project.nodes[i].set_meta("pov", "Lighthouse Man");
+    d.draw();
+    let whole = |r: &String| r.contains("Lighthouse Man") && r.contains("of 1,500 words");
+    assert!(d.rows().iter().any(whole), "{}", d.screen());
+}

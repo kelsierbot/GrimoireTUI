@@ -719,9 +719,11 @@ fn card_lines(app: &App, card: &cork::Card, w: usize, look: Look, t: &Theme) -> 
         Some(goal) => format!("{} of {}", thousands(card.words), count(goal, "word")),
         None => count(card.words, "word"),
     };
+    // The bar says the numbers again, so it goes before the name is cut.
+    let name = card.pov.as_deref().unwrap_or_default().trim();
     let mut long = Vec::new();
     if let Some(goal) = card.target
-        && width(&words) + BAR + 7 <= room
+        && width(&words) + BAR + 2 + width(name).max(5) <= room
     {
         let bar = crate::ui::bar(card.words as f64 / goal as f64, BAR, t);
         long.extend(
@@ -732,7 +734,7 @@ fn card_lines(app: &App, card: &cork::Card, w: usize, look: Look, t: &Theme) -> 
     long.push(Span::styled(words, fg(t.dim)));
     let long_w: usize = long.iter().map(|s| s.width()).sum();
     let who_w = room.saturating_sub(long_w + 1);
-    let who = truncate(card.pov.as_deref().unwrap_or_default().trim(), who_w);
+    let who = truncate(name, who_w);
     let gap = room.saturating_sub(width(&who) + long_w);
     let mut last = vec![
         Span::styled(who, fg(look.ink.unwrap_or(t.dim))),
