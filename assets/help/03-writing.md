@@ -17,7 +17,7 @@ Open a scene from the outline and press `Tab` (or click the page) to write in it
 - Hold `Shift` with the arrows, `Home`, `End`, `PgUp` or `PgDn` to select as you go.
 - Typing over a selection replaces it. `Backspace` or `Delete` removes it.
 - `Esc` lets go of a selection. With nothing selected, `Esc` opens the menu.
-- `Ctrl-C` copies the selection and `Ctrl-X` cuts it. `Ctrl-V` pastes (so does your terminal's own paste, `Ctrl-Shift-V` or `Cmd-V`); a paste is one step to undo.
+- `Ctrl-C` copies the selection and `Ctrl-X` cuts it. `Ctrl-V` pastes (so does your terminal's own paste, `Ctrl-Shift-V` or `Cmd-V`); a paste is one step to undo, and so is a paste over words you had selected.
 - `Ctrl-A` selects the whole scene (*Select the whole scene* in `Ctrl-K`).
 
 ## Italics and bold
@@ -30,7 +30,9 @@ In the file, italics are `*stars*` and bold is `**double stars**`, the way Markd
 
 ## Undo
 
-`Ctrl-Z` undoes, a word at a time, and `Ctrl-Y` (or `Ctrl-Shift-Z`) redoes. Each scene keeps its own undo, even after you switch to another scene and back.
+`Ctrl-Z` undoes, a word at a time, and `Ctrl-Y` (or `Ctrl-Shift-Z`) redoes. Each scene keeps its own undo, even after you switch to another scene and back. A long chapter goes back as far as a short one: about two thousand steps. Anything older is still in *History*.
+
+If another program changes a scene while you're away from it, that change is a step of its own when you come back. Undoing it leaves your own words alone.
 
 ## Saving
 
@@ -44,7 +46,5 @@ A scene is saved two seconds after you stop typing. The status bar shows `○ sa
 - `Ctrl-O` on a name opens its note from the notebook.
 - `Ctrl-F` finds in the scene.
 - The page's title shows where you are, like `Chapter One / Scene Two`, and the scene's progress when it has a word target.
-
-Undo keeps recent edits when you change scenes. Long scenes reach the memory limit sooner. The desk lets go of older steps first. Saved versions are still available in History.
 
 Alt-B and Alt-F move one word back and forward. Alt-D deletes the word ahead.
