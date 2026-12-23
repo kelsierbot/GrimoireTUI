@@ -112,6 +112,15 @@ fn word_files_come_first_and_the_newest_on_top() {
     assert!(d.shows("yesterday") && d.shows("5 files"), "{}", d.screen());
 }
 
+/// Where the picked file is starts at the home folder, not at the drive.
+#[test]
+fn the_way_to_a_file_starts_at_home() {
+    let mut d = home_with("short", 100, 30, &["Documents/another.txt"]);
+    ask(&mut d, palette::Action::BringInDraft);
+    let way = ["~", "Documents", "another.txt"].join(std::path::MAIN_SEPARATOR_STR);
+    assert!(d.shows(&way), "{}", d.screen());
+}
+
 #[test]
 fn a_few_letters_find_it() {
     let files = [

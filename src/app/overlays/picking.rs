@@ -161,13 +161,13 @@ fn row<'a>(f: &Found, on: bool, room: usize, today: chrono::NaiveDate, t: &Theme
 }
 
 /// The two lines under the list, about the picked row.
-fn about(found: Option<&Found>, room: usize) -> String {
+fn about(picking: &Picking, found: Option<&Found>, room: usize) -> String {
     let Some(f) = found else {
         return "Go through the folders yourself, to any file on this computer or on a drive \
                 that's plugged in."
             .into();
     };
-    let at = tail(&books::pretty(&f.path), room);
+    let at = tail(&picking.short(&f.path), room);
     match f.is {
         Is::Draft => format!("{at}\nIt comes in split into its chapters and scenes."),
         Is::Copy => {
@@ -189,7 +189,7 @@ fn about(found: Option<&Found>, room: usize) -> String {
 fn nothing_there(picking: &Picking, wanted: Wanted, typed: &str) -> String {
     if let Some(dir) = &picking.folder {
         return match wanted {
-            _ if !dir.is_dir() => return format!("There's no folder {}.", books::pretty(dir)),
+            _ if !dir.is_dir() => return format!("There's no folder {}.", picking.short(dir)),
             Wanted::Draft => {
                 "No draft there: it has to be a Word file (.docx), Markdown (.md) or text (.txt)."
             }
@@ -281,7 +281,7 @@ pub(super) fn draw_pick(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         let most = room.saturating_sub(width(&right) + 2);
         let left = match (&picking.folder, picking.closed()) {
             (Some(dir), _) => {
-                let dir = tail(&books::pretty(dir), most.saturating_sub(3));
+                let dir = tail(&picking.short(dir), most.saturating_sub(3));
                 format!("In {dir}")
             }
             (None, Some(closed)) => format!("Not let into {closed} · F1 says what to do"),
@@ -324,6 +324,6 @@ pub(super) fn draw_pick(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
             foot,
         );
     } else if !tight && *sel < picking.len() {
-        kit::nothing(f, foot, &about(picked, room), t);
+        kit::nothing(f, foot, &about(picking, picked, room), t);
     }
 }

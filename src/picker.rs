@@ -508,6 +508,11 @@ impl Picking {
         self.looking.is_some()
     }
 
+    /// A path to read, with `~` for the home folder.
+    pub fn short(&self, path: &Path) -> String {
+        books::pretty_from(&self.home, path)
+    }
+
     /// The places that the system doesn't let Grimoire into, in words.
     pub fn closed(&self) -> Option<String> {
         (!self.closed.is_empty()).then(|| all_of(&self.closed))

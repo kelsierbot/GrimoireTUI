@@ -24,12 +24,22 @@ pub fn is_book(p: &Path) -> bool {
 
 /// Shorten the home folder to ~ so printed paths stay readable.
 pub fn pretty(p: &Path) -> String {
+    pretty_from(&home(), p)
+}
+
+/// The same, for the home folder of somebody in particular.
+pub fn pretty_from(home: &Path, p: &Path) -> String {
     let s = p.display().to_string();
     // Windows canonicalises to the \\?\C:\… form; nobody wants to read that.
     let s = s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s);
-    let h = home().display().to_string();
-    match s.strip_prefix(&h) {
-        Some(rest) if h != "." => format!("~{rest}"),
+    let h = home.display().to_string();
+    let h = h.trim_end_matches(['/', '\\']);
+    match s.strip_prefix(h) {
+        // "/home/ada2" is somebody else, and no home folder is no `~`.
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => match h {
+            "" | "." => s,
+            _ => format!("~{rest}"),
+        },
         _ => s,
     }
 }
@@ -241,6 +251,17 @@ fn from_address(rest: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_home_folder_itself_is_written_short() {
+        let short = |home: &str, p: &str| pretty_from(Path::new(home), Path::new(p));
+        assert_eq!(short("/home/ada", "/home/ada/Books/One"), "~/Books/One");
+        assert_eq!(short("/home/ada", "/home/ada"), "~");
+        assert_eq!(short("/home/ada/", "/home/ada/Books"), "~/Books");
+        assert_eq!(short("/home/ada", "/home/ada2/Books"), "/home/ada2/Books");
+        assert_eq!(short("", "/srv/Books"), "/srv/Books");
+        assert_eq!(short(".", "./Books"), "./Books");
+    }
 
     #[test]
     fn the_newest_book_leads_and_gone_ones_drop_out() {
