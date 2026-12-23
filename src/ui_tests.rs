@@ -18,6 +18,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod boxes;
 mod cork;
+mod dragging;
 mod keeping;
 mod menu;
 mod readers;

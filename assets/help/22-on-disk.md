@@ -21,6 +21,8 @@ A book is an ordinary folder you can open, copy and back up without Grimoire. *E
 
 Folders are containers, at any depth, and `.md` files are scenes or notes. A leading number like `01-` sets the order and is hidden in the outline.
 
+Names without a number come after the ones that have one, in the order you'd expect: *Chapter 2* before *Chapter 10*, *apple* before *Zebra*. So a folder of scenes from another app reads in the right order as it is. The first time you move one of them, Grimoire puts numbers in front of the names in that folder.
+
 A part's or a chapter's title is its folder's name. Some titles don't fit in one: Windows takes no colon and no question mark, and a dash stands for a space. For those, Grimoire keeps the title just as you typed it in a small hidden file, `.title`, inside the folder. Rename the folder in another app and its new name counts. If your sync leaves hidden files out, the other computer shows the folder's name.
 
 A date or a year at the start of a name isn't a place in the order. `2024-12-24 Diary.md` keeps its date in the outline, and when you move it.

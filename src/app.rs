@@ -745,6 +745,12 @@ impl Tab {
     }
 }
 
+/// The same renames, back again.
+fn turned(renames: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
+    let back = |(from, to): &(PathBuf, PathBuf)| (to.clone(), from.clone());
+    renames.iter().map(back).collect()
+}
+
 fn hit(r: Rect, x: u16, y: u16) -> bool {
     r.width > 0 && r.height > 0 && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
 }
@@ -1045,10 +1051,24 @@ impl App {
     }
 
     pub fn refresh_visible(&mut self) {
+        // A row held with the mouse is known by its number, and the numbers
+        // change here: the drag goes on with the same thing.
+        let held = self
+            .tree_drag
+            .take()
+            .and_then(|(from, _)| self.visible.get(from).copied());
         self.visible = self.project.visible();
+        self.hold_row(held);
         if self.sel >= self.visible.len() {
             self.sel = self.visible.len().saturating_sub(1);
         }
+    }
+
+    /// The drag goes on with this one, from the row it has now.
+    fn hold_row(&mut self, idx: Option<usize>) {
+        self.tree_drag = idx
+            .and_then(|i| self.visible.iter().position(|&v| v == i))
+            .map(|row| (row, row));
     }
 
     /// Breadcrumb for the editor pane title.
@@ -3738,6 +3758,10 @@ impl App {
             let n = &self.project.nodes[i];
             (n.path.clone(), n.seen)
         });
+        let held = self
+            .tree_drag
+            .and_then(|(from, _)| self.visible.get(from))
+            .map(|&i| self.project.nodes[i].path.clone());
         let root = self.project.root.clone();
         let stranded = project::restore_stranded(&root);
         if !stranded.is_empty() {
@@ -3758,6 +3782,7 @@ impl App {
             }
         }
         self.project = next;
+        self.tree_drag = None;
         for n in &mut self.project.nodes {
             if let Some(&(_, open)) = collapsed.iter().find(|(p, _)| *p == n.path) {
                 n.expanded = open;
@@ -3788,6 +3813,7 @@ impl App {
             self.editor.set_text(&body);
         }
         self.refresh_visible();
+        self.hold_row(held.and_then(|p| self.project.nodes.iter().position(|n| n.path == p)));
         self.refresh_names();
         if let Some((path, seen)) = open_was
             && self.open.is_none()
@@ -3939,22 +3965,25 @@ impl App {
                 links,
             } => {
                 let order: Vec<Vec<(PathBuf, PathBuf)>> = if back {
-                    batches
-                        .iter()
-                        .rev()
-                        .map(|b| b.iter().map(|(f, t)| (t.clone(), f.clone())).collect())
-                        .collect()
+                    batches.iter().rev().map(|b| turned(b)).collect()
                 } else {
                     batches.clone()
                 };
                 let mut result = Ok(());
                 let mut show = None;
-                for batch in &order {
-                    self.close_if_trashed(batch);
+                for (n, batch) in order.iter().enumerate() {
                     if let Err(e) = project::apply_moves(&root, batch, links) {
+                        // All of the step or nothing of it.
+                        for batch in order[..n].iter().rev() {
+                            let back = turned(batch);
+                            if project::apply_moves(&root, &back, links).is_ok() {
+                                self.follow_many(&back);
+                            }
+                        }
                         result = Err(e);
                         break;
                     }
+                    self.close_if_trashed(batch);
                     self.follow_many(batch);
                     show = batch.first().map(|(_, t)| t.clone());
                 }
@@ -4134,7 +4163,9 @@ impl App {
             }
             Err(e) => {
                 // It can't be taken back now (something else changed on disk);
-                // drop it rather than leave a step that will never work.
+                // drop it rather than leave a step that will never work, and
+                // show the book as it is.
+                let _ = self.reload_tree();
                 self.msg = format!(
                     "couldn't {} {what}: {e}",
                     if back { "undo" } else { "redo" }
@@ -4177,24 +4208,36 @@ impl App {
             self.msg = "things in the trash stay where they are".into();
             return;
         }
-        let name = self.project.nodes[idx].title.clone();
-        let noun = self.noun_of(idx);
         if !self.commit_saves() {
             return;
         }
-        let root = self.project.root.clone();
         let path = self.project.nodes[idx].path.clone();
-        let moved = match project::move_item(&root, &path, up) {
-            Ok(m) => m,
+        match project::move_item(&self.project.root, &path, up) {
+            Ok(moved) => self.after_move(idx, &moved, up),
             Err(e) => {
+                let name = &self.project.nodes[idx].title;
                 self.msg = format!("couldn't move {name}: {e}");
-                return;
             }
-        };
-        self.follow_many(&moved.renames);
+        }
+    }
+
+    /// A scene or a folder is in its new place on the disk: what the app knows
+    /// about it follows, it's one thing to undo, and its row is picked.
+    fn after_move(&mut self, idx: usize, moved: &project::Moved, up: bool) {
+        let batches = moved.batches();
+        if batches.is_empty() {
+            return; // It was there already.
+        }
+        let name = self.project.nodes[idx].title.clone();
+        let noun = self.noun_of(idx);
+        for batch in &batches {
+            self.follow_many(batch);
+        }
+        let home = self.parents[idx].map(|h| &self.project.nodes[h].path);
+        let stayed = home.map(PathBuf::as_path) == moved.target.parent();
         self.record(TreeStep::Moved {
             what: format!("move {name}"),
-            batches: vec![moved.renames.clone()],
+            batches,
             links: true,
         });
         if let Err(e) = self.reload_tree() {
@@ -4214,15 +4257,26 @@ impl App {
             1 => " · links in 1 file updated".into(),
             n => format!(" · links in {n} files updated"),
         };
-        self.msg = format!(
-            "moved {noun} {name} {}{links}",
-            if up { "up" } else { "down" }
-        );
+        let home = self.visible.get(self.sel).and_then(|&i| self.parents[i]);
+        let place = match home.filter(|_| !stayed) {
+            Some(home) => format!("to {}", self.project.nodes[home].title),
+            None if up => "up".into(),
+            None => "down".into(),
+        };
+        self.msg = format!("moved {noun} {name} {place}{links}");
     }
 
-    /// Move a whole section one place up or down among the others. The order
-    /// is the book's, kept in novel.toml; the trash stays at the bottom.
+    /// Move a whole section one place up or down among the others.
     fn move_section(&mut self, idx: usize, up: bool) {
+        let at = self.project.roots.iter().position(|&r| r == idx);
+        let next = at.and_then(|at| if up { at.checked_sub(1) } else { Some(at + 1) });
+        let other = next.and_then(|n| self.project.roots.get(n).copied());
+        self.put_section(idx, other.unwrap_or(idx), up);
+    }
+
+    /// Put a section in the place of another one. The order is the book's,
+    /// kept in novel.toml; the trash stays at the bottom.
+    fn put_section(&mut self, idx: usize, other: usize, up: bool) {
         use grimoire_core::project::Area;
         let area = self.project.nodes[idx].area;
         let name = self.project.nodes[idx].title.clone();
@@ -4230,26 +4284,24 @@ impl App {
             self.msg = "the trash stays at the bottom".into();
             return;
         }
-        let shown: Vec<Area> = self
-            .project
-            .roots
-            .iter()
-            .map(|&r| self.project.nodes[r].area)
-            .collect();
-        let at = shown.iter().position(|&a| a == area).unwrap_or(0);
-        let other =
-            if up { at.checked_sub(1) } else { Some(at + 1) }.and_then(|i| shown.get(i).copied());
-        let Some(other) = other.filter(|&o| o != Area::Trash) else {
+        let mut other = self.project.nodes[other].area;
+        if other == Area::Trash {
+            let shown = self.project.roots.iter().rev();
+            let mut shown = shown.map(|&r| self.project.nodes[r].area);
+            other = shown.find(|&a| a != Area::Trash).unwrap_or(area);
+        }
+        if other == area {
             self.msg = format!("{name} is already {}", if up { "first" } else { "last" });
             return;
-        };
+        }
         let before = Area::ordered(&self.project.meta);
         let mut after = before.clone();
-        let (i, j) = (
+        let (from, to) = (
             after.iter().position(|&a| a == area).unwrap(),
             after.iter().position(|&a| a == other).unwrap(),
         );
-        after.swap(i, j);
+        after.remove(from);
+        after.insert(to, area);
         if let Err(e) = self.set_section_order(&after, Some(area)) {
             self.msg = format!("couldn't move {name}: {e}");
             return;
@@ -4283,82 +4335,53 @@ impl App {
         Ok(())
     }
 
-    /// A drag in the tree ended on another row: move there one step at a
-    /// time, so crossing chapters works exactly as it does from the keyboard.
+    /// A drag in the tree ended on another row: what was dragged goes there in
+    /// one move, however far it is, and it's one thing to undo.
     pub fn drop_tree_drag(&mut self) {
         let Some((from, to)) = self.tree_drag.take() else {
             return;
         };
-        if from == to || from >= self.visible.len() {
+        let (Some(&it), Some(&onto)) = (self.visible.get(from), self.visible.get(to)) else {
+            return;
+        };
+        if from == to {
             return;
         }
-        let idx = self.visible[from];
+        self.sel = from;
+        self.focus = Focus::Tree;
         let up = to < from;
-        let mut path = self.project.nodes[idx].path.clone();
-        // However many single moves a drag takes, it's one thing to undo.
-        let before = self.tree_undo.len();
-        self.drag_moves(up, to, &mut path);
-        if self.tree_undo.len() > before + 1 {
-            let steps: Vec<TreeStep> = self.tree_undo.drain(before..).collect();
-            let merged = match (steps.first(), steps.last()) {
-                (
-                    Some(TreeStep::Sections { what, before, .. }),
-                    Some(TreeStep::Sections { after, .. }),
-                ) => TreeStep::Sections {
-                    what: what.clone(),
-                    before: before.clone(),
-                    after: after.clone(),
-                },
-                _ => {
-                    let batches = steps
-                        .into_iter()
-                        .flat_map(|s| match s {
-                            TreeStep::Moved { batches, .. } => batches,
-                            _ => Vec::new(),
-                        })
-                        .collect();
-                    let name = self
-                        .project
-                        .nodes
-                        .iter()
-                        .find(|n| n.path == path)
-                        .map(|n| n.title.clone())
-                        .unwrap_or_default();
-                    TreeStep::Moved {
-                        what: format!("move {name}"),
-                        batches,
-                        links: true,
-                    }
-                }
-            };
-            self.tree_undo.push(merged);
+        if self.project.roots.contains(&it) {
+            let mut section = onto;
+            while let Some(above) = self.parents[section] {
+                section = above;
+            }
+            if section != it {
+                self.put_section(it, section, up);
+            }
+            return;
         }
-    }
-
-    fn drag_moves(&mut self, up: bool, to: usize, path: &mut PathBuf) {
-        for _ in 0..40 {
-            let Some(i) = self.project.nodes.iter().position(|n| n.path == *path) else {
-                return;
-            };
-            let Some(pos) = self.visible.iter().position(|&v| v == i) else {
-                return;
-            };
-            if (up && pos <= to) || (!up && pos >= to) {
+        // Into the trash it goes the way of the delete key, with its question.
+        if self.project.in_trash(onto) && !self.project.in_trash(it) {
+            self.start_delete();
+            return;
+        }
+        let spot = match project::spot_for(&self.project, it, onto) {
+            Ok(Some(spot)) => spot,
+            Ok(None) => return,
+            Err(why) => {
+                self.msg = why;
                 return;
             }
-            self.sel = pos;
-            self.focus = Focus::Tree;
-            self.move_selected(up);
-            // Follow the dragged thing under its new name. A section keeps its
-            // name, so for one it's enough that its row moved.
-            match self
-                .visible
-                .get(self.sel)
-                .map(|&v| self.project.nodes[v].path.clone())
-            {
-                Some(p) if p != *path => *path = p,
-                Some(_) if self.sel != pos => {}
-                _ => return,
+        };
+        if !self.commit_saves() {
+            return;
+        }
+        let path = self.project.nodes[it].path.clone();
+        match project::move_to(&self.project.root, &path, &spot) {
+            Ok(moved) => self.after_move(it, &moved, up),
+            Err(e) => {
+                let name = &self.project.nodes[it].title;
+                self.msg = format!("couldn't move {name}: {e}");
             }
         }
     }
