@@ -1585,8 +1585,8 @@ mod tests {
             use std::os::unix::fs::MetadataExt;
             |p: &Path| std::fs::metadata(p).unwrap().ino()
         };
-        #[cfg(not(unix))]
-        let same = |p: &Path| std::fs::metadata(p).unwrap().created().unwrap();
+        #[cfg(windows)]
+        let same = |p: &Path| crate::names::file_number(p).map(|n| [n[0], n[1]]);
         let before = same(&root);
         let draft = build(
             text_blocks("# Chapter One\n\nThe lamp went out.\n", true),

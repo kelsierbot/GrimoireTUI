@@ -195,7 +195,7 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
 /// `None` when the drive gives files no number, so two of them never look like
 /// one.
 #[cfg(windows)]
-fn file_number(path: &Path) -> Option<[u64; 5]> {
+pub(crate) fn file_number(path: &Path) -> Option<[u64; 5]> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, GetFileInformationByHandle,
