@@ -66,11 +66,13 @@ You can paste the full path even if it is longer than the box. The text scrolls 
 
 Here's how it's split up:
 
-- **Chapters** start at headings. In Word that's the *Heading 1* (or *Heading 2*) style; in Markdown it's `#` or `##`. With no headings at all, a line on its own like *Chapter Three* or *Prologue* counts.
-- **Parts** are headings that start with *Part*, *Book* or *Act* and a number, like *Part Two*. The new book keeps your word for them.
-- **Scenes** start at a scene break: `***`, `* * *`, `#` or `~` on a line of its own. A heading one level below the chapters starts a titled scene.
-- *Italics* and **bold** come across.
-- Anything before the first chapter, like a title page, is kept in **Notes**, so it doesn't turn into a chapter.
+- **Chapters** start at headings. In Word that's the *Heading 1* (or *Heading 2*) style; in Markdown it's `#` or `##`. With no headings at all, a line on its own like *Chapter Three* or *Prologue* counts, and so do plain numbers: *1*, *2*, *3*. A name on the line right under the number joins it, so *Chapter Three* with *The Door* under it becomes *Chapter Three: The Door*.
+- **Parts** are headings that start with *Part*, *Book*, *Act* or *Volume* and a number, like *Part Two* or *Book the Third*. Headings one step above the chapters are parts too, whatever you called them. The new book keeps your word for them.
+- **Scenes** start at a scene break: `***`, `* * *`, `#`, `~` or an ornament on a line of its own, or a line drawn across the page. A heading one level below the chapters starts a titled scene.
+- *Italics* and **bold** come across. Underlined words come in as italics, which is what an underline means to an editor.
+- **Comments** in a Word file turn into notes in the text, `%% like this %%`, right after the words they're about. You see them, your readers don't (see *Notes & TKs*).
+- **Suggested edits** in Word come in as if you'd said yes to all of them. Footnotes land under their paragraph. Pictures stay behind in the draft.
+- Anything before the first chapter, like a title page or a list of the chapters, is kept in **Notes**, so it doesn't turn into chapters.
 - An *END* on its own at the very end is left off, since Grimoire's export adds its own.
 
 The draft itself is never changed. The new book goes in your books folder, named after the draft. The desk opens it straight away. The terminal prints the command to open it. Give `grimoire import` a second path to choose another destination. It tells you how many chapters, scenes and words came across, and every word lands somewhere.

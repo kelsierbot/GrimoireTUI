@@ -162,15 +162,25 @@ pub fn strip_notes(text: &str) -> Cow<'_, str> {
     Cow::Owned(assemble(lines))
 }
 
-/// Append `piece` after a removed note, keeping a single space at the seam.
+/// Append `piece` after a removed note, keeping a single space at the seam,
+/// and none where the piece goes on with the end of a sentence.
 fn join(out: &mut String, piece: &str) {
-    if out.is_empty() {
-        out.push_str(piece);
-    } else if out.ends_with(' ') && piece.starts_with(' ') {
+    if out.ends_with(' ') && piece.starts_with(' ') {
         out.push_str(piece.trim_start_matches(' '));
-    } else {
-        out.push_str(piece);
+        return;
     }
+    if goes_on(piece) && !out.trim_end_matches(' ').is_empty() {
+        out.truncate(out.trim_end_matches(' ').len());
+    }
+    out.push_str(piece);
+}
+
+/// Does `piece` begin with a sign that ends the words before it? One right
+/// before a letter belongs to the next word: “’twas”, “.45”.
+fn goes_on(piece: &str) -> bool {
+    let sign = |c: char| !c.is_alphanumeric() && !c.is_whitespace();
+    piece.starts_with(|c| ",.;:!?…)]}’”»\"'".contains(c))
+        && !(piece.trim_start_matches(sign)).starts_with(char::is_alphanumeric)
 }
 
 /// Lines back into text; `None` is a line that held only a note, dropped with
@@ -370,6 +380,41 @@ mod tests {
         let t = "Kept words %% forgot to close\nNext line counts.";
         assert_eq!(count_words(t), 5);
         assert_eq!(strip(t), "Kept words\nNext line counts.");
+    }
+
+    #[test]
+    fn a_note_before_a_comma_leaves_no_gap() {
+        for (with, without) in [
+            (
+                "It was dark %% how? %%, and cold.",
+                "It was dark, and cold.",
+            ),
+            ("It was dark %% how? %%.", "It was dark."),
+            (
+                "“Is it dark %% how? %%?” she said.",
+                "“Is it dark?” she said.",
+            ),
+            (
+                "(It was dark %% how? %%) She left.",
+                "(It was dark) She left.",
+            ),
+            ("It was %% how? %%... dark.", "It was... dark."),
+            // These belong to the word that comes next.
+            (
+                "She had a %% check %%.45 with her.",
+                "She had a .45 with her.",
+            ),
+            ("Then %% check %%’twas dark.", "Then ’twas dark."),
+            ("He said %% check %%\"Go.\"", "He said \"Go.\""),
+            ("It was dark %% how? %%— or not.", "It was dark — or not."),
+            // And here the writer has a space before the sign.
+            (
+                "Il fait noir %% ? %% ; elle part.",
+                "Il fait noir ; elle part.",
+            ),
+        ] {
+            assert_eq!(strip_notes(with), without);
+        }
     }
 
     #[test]

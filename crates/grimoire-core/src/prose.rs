@@ -81,20 +81,48 @@ const FAR: usize = 64;
 /// underscore inside a word is just an underscore, and so are the stars of a
 /// word that isn't spelled out (`f**k`).
 pub(crate) fn inline(s: &str) -> Vec<Run> {
-    let chars: Vec<char> = s.chars().collect();
-    let marks = pair_up(&chars);
-    let mut runs: Vec<Run> = Vec::new();
-    let mut put = |text: &[char], italic: bool, bold: bool| {
-        if text.is_empty() {
-            return;
+    read(&s.chars().collect::<Vec<_>>(), |_| PLAIN)
+}
+
+/// Words from a program with italics of its own, in which some are also typed
+/// the old way, `*like this*`. The marks go, and the words are in italics.
+pub(crate) fn typed_marks(runs: &[Run]) -> Vec<Run> {
+    let (mut chars, mut styles) = (Vec::new(), Vec::new());
+    for r in runs {
+        chars.extend(r.text.chars());
+        styles.resize(chars.len(), [r.italic, r.bold]);
+    }
+    // A backslash there is only a backslash, and the sign after it a sign.
+    let mut i = 0;
+    while i < chars.len() {
+        if is_escape(&chars, i) {
+            for at in [i, i + 2] {
+                chars.insert(at, '\\');
+                styles.insert(at, styles[at]);
+            }
+            i += 3;
         }
-        match runs.last_mut() {
-            Some(r) if r.italic == italic && r.bold == bold => r.text.extend(text),
-            _ => runs.push(Run {
-                text: text.iter().collect(),
-                italic,
-                bold,
-            }),
+        i += 1;
+    }
+    read(&chars, |i| styles[i])
+}
+
+/// The words of `chars`, with the style that the marks in them give, or that
+/// they have already.
+fn read(chars: &[char], has: impl Fn(usize) -> Style) -> Vec<Run> {
+    let marks = pair_up(chars);
+    let mut runs: Vec<Run> = Vec::new();
+    let mut put = |from: usize, len: usize, italic: bool, bold: bool| {
+        for (i, c) in chars.iter().enumerate().skip(from).take(len) {
+            let [italic, bold] = [has(i)[0] || italic, has(i)[1] || bold];
+            match runs.last_mut() {
+                Some(r) if r.italic == italic && r.bold == bold => r.text.push(*c),
+                _ => runs.push(Run {
+                    text: c.to_string(),
+                    italic,
+                    bold,
+                }),
+            }
         }
     };
 
@@ -105,14 +133,14 @@ pub(crate) fn inline(s: &str) -> Vec<Run> {
         if let Some(m) = marks.next_if(|m| m.at == i) {
             italic -= m.closed[0];
             bold -= m.closed[1];
-            put(&chars[i..i + m.left], italic > 0, bold > 0);
+            put(i, m.left, italic > 0, bold > 0);
             italic += m.opened[0];
             bold += m.opened[1];
             i += m.len;
             continue;
         }
-        i += usize::from(is_escape(&chars, i));
-        put(&chars[i..=i], italic > 0, bold > 0);
+        i += usize::from(is_escape(chars, i));
+        put(i, 1, italic > 0, bold > 0);
         i += 1;
     }
     runs
@@ -280,6 +308,206 @@ pub(crate) fn plain(s: &str) -> String {
     inline(s).into_iter().map(|r| r.text).collect()
 }
 
+/// These runs as a line of Markdown: the opposite of [`inline`], for words
+/// that come from a program with real italics. Every letter is kept. Where
+/// marks can't say what is in italics (a comma, three letters of a word),
+/// they say the nearest thing they can.
+pub(crate) fn written(runs: &[Run]) -> String {
+    let mut line = Styled::of(runs);
+    let mut escaped = false;
+    // Each turn mends one place, so this ends; a page of odd places is given
+    // up all at once.
+    for _ in 0..64 {
+        let out = line.marked(escaped);
+        let Some(at) = line.misread(&out) else {
+            return out;
+        };
+        if !escaped && line.chars.iter().any(|c| matches!(c.0, '*' | '_')) {
+            escaped = true;
+        } else if !line.mend(at) {
+            break;
+        }
+    }
+    for c in &mut line.chars {
+        c.1 = PLAIN;
+    }
+    line.marked(true)
+}
+
+/// Italic, bold.
+type Style = [bool; 2];
+const PLAIN: Style = [false; 2];
+
+/// A line, letter by letter.
+struct Styled {
+    chars: Vec<(char, Style)>,
+}
+
+impl Styled {
+    fn of(runs: &[Run]) -> Styled {
+        let mut chars: Vec<(char, Style)> = runs
+            .iter()
+            .flat_map(|r| r.text.chars().map(|c| (c, [r.italic, r.bold])))
+            .collect();
+        // Nobody sees a space or a comma in italics. They go with the word
+        // before them if the one after is the same, or if they touch it.
+        let letter = |c: char| c.is_alphanumeric();
+        let mut i = 0;
+        while i < chars.len() {
+            if letter(chars[i].0) {
+                i += 1;
+                continue;
+            }
+            let end = (i..chars.len())
+                .find(|&k| letter(chars[k].0))
+                .unwrap_or(chars.len());
+            let before = i.checked_sub(1).map_or(PLAIN, |k| chars[k].1);
+            let after = chars.get(end).map_or(PLAIN, |c| c.1);
+            for kind in [0, 1] {
+                let both = before[kind] && after[kind];
+                // The signs that touch the word before, and those that touch
+                // the word after, keep what the writer gave them.
+                let left = (i..end)
+                    .take_while(|&k| {
+                        before[kind] && chars[k].1[kind] && !chars[k].0.is_whitespace()
+                    })
+                    .last();
+                let right = (i..end)
+                    .rev()
+                    .take_while(|&k| after[kind] && chars[k].1[kind] && !chars[k].0.is_whitespace())
+                    .last();
+                // One plain sign between two words in italics ends the first.
+                let apart = (i..end).any(|k| !chars[k].1[kind] && !chars[k].0.is_whitespace());
+                for (k, c) in chars[i..end]
+                    .iter_mut()
+                    .enumerate()
+                    .map(|(n, c)| (i + n, c))
+                {
+                    c.1[kind] = (both && !apart)
+                        || left.is_some_and(|l| k <= l)
+                        || right.is_some_and(|r| k >= r);
+                }
+            }
+            i = end;
+        }
+        Styled { chars }
+    }
+
+    /// The line with its marks, and with a backslash before the stars that
+    /// aren't marks when they are `escaped`.
+    fn marked(&self, escaped: bool) -> String {
+        let mut out = String::new();
+        // What is open, the outer one first: 0 italic, 1 bold.
+        let mut open: Vec<usize> = Vec::new();
+        const MARKS: [&str; 2] = ["*", "**"];
+        for (i, &(c, style)) in self.chars.iter().enumerate() {
+            while open.iter().any(|&k| !style[k]) {
+                out.push_str(MARKS[open.pop().unwrap()]);
+            }
+            // No mark opens at a space: the word after it opens it again.
+            let mut begin: Vec<usize> = (0..2)
+                .filter(|k| style[*k] && !open.contains(k) && !c.is_whitespace())
+                .collect();
+            // The one that goes on for longer goes around the other.
+            let lasts = |k: usize| self.chars[i..].iter().take_while(|c| c.1[k]).count();
+            begin.sort_by_key(|&k| (std::cmp::Reverse(lasts(k)), std::cmp::Reverse(k)));
+            for k in begin {
+                out.push_str(MARKS[k]);
+                open.push(k);
+            }
+            let next = self.chars.get(i + 1);
+            let sign_next = next.is_some_and(|n| n.0.is_ascii_punctuation() || n.1 != style)
+                || (next.is_none() && !open.is_empty());
+            // Two of these would begin a note, and hide the rest of the line.
+            let note = c == '%' && i > 0 && self.chars[i - 1].0 == '%';
+            if (c == '\\' && sign_next) || (escaped && matches!(c, '*' | '_')) || note {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        while let Some(k) = open.pop() {
+            out.push_str(MARKS[k]);
+        }
+        // "# 5 was alive" is no heading here, and "> 5" is no quotation.
+        let start = out.len() - out.trim_start().len();
+        let hashes = out[start..].bytes().take_while(|&b| b == b'#').count();
+        let heading = (1..=6).contains(&hashes) && out[start + hashes..].starts_with(' ');
+        if heading || out[start..].starts_with('>') {
+            out.insert(start, '\\');
+        }
+        out
+    }
+
+    /// The first letter that `line` doesn't show as it is here.
+    fn misread(&self, line: &str) -> Option<usize> {
+        let read = inline(line);
+        let mut read = read
+            .iter()
+            .flat_map(|r| r.text.chars().map(|c| (c, [r.italic, r.bold])));
+        for (i, &(c, style)) in self.chars.iter().enumerate() {
+            let same = |r: (char, Style)| r.0 == c && (r.1 == style || c.is_whitespace());
+            if !read.next().is_some_and(same) {
+                return Some(i);
+            }
+        }
+        read.next().map(|_| self.chars.len().saturating_sub(1))
+    }
+
+    /// Give the styled letters nearest to `at` a style that marks can say:
+    /// their whole word, or none. False when there are none left.
+    fn mend(&mut self, at: usize) -> bool {
+        let styled = |c: &(char, Style)| c.1 != PLAIN;
+        let Some(near) = (at..self.chars.len())
+            .find(|&k| styled(&self.chars[k]))
+            .into_iter()
+            .chain((0..at).rev().find(|&k| styled(&self.chars[k])))
+            .min_by_key(|k| k.abs_diff(at))
+        else {
+            return false;
+        };
+        let style = self.chars[near].1;
+        let start = (0..near)
+            .rev()
+            .find(|&k| self.chars[k].1 != style)
+            .map_or(0, |k| k + 1);
+        let end = (near..self.chars.len())
+            .find(|&k| self.chars[k].1 != style)
+            .unwrap_or(self.chars.len());
+        let gap = |c: &(char, Style)| !c.0.is_alphanumeric();
+        let from = (0..start)
+            .rev()
+            .find(|&k| gap(&self.chars[k]))
+            .map_or(0, |k| k + 1);
+        let to = (end..self.chars.len())
+            .find(|&k| gap(&self.chars[k]))
+            .unwrap_or(self.chars.len());
+        let whole = from == start && to == end;
+        let words = self.chars[start..end].iter().any(|c| c.0.is_alphanumeric());
+        for c in &mut self.chars[from..to] {
+            c.1 = if whole || !words { PLAIN } else { style };
+        }
+        true
+    }
+}
+
+/// The level and the words of a Markdown heading. `## The Door ##` is The
+/// Door, and `# A Song in C#` keeps its last sign.
+pub(crate) fn heading(line: &str) -> Option<(u8, &str)> {
+    let t = line.trim();
+    let level = t.bytes().take_while(|&b| b == b'#').count();
+    if !(1..=6).contains(&level) || !t[level..].starts_with(' ') {
+        return None;
+    }
+    let text = t[level..].trim();
+    let open = text.trim_end_matches('#');
+    let text = if open.is_empty() || open.ends_with(' ') {
+        open.trim_end()
+    } else {
+        text
+    };
+    Some((level as u8, text))
+}
+
 /// A line that only says "here the scene ends": `#` (how a manuscript does
 /// it), `***`, `* * *`, `---`, `~`, `§`, `⁂` and the like. A few on a line are
 /// always a break; one dash alone could be the start of a list or of a line
@@ -351,6 +579,7 @@ pub fn without_links<'t>(text: &'t str, name: impl Fn(&str) -> String) -> Cow<'t
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dice::many;
 
     /// The runs, with tags a person can read.
     fn shown(s: &str) -> String {
@@ -534,5 +763,150 @@ mod tests {
         ] {
             assert!(!is_scene_break(line), "{line:?}");
         }
+    }
+
+    fn run(text: &str, style: &str) -> Run {
+        Run {
+            text: text.into(),
+            italic: style.contains('i'),
+            bold: style.contains('b'),
+        }
+    }
+
+    #[test]
+    fn marks_typed_in_a_word_file_become_what_they_say() {
+        let run = |text: &str, italic, bold| Run {
+            text: text.to_string(),
+            italic,
+            bold,
+        };
+        let plain = |text: &str| run(text, false, false);
+        for (runs, want) in [
+            // Typed the old way, in a program that has italics of its own.
+            (
+                vec![plain("Say *no* now.")],
+                vec![plain("Say "), run("no", true, false), plain(" now.")],
+            ),
+            // Across two pieces, one of them bold already.
+            (
+                vec![plain("*Say "), run("no", false, true), plain("* now.")],
+                vec![
+                    run("Say ", true, false),
+                    run("no", true, true),
+                    plain(" now."),
+                ],
+            ),
+            // These are only signs.
+            (vec![plain("5 * 3 * 2")], vec![plain("5 * 3 * 2")]),
+            (
+                vec![plain("f**k, C:\\*.txt")],
+                vec![plain("f**k, C:\\*.txt")],
+            ),
+            (vec![plain("\\*no\\*")], vec![plain("\\*no\\*")]),
+            (vec![run("so", true, false)], vec![run("so", true, false)]),
+        ] {
+            assert_eq!(typed_marks(&runs), want, "{runs:?}");
+        }
+    }
+
+    #[test]
+    fn styled_words_get_the_marks_that_say_it() {
+        let cases: [(&[(&str, &str)], &str); 27] = [
+            (
+                &[("It was ", ""), ("very ", "i"), ("late.", "")],
+                "It was *very* late.",
+            ),
+            (&[("Yes,", "i"), ("” she said", "")], "*Yes,*” she said"),
+            (&[("Yes", "i"), (",” she said", "")], "*Yes*,” she said"),
+            // Nobody sees these in italics.
+            (
+                &[("Yes", ""), (",", "i"), (" she said", "")],
+                "Yes, she said",
+            ),
+            (&[("Yes", ""), (" ", "i"), ("no", "")], "Yes no"),
+            (&[("…", "b")], "…"),
+            // A program cuts one stretch in many.
+            (&[("a", "i"), (" ", ""), ("b", "i"), (" c", "i")], "*a b c*"),
+            (&[("a ", "i"), ("— ", ""), ("b", "i")], "*a* — *b*"),
+            (
+                &[("bold ", "b"), ("both", "bi"), (" bold", "b")],
+                "**bold *both* bold**",
+            ),
+            (&[("both", "bi"), (" italic", "i")], "***both** italic*"),
+            (&[("both", "bi"), (" bold", "b")], "***both* bold**"),
+            (&[("un", ""), ("real", "i"), ("ly", "")], "un*real*ly"),
+            (&[("s", "i"), ("tring", "")], "*s*tring"),
+            // Marks can't say this, so they say the whole word.
+            (&[("le", ""), ("t", "i"), ("ter", "")], "*letter*"),
+            // Stars of the writer's own.
+            (&[("f**k ", ""), ("him", "i")], "f**k *him*"),
+            (&[("*sigh*", "")], "\\*sigh\\*"),
+            (&[("5*3 and a_b_c", "")], "5*3 and a_b_c"),
+            (&[("C:\\Lamps\\ and \\!", "")], "C:\\Lamps\\ and \\\\!"),
+            (&[("back\\", "i"), (" slash", "")], "*back\\\\* slash"),
+            (&[("", "i")], ""),
+            // One stretch begins before the other ends.
+            (
+                &[("bold ", "b"), ("both, ", "bi"), ("italic", "i")],
+                "**bold *both,*** *italic*",
+            ),
+            (
+                &[("italic ", "i"), ("both ", "bi"), ("bold.", "b")],
+                "*italic **both*** **bold.**",
+            ),
+            // Not a note, not a heading, not a quotation.
+            (&[("100%% sure", "")], "100%\\% sure"),
+            (&[("# 5 was alive", "")], "\\# 5 was alive"),
+            (&[("> 5", "")], "\\> 5"),
+            (&[("#5 was alive", "")], "#5 was alive"),
+            (&[("漢字", "i"), ("です", "")], "*漢字*です"),
+        ];
+        for (runs, want) in cases {
+            let runs: Vec<Run> = runs.iter().map(|(t, s)| run(t, s)).collect();
+            assert_eq!(written(&runs), want);
+        }
+    }
+
+    #[test]
+    fn styled_words_read_back_as_they_were() {
+        const BITS: [&str; 29] = [
+            "lamp", "a", "Oren", "st", "ly", "ü", "漢", "7", " ", " ", " ", ",", ".", "“", "”",
+            "’", "—", "…", "!", "*", "**", "_", "\\", "(", ")", "-", "%", "#", ">",
+        ];
+        many(100_000, |seed, d| {
+            let mut runs: Vec<Run> = (0..1 + d.below(6))
+                .map(|_| {
+                    let text = (0..1 + d.below(5))
+                        .map(|_| *d.pick(&BITS))
+                        .collect::<String>();
+                    run(&text, d.pick(&["", "", "i", "b", "bi"]))
+                })
+                .collect();
+            let words: String = runs.iter().map(|r| r.text.as_str()).collect();
+            let line = written(&runs);
+            assert_eq!(plain(&line), words, "seed {seed}: {runs:?} became {line:?}");
+            assert!(
+                !line.contains("%%"),
+                "seed {seed}: {runs:?} became {line:?}"
+            );
+            // Whole words with nothing odd in them keep every style.
+            for r in &mut runs {
+                r.text = (0..1 + d.below(3))
+                    .map(|_| *d.pick(&["Oren ", "lamp, ", "der ", "7 "]))
+                    .collect();
+            }
+            let line = written(&runs);
+            let styles = |runs: &[Run]| -> Vec<(char, bool, bool)> {
+                runs.iter()
+                    .flat_map(|r| r.text.chars().map(|c| (c, r.italic, r.bold)))
+                    .filter(|c| c.0.is_alphanumeric())
+                    .collect()
+            };
+            assert_eq!(
+                styles(&inline(&line)),
+                styles(&runs),
+                "seed {seed}: {runs:?} became {line:?}"
+            );
+        });
     }
 }
