@@ -57,6 +57,11 @@ const RETRY: Duration = Duration::from_secs(10);
 /// sync client, Obsidian, the phone. A `stat` per scene; files are only read
 /// when their size or time moved.
 const DISK_CHECK: Duration = Duration::from_secs(2);
+/// Where the desk's book is while there isn't one ([`App::welcome`]). No disk
+/// has a name like it (it starts with a NUL), so whatever would still read or
+/// write there fails: a book nobody asked for can't come into being.
+const NOWHERE: &str = "\0no book";
+
 /// Said once when the folder of an open book goes away; see
 /// [`App::hold_words`].
 const BOOK_AWAY: &str = "the book's folder isn't there just now · keep writing: \
@@ -215,6 +220,9 @@ pub struct App {
     pub player_fetched: Option<std::time::Instant>,
     /// Animation counter, bumped once per event-loop tick.
     pub frame: u64,
+    /// The way in that's picked on the welcome page, kept while a box is up
+    /// over it.
+    pub doorway: usize,
     /// True when the terminal can actually report Cmd/Super — which needs the
     /// Kitty keyboard protocol. Ctrl always works regardless.
     pub super_keys: bool,
@@ -411,6 +419,10 @@ pub enum CardField {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Overlay {
     None,
+    /// The page there is before there's a book: the ways in.
+    Welcome {
+        sel: usize,
+    },
     /// The main menu, with the keys in its left column: the groups.
     Menu {
         sel: usize,
@@ -767,6 +779,28 @@ impl App {
         Ok(app)
     }
 
+    /// The desk before there's a book on it: the welcome page, and nothing
+    /// behind it, on the screen or on disk. A book that's started, brought in
+    /// or opened from there goes where every book goes ([`App::load_book`]).
+    pub fn welcome(setup: Setup, books_home: PathBuf) -> Result<Self> {
+        let nothing = Project {
+            root: PathBuf::from(NOWHERE),
+            meta: project::ProjectMeta::default(),
+            nodes: Vec::new(),
+            roots: Vec::new(),
+            meta_unreadable: None,
+        };
+        let mut app = Self::with(nothing, setup)?;
+        app.books_home = books_home;
+        app.overlay = Overlay::Welcome { sel: 0 };
+        Ok(app)
+    }
+
+    /// Whether there's no book yet, only the welcome page.
+    pub fn no_book(&self) -> bool {
+        self.project.root == Path::new(NOWHERE)
+    }
+
     /// An App from what [`Setup`] hands it: nothing read from ~/.config, and
     /// with `background` off no threads started — how the tests build one.
     pub fn with(mut project: Project, setup: Setup) -> Result<Self> {
@@ -849,6 +883,7 @@ impl App {
             viz: Visualizer::new(),
             player_fetched: None,
             frame: 0,
+            doorway: 0,
             super_keys: false,
             scene_visible: true,
             music_visible: true,
@@ -1188,6 +1223,9 @@ impl App {
 
     /// Ctrl-S. Autosave does this on its own; pressing it is never wrong.
     pub fn save(&mut self) {
+        if self.no_book() {
+            return;
+        }
         let before = self.project.dirty_count();
         self.flush();
         let pending = self.project.dirty_count().max(before);
@@ -1661,7 +1699,7 @@ impl App {
     /// if writing sessions are on. False (with a message) if something couldn't
     /// be saved; its words are in recovery either way.
     pub fn try_quit(&mut self) -> bool {
-        if self.moved_book.is_some() {
+        if self.moved_book.is_some() || self.no_book() {
             return true;
         }
         if !self.commit_saves() {
@@ -1700,7 +1738,7 @@ impl App {
     /// Last resort after a crash: keep every unsaved scene in recovery rather
     /// than trusting a half-broken state to write the real files.
     pub fn rescue(&mut self) -> bool {
-        if self.moved_book.is_some() {
+        if self.moved_book.is_some() || self.no_book() {
             return true;
         }
         let mut kept =

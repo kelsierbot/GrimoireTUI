@@ -46,6 +46,7 @@ impl App {
                 .menu_highlight()
                 .map(|a| super::menu::about_row(&a, &self.project.meta.part_noun()).1)
                 .unwrap_or("getting-started"),
+            Overlay::Welcome { .. } => "getting-started",
             Overlay::RenameBook { .. }
             | Overlay::NewBook { .. }
             | Overlay::Books { .. }

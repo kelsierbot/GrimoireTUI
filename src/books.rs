@@ -65,17 +65,26 @@ pub fn recent(state: &Path) -> Vec<PathBuf> {
 }
 
 /// `root` is the book open now: next launch opens it, and it heads the list.
+/// A book that isn't there just now keeps its place, for when its drive is
+/// plugged in again.
 pub fn remember(state: &Path, root: &Path) {
     if let Some(dir) = state.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     let mut body = format!("last = \"{}\"\n", root.display());
-    for p in recent(state)
+    let mut listed = vec![root.to_path_buf()];
+    let (mut here, mut away) = (1, 0);
+    for p in values(state, "last")
         .into_iter()
-        .filter(|p| p != root)
-        .take(KEEP - 1)
+        .chain(values(state, "recent"))
     {
+        let n = if is_book(&p) { &mut here } else { &mut away };
+        if listed.contains(&p) || *n == KEEP {
+            continue;
+        }
+        *n += 1;
         body.push_str(&format!("recent = \"{}\"\n", p.display()));
+        listed.push(p);
     }
     let _ = grimoire_core::atomic::write_text(state, &body);
 }
@@ -170,6 +179,40 @@ mod tests {
         assert_eq!(recent(&state), vec![a.clone(), c.clone(), b.clone()]);
         std::fs::remove_dir_all(&b).unwrap();
         assert_eq!(recent(&state), vec![a, c]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A book on a stick, and another one opened while the stick is in a
+    /// drawer: it's on the list again when the stick is back.
+    #[test]
+    fn a_book_that_was_away_is_back_on_the_list_with_its_drive() {
+        let dir = std::env::temp_dir().join(format!("grimoire-away-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let book = |n: &str| {
+            let p = dir.join(n);
+            std::fs::create_dir_all(p.join("manuscript")).unwrap();
+            p
+        };
+        let state = dir.join("state.toml");
+        let stick = book("stick/long");
+        remember(&state, &stick);
+        std::fs::rename(dir.join("stick"), dir.join("drawer")).unwrap();
+        // More books than the list holds, and more that are gone for good.
+        let others: Vec<PathBuf> = (0..KEEP - 1).map(|n| book(&format!("b{n}"))).collect();
+        for p in &others {
+            remember(&state, p);
+        }
+        assert_eq!(recent(&state).len(), KEEP - 1, "an away one isn't offered");
+        std::fs::rename(dir.join("drawer"), dir.join("stick")).unwrap();
+        assert!(recent(&state).contains(&stick));
+        for n in 0..3 * KEEP {
+            let p = book(&format!("gone{n}"));
+            remember(&state, &p);
+            std::fs::remove_dir_all(&p).unwrap();
+        }
+        remember(&state, &others[0]);
+        let lines = std::fs::read_to_string(&state).unwrap().lines().count();
+        assert!(lines <= 2 * KEEP, "the list grew to {lines}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

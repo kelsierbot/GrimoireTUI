@@ -150,7 +150,9 @@ Give `grimoire import` a second path to choose another folder.
 With no arguments it opens the current directory if it's a manuscript,
 otherwise the last one you had open. The very first time on a computer it
 opens the newest book in `~/Documents/Grimoire Books` (so books copied over
-from another machine are found), or makes *My First Book* there.
+from another machine are found). When there's no book yet, a welcome page asks
+how you'd like to begin: a new book, a draft you bring in, or a book you
+already have. Nothing is made until you choose.
 
 ## On disk
 

@@ -38,6 +38,7 @@ mod session_list;
 mod shelf;
 mod spelling;
 mod versions;
+pub(crate) mod welcome;
 
 pub use details::Field as DetailField;
 #[cfg(test)]
@@ -73,6 +74,7 @@ impl Overlay {
             } => Some(sel),
             Overlay::Custom { field: sel, .. } => Some(sel),
             Overlay::Menu { sel }
+            | Overlay::Welcome { sel }
             | Overlay::Sub { sel, .. }
             | Overlay::Details { sel, .. }
             | Overlay::Goals { sel, .. }
@@ -111,6 +113,9 @@ impl App {
     /// break in the middle becomes a space, and so does a tab: words that
     /// were apart stay apart.
     pub fn paste_in_box(&mut self, text: &str) {
+        if matches!(self.overlay, Overlay::Welcome { .. }) {
+            return self.paste_at_the_door(text);
+        }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         for c in text.trim_end_matches('\n').chars() {
             let c = if matches!(c, '\n' | '\t') { ' ' } else { c };
@@ -127,6 +132,7 @@ impl App {
     pub fn overlay_takes_text(&self) -> bool {
         match &self.overlay {
             Overlay::RenameBook { .. }
+            | Overlay::Welcome { .. }
             | Overlay::NewBook { .. }
             | Overlay::Details { .. }
             | Overlay::Goals { .. }
@@ -178,6 +184,7 @@ impl App {
     fn route_overlay_key(&mut self, key: Key) {
         match self.overlay {
             Overlay::None => {}
+            Overlay::Welcome { .. } => self.on_welcome_key(key),
             Overlay::Marks { .. } => self.on_marks_key(key),
             Overlay::Sprint { .. } => self.on_sprint_key(key),
             Overlay::Palette { .. } => self.on_palette_key(key),
@@ -317,7 +324,9 @@ fn list_nav(key: Key, sel: &mut usize, len: usize, nav: Nav) -> bool {
 /// Draw whichever overlay is up, over the desk.
 pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     match &app.overlay {
-        Overlay::None => {}
+        // The page is what the window shows when there's no desk: ui::draw
+        // paints it.
+        Overlay::None | Overlay::Welcome { .. } => {}
         Overlay::Marks { .. } => marks::draw_marks(f, app, area, t),
         Overlay::Sprint { .. } => marks::draw_sprint(f, app, area, t),
         Overlay::Palette { .. } => command::draw_palette(f, app, area, t),

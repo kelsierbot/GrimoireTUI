@@ -4,6 +4,16 @@ Grimoire is a writing desk for one book at a time. The book is a folder of plain
 
 Your books are kept together in `Documents/Grimoire Books`. *Esc › Books › Where this book is kept…* shows this book's folder and opens it, and *Save a copy* there makes the whole book one file to keep safe or send.
 
+## The first start
+
+There's no book yet the first time, so a page asks how you'd like to begin:
+
+- **Start a new book**: give it a name and start typing.
+- **Bring in a draft**: a Word, Markdown or text file becomes a book, with its chapters and scenes in place. The file itself isn't touched. You can also just drop the file on the window.
+- **Open a book you already have**: one from another computer or a synced folder, or a copy you saved as a `.zip` file.
+
+`↑` `↓` and `Enter`, or a click. `F9` picks the colours first, if you like. Nothing is made on your computer until you choose, so have a look around. From the second start on, Grimoire opens the book you had open last.
+
 ## The desk
 
 - **The outline**, on the left, headed by the book's title: parts, chapters and scenes, then the notebook (Characters, Places, Notes, Research) and the rest of the book's sections.

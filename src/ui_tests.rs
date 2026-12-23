@@ -22,6 +22,7 @@ mod dragging;
 mod keeping;
 mod menu;
 mod readers;
+mod welcome;
 
 struct Desk {
     app: App,

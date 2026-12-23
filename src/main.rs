@@ -34,7 +34,7 @@ use ratatui::crossterm::execute;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use app::{App, Focus, Key, Overlay};
+use app::{App, Focus, Key, Overlay, Setup};
 use grimoire_core::project::{self, Project};
 use grimoire_core::{export, export_print, manuscript};
 
@@ -62,7 +62,7 @@ fn main() -> Result<()> {
 
     if matches!(first.as_deref(), Some("compile") | Some("index")) {
         let want = first.clone().unwrap();
-        let (root, _) = resolve_project(args.next().map(PathBuf::from))?;
+        let root = book_to_work_on(args.next().map(PathBuf::from))?;
         let project = Project::load(&root).context("loading project")?;
         if want == "index" {
             let p = manuscript::write_project_file(&project)?;
@@ -157,7 +157,7 @@ fn main() -> Result<()> {
         println!("you're in one, otherwise the last one you had open. On a computer's");
         println!("first start it opens the newest book in your books folder,");
         println!("{},", pretty(&grimoire_core::shelf::home()));
-        println!("or makes your first book there.");
+        println!("or, with no book yet, asks how you'd like to begin.");
         return Ok(());
     }
 
@@ -304,19 +304,28 @@ fn main() -> Result<()> {
         }
         other => other,
     };
-    let (root, opening_msg) = resolve_project(first)?;
-    let opening_msg = from_copy.or(opening_msg);
-    remember(&root);
-
-    let stranded = project::restore_stranded(&root);
-    let project = Project::load(&root).context("loading project")?;
-    let mut app = App::new(project)?;
-    if let Some(m) = opening_msg {
-        app.msg = m;
-    }
-    if !stranded.is_empty() {
-        app.msg = App::stranded_note(&stranded);
-    }
+    let mut app = match find_project(first)? {
+        Start::Book(root, said) => {
+            let said = from_copy.or(bring_up_to_date(&root, said));
+            remember(&root);
+            let stranded = project::restore_stranded(&root);
+            let project = Project::load(&root).context("loading project")?;
+            let mut app = App::new(project)?;
+            if let Some(m) = said {
+                app.msg = m;
+            }
+            if !stranded.is_empty() {
+                app.msg = App::stranded_note(&stranded);
+            }
+            app
+        }
+        Start::Welcome(said) => {
+            let mut app = App::welcome(Setup::from_config(), grimoire_core::shelf::home())?;
+            app.state_file = Some(books::state_path());
+            app.msg = said.unwrap_or_default();
+            app
+        }
+    };
 
     let mut terminal = ratatui::try_init()
         .context("this needs a real terminal, because grimoire cannot run in a pipe")?;
@@ -469,7 +478,7 @@ fn export_command(mut args: impl Iterator<Item = String>) -> Result<()> {
         (docx, epub) = (true, true);
     }
 
-    let (root, _) = resolve_project(dir)?;
+    let root = book_to_work_on(dir)?;
     let project = Project::load(&root).context("loading project")?;
 
     // 1-based on the command line; node indices underneath.
@@ -616,24 +625,45 @@ fn book_in_hand(arg: Option<PathBuf>) -> Option<PathBuf> {
     books::last(&books::state_path()).filter(|p| is_project(p))
 }
 
-fn resolve_project(arg: Option<PathBuf>) -> Result<(PathBuf, Option<String>)> {
-    let (root, msg) = find_project(arg)?;
+/// What a start opens.
+#[derive(Debug, PartialEq)]
+enum Start {
+    /// This book, and something to say about it.
+    Book(PathBuf, Option<String>),
+    /// No book yet: the welcome page, with the ways in.
+    Welcome(Option<String>),
+}
+
+/// The book a command is about. A command never starts one.
+fn book_to_work_on(arg: Option<PathBuf>) -> Result<PathBuf> {
+    match find_project(arg)? {
+        Start::Book(root, _) => {
+            bring_up_to_date(&root, None);
+            Ok(root)
+        }
+        Start::Welcome(_) => anyhow::bail!(
+            "there's no book here yet\n\n  grimoire                  start one, or open one you have\n  grimoire new <folder>     start one in that folder"
+        ),
+    }
+}
+
+/// An older book gets what newer ones have, and `said` says so.
+fn bring_up_to_date(root: &Path, said: Option<String>) -> Option<String> {
     // Something the upgrade can't reach (a folder not downloaded yet) mustn't
     // keep the book shut: open it as it is and try again next time.
-    let done = project::upgrade(&root).unwrap_or_else(|e| {
+    let done = project::upgrade(root).unwrap_or_else(|e| {
         vec![format!(
             "not all of it could be brought up to date yet ({e:#})"
         )]
     });
-    let msg = match (msg, done.is_empty()) {
-        (msg, true) => msg,
+    match (said, done.is_empty()) {
+        (said, true) => said,
         (Some(m), false) => Some(format!("{m} · {}", done.join(" · "))),
         (None, false) => Some(format!("book updated: {}", done.join(" · "))),
-    };
-    Ok((root, msg))
+    }
 }
 
-fn find_project(arg: Option<PathBuf>) -> Result<(PathBuf, Option<String>)> {
+fn find_project(arg: Option<PathBuf>) -> Result<Start> {
     if let Some(p) = arg {
         let abs = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
         if !abs.exists() {
@@ -650,45 +680,59 @@ fn find_project(arg: Option<PathBuf>) -> Result<(PathBuf, Option<String>)> {
                 pretty(&p)
             );
         }
-        return Ok((abs, None));
+        return Ok(Start::Book(abs, None));
     }
 
     let cwd = std::env::current_dir()?;
     if is_project(&cwd) {
-        return Ok((cwd, None));
+        return Ok(Start::Book(cwd, None));
     }
-    if let Some(last) = last_opened()
-        && is_project(&last)
+    let last = last_opened();
+    if let Some(last) = &last
+        && is_project(last)
     {
-        return Ok((last, None));
+        return Ok(Start::Book(last.clone(), None));
     }
-
-    first_start(&grimoire_core::shelf::home(), &default_root())
+    Ok(first_start(
+        &grimoire_core::shelf::home(),
+        &default_root(),
+        last.as_deref(),
+    ))
 }
 
-/// Nothing to go on: no book here, none remembered. A computer with books
-/// in its books folder already (carried over from another one, say) opens
-/// the one worked on last. A book made before there was a books folder
-/// still opens where it is. Otherwise this is the very first start, and
-/// the first book is made in the books folder, where every later one goes.
-fn first_start(home: &Path, older: &Path) -> Result<(PathBuf, Option<String>)> {
+/// No book here, and the one that was open last isn't there. A computer with
+/// books in its books folder already (carried over from another one, say)
+/// opens the one worked on last. A book made before there was a books folder
+/// still opens where it is. Otherwise there's no book yet, and the welcome
+/// page asks what to start with: nothing is made before that.
+///
+/// A book that was open last and is `gone` is never passed over in silence:
+/// it's on a drive that isn't plugged in, more often than not.
+fn first_start(home: &Path, older: &Path, gone: Option<&Path>) -> Start {
+    let instead = |book: PathBuf| {
+        let title = books::title(&book);
+        let said = match gone {
+            Some(p) => Some(format!(
+                "your last book isn't where it was ({}), so this is {title} · is its drive plugged in?",
+                pretty(p)
+            )),
+            None if book == older => None,
+            None => Some(format!("opened {title} from your books folder")),
+        };
+        Start::Book(book, said)
+    };
     if let Some(book) = grimoire_core::shelf::books_in(home).into_iter().next() {
-        let said = format!("opened {} from your books folder", books::title(&book));
-        return Ok((book, Some(said)));
+        return instead(book);
     }
     if is_project(older) {
-        return Ok((older.to_path_buf(), None));
+        return instead(older.to_path_buf());
     }
-    let root = home.join(grimoire_core::shelf::FIRST_BOOK);
-    std::fs::create_dir_all(&root).with_context(|| format!("creating {}", root.display()))?;
-    project::scaffold(&root)?;
-    Ok((
-        root.clone(),
-        Some(format!(
-            "your first book is ready, in {} · this page shows how it's laid out",
-            pretty(&root)
-        )),
-    ))
+    Start::Welcome(gone.map(|p| {
+        format!(
+            "The book you had open last isn't at {} just now. If it's on a drive, plug it in and start Grimoire again.",
+            pretty(p)
+        )
+    }))
 }
 
 /// Whether this terminal is one that can actually deliver Cmd, decided from
@@ -779,12 +823,14 @@ fn run(
             }
             continue;
         }
-        app.autosave_tick();
-        app.sync_tick();
-        app.tick_today();
-        app.tick_speller();
-        app.tick_pdf();
-        app.tick_backup();
+        if !app.no_book() {
+            app.autosave_tick();
+            app.sync_tick();
+            app.tick_today();
+            app.tick_speller();
+            app.tick_pdf();
+            app.tick_backup();
+        }
         app.tick_openers();
         app.music.drain();
         // The player shows its own notes; anywhere else, the status bar does.
@@ -1178,18 +1224,54 @@ mod first_start_tests {
     }
 
     #[test]
-    fn the_very_first_book_is_made_in_the_books_folder() {
+    fn the_very_first_start_says_welcome_and_makes_nothing() {
         let d = tmp("new");
         let home = d.join("Grimoire Books");
-        let (root, said) = first_start(&home, &d.join("Grimoire")).unwrap();
-        assert_eq!(root, home.join("My First Book"));
-        assert!(is_project(&root));
-        assert!(said.unwrap().starts_with("your first book is ready"));
-        // The next start with nothing remembered opens it; it makes no second.
-        let (again, said) = first_start(&home, &d.join("Grimoire")).unwrap();
-        assert_eq!(again, root);
-        assert!(said.unwrap().contains("from your books folder"));
-        assert_eq!(grimoire_core::shelf::books_in(&home).len(), 1);
+        assert_eq!(
+            first_start(&home, &d.join("Grimoire"), None),
+            Start::Welcome(None)
+        );
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0, "made something");
+    }
+
+    #[test]
+    fn a_book_in_the_books_folder_is_opened_without_asking() {
+        let d = tmp("carried");
+        let home = d.join("Grimoire Books");
+        let book = home.join("The Salt Road");
+        std::fs::create_dir_all(&book).unwrap();
+        project::scaffold(&book).unwrap();
+        let Start::Book(root, said) = first_start(&home, &d.join("Grimoire"), None) else {
+            panic!("a book is there")
+        };
+        assert_eq!(root, book);
+        assert_eq!(said.unwrap(), "opened The Salt Road from your books folder");
+    }
+
+    /// The last book is on a drive that isn't plugged in: another one opens,
+    /// or the welcome page does, and either way it's said.
+    #[test]
+    fn a_last_book_that_is_away_is_never_passed_over_in_silence() {
+        let d = tmp("away");
+        let home = d.join("Grimoire Books");
+        let gone = d.join("stick/The Long Book");
+        let Start::Welcome(Some(said)) = first_start(&home, &d.join("Grimoire"), Some(&gone))
+        else {
+            panic!("no book to open")
+        };
+        assert!(said.contains("The Long Book"), "{said}");
+        assert!(said.contains("plug it in"), "{said}");
+
+        let book = home.join("Notes");
+        std::fs::create_dir_all(&book).unwrap();
+        project::scaffold(&book).unwrap();
+        let Start::Book(root, Some(said)) = first_start(&home, &d.join("Grimoire"), Some(&gone))
+        else {
+            panic!("a book is there, and there's something to say")
+        };
+        assert_eq!(root, book);
+        assert!(said.contains("The Long Book"), "{said}");
+        assert!(said.contains("this is Notes"), "{said}");
     }
 
     #[test]
@@ -1199,9 +1281,10 @@ mod first_start_tests {
         std::fs::create_dir_all(&older).unwrap();
         project::scaffold(&older).unwrap();
         let home = d.join("Grimoire Books");
-        let (root, said) = first_start(&home, &older).unwrap();
-        assert_eq!(root, older);
-        assert_eq!(said, None);
+        assert_eq!(
+            first_start(&home, &older, None),
+            Start::Book(older.clone(), None)
+        );
         assert!(!home.exists(), "nothing new was made");
     }
 }

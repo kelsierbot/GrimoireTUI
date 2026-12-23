@@ -27,12 +27,46 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     // stays mutably borrowed for scroll and rect bookkeeping.
     let t = app.colours();
     app.screen = (f.area().width, f.area().height);
+    app.hits.borrow_mut().clear();
+    if app.no_book() {
+        draw_welcome(f, app, &t);
+    } else {
+        draw_desk(f, app, &t);
+    }
+    keep_highlights_legible(f.buffer_mut(), &t, t.is_rainbow().then(rainbow_phase));
+    if app.window.few_colours {
+        for cell in &mut f.buffer_mut().content {
+            cell.fg = nearest_256(cell.fg);
+            cell.bg = nearest_256(cell.bg);
+            cell.underline_color = nearest_256(cell.underline_color);
+        }
+    }
+}
+
+/// No book yet, so no desk: the welcome page is the whole window, and a box
+/// that a way in opened lies over it. A box that closes leads back to it.
+fn draw_welcome(f: &mut Frame, app: &mut App, t: &Theme) {
+    if matches!(app.overlay, Overlay::None) {
+        app.overlay = Overlay::Welcome { sel: app.doorway };
+        app.caret = None;
+    }
+    crate::app::overlays::welcome::draw_page(f, app, app.doorway, t);
+    if !matches!(app.overlay, Overlay::Welcome { .. }) {
+        app.hits.borrow_mut().clear();
+        if app.overlay.stands_alone() {
+            step_back(f.buffer_mut(), t);
+        }
+        crate::app::overlays::welcome::draw_said(f, app, t);
+        crate::app::overlays::draw(f, app, f.area(), t);
+    }
+}
+
+fn draw_desk(f: &mut Frame, app: &mut App, t: &Theme) {
     app.check_focus_mode();
 
     let [main, status] =
         Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(f.area());
     app.rect_scene = Rect::default();
-    app.hits.borrow_mut().clear();
     app.rect_music = Rect::default();
 
     let edit_area = if app.focus_mode {
@@ -43,7 +77,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         app.music_visible = false;
         main
     } else {
-        draw_left(f, app, main, &t)
+        draw_left(f, app, main, t)
     };
 
     // A note, or another scene, opened from the prose sits beside it, when
@@ -54,16 +88,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.side_room && (app.codex.is_some() || app.beside.is_some()) {
         let [ed, side] =
             Layout::horizontal([Constraint::Min(34), Constraint::Percentage(38)]).areas(edit_area);
-        draw_editor(f, app, ed, &t);
+        draw_editor(f, app, ed, t);
         if app.codex.is_some() {
-            draw_codex(f, app, side, &t);
+            draw_codex(f, app, side, t);
         } else {
-            draw_beside(f, app, side, &t);
+            draw_beside(f, app, side, t);
         }
     } else {
-        draw_editor(f, app, edit_area, &t);
+        draw_editor(f, app, edit_area, t);
     }
-    crate::status::draw(f, app, status, &t);
+    crate::status::draw(f, app, status, t);
 
     if matches!(app.overlay, Overlay::None) {
         app.caret = None;
@@ -76,18 +110,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             app.hits.borrow_mut().clear();
         }
         if app.overlay.stands_alone() {
-            step_back(f.buffer_mut(), &t);
+            step_back(f.buffer_mut(), t);
         }
-        crate::app::overlays::draw(f, app, f.area(), &t);
-    }
-
-    keep_highlights_legible(f.buffer_mut(), &t, t.is_rainbow().then(rainbow_phase));
-    if app.window.few_colours {
-        for cell in &mut f.buffer_mut().content {
-            cell.fg = nearest_256(cell.fg);
-            cell.bg = nearest_256(cell.bg);
-            cell.underline_color = nearest_256(cell.underline_color);
-        }
+        crate::app::overlays::draw(f, app, f.area(), t);
     }
 }
 

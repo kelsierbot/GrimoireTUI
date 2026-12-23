@@ -30,9 +30,6 @@ pub fn copies_dir(home: &Path) -> PathBuf {
     home.join("Copies")
 }
 
-/// What the very first book on a computer is called, until it's renamed.
-pub const FIRST_BOOK: &str = "My First Book";
-
 /// The books in the books folder, the one worked on most recently first.
 /// (Brought over from another computer, they're found without being told.)
 pub fn books_in(home: &Path) -> Vec<PathBuf> {

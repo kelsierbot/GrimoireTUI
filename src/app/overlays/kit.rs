@@ -121,7 +121,14 @@ impl Sheet<'_> {
 }
 
 /// One row of a box's foot, each hint a place to click.
-fn foot_row(f: &mut Frame, app: &App, at: Rect, y: u16, row: &[(usize, String)], t: &Theme) {
+pub(super) fn foot_row(
+    f: &mut Frame,
+    app: &App,
+    at: Rect,
+    y: u16,
+    row: &[(usize, String)],
+    t: &Theme,
+) {
     for (x, words) in row {
         let x = at.x + *x as u16;
         if x >= at.right() {

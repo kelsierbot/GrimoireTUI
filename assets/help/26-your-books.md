@@ -87,7 +87,9 @@ Your music keeps playing, the Pomodoro keeps counting, and the theme stays just 
 
 `grimoire` on its own opens the book in the folder you're in, if you're in one. Otherwise it opens the last book you had open, so after a switch that's the one you switched to.
 
-The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, it makes **My First Book** in `Documents/Grimoire Books` and opens it on the page that shows how a book is laid out. *Esc › Books › Rename this book…* gives it a title of its own. The title changes on the shelf and in exports. Its folder keeps its name.
+The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, a welcome page asks how you'd like to begin: with a new book, a draft you bring in, or a book you already have somewhere else (see *Getting started*). Nothing is made until you choose.
+
+If your last book isn't where it was (it's on a drive that isn't plugged in, say), Grimoire tells you, and opens another book from your books folder or the welcome page. Nothing has happened to the one that's away. Plug the drive in, start Grimoire again, and pick it under *Esc › Books › Open another book…*.
 
 On a phone, moving a shelf between storage volumes copies each book. The original stays on its old volume so a late sync cannot erase words. Choose a destination outside your books. A name already in use or a linked research folder stops the transfer and tells you where to look.
 
