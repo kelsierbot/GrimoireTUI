@@ -577,6 +577,10 @@ pub enum Overlay {
         words: usize,
         /// It's already in the trash, so this one really is the end of it.
         permanent: bool,
+        /// What the Trash held when the question about emptying it came up:
+        /// that goes, and nothing that lands there later. Empty for every
+        /// other delete.
+        holds: Vec<PathBuf>,
     },
     /// Words that couldn't be saved last time, offered back on launch.
     Recover {
@@ -3623,7 +3627,18 @@ impl App {
             noun: self.noun_of(idx),
             words: self.project.subtree_words(idx),
             permanent: self.project.in_trash(idx),
+            holds: Vec::new(),
         };
+    }
+
+    /// What the outline shows at the top of the Trash.
+    fn in_the_trash(&self) -> Vec<PathBuf> {
+        let trash = project::trash_dir(&self.project.root);
+        let nodes = self.project.nodes.iter();
+        nodes
+            .filter(|n| n.path.parent() == Some(trash.as_path()))
+            .map(|n| n.path.clone())
+            .collect()
     }
 
     /// Ask before emptying the Trash: the one delete that can't be undone.
@@ -3633,58 +3648,56 @@ impl App {
             self.msg = "the Trash is already empty".into();
             return;
         };
-        let holds = self
-            .project
-            .nodes
-            .iter()
-            .filter(|n| n.path.parent() == Some(trash.as_path()))
-            .count();
-        if holds == 0 {
+        let holds = self.in_the_trash();
+        if holds.is_empty() {
             self.msg = "the Trash is already empty".into();
             return;
         }
         self.overlay = Overlay::Confirm {
             path: trash,
-            name: match holds {
+            name: match holds.len() {
                 1 => "the 1 thing in the Trash".into(),
                 n => format!("all {n} things in the Trash"),
             },
             noun: "the trash".into(),
             words: self.project.subtree_words(idx),
             permanent: true,
+            holds,
         };
     }
 
-    fn finish_delete(&mut self, path: PathBuf, name: String, permanent: bool) {
+    fn finish_delete(&mut self, path: PathBuf, name: String, permanent: bool, holds: Vec<PathBuf>) {
         let before = self.project.total_words();
-        self.delete_path(path, name, permanent);
+        self.delete_path(path, name, permanent, holds);
         self.keep_today(before);
     }
 
-    fn delete_path(&mut self, path: PathBuf, name: String, permanent: bool) {
+    fn delete_path(&mut self, path: PathBuf, name: String, permanent: bool, holds: Vec<PathBuf>) {
         self.flush();
+        self.msg.clear();
         if !self.commit_saves() {
             return;
         }
+        let emptying = !holds.is_empty();
+        let going = if emptying { holds } else { vec![path.clone()] };
+        let goes = |p: &Path| going.iter().any(|g| p.starts_with(g));
         let root = self.project.root.clone();
         // Close the editor if what's going is the scene it's showing, or holds it.
         let open_path = self.open.map(|i| self.project.nodes[i].path.clone());
-        if let Some(open) = open_path.filter(|p| p.starts_with(&path)) {
+        if let Some(open) = open_path.filter(|p| goes(p)) {
             // Its undo goes with it, so Ctrl-Z on the delete brings that back too.
             self.park_editor_history(open);
             self.open = None;
             self.editor = Editor::from_text("");
             self.focus = Focus::Tree;
         }
-        let emptying = path == project::trash_dir(&root);
-        let done = if emptying {
-            project::empty_trash(&root).map(|_| {
-                self.undo_stash.retain(|p, _| !p.starts_with(&path));
-                String::new()
-            })
-        } else if permanent {
-            project::destroy(&path).map(|_| {
-                self.undo_stash.retain(|p, _| !p.starts_with(&path));
+        let done = if permanent {
+            let gone = match emptying {
+                true => project::empty_trash(&root, &going),
+                false => project::destroy(&path),
+            };
+            gone.map(|_| {
+                self.undo_stash.retain(|p, _| !goes(p));
                 String::new()
             })
         } else {
@@ -3729,8 +3742,20 @@ impl App {
                     self.msg = format!("deleted, but couldn't re-read the tree: {e}");
                     return;
                 }
+                // What became of a writer's words is said first: that this is
+                // deleted can be seen.
+                if !self.msg.is_empty() {
+                    return;
+                }
                 self.msg = if emptying {
-                    "the Trash is empty".into()
+                    match self.in_the_trash().len() {
+                        0 => "the Trash is empty".into(),
+                        1 => "emptied the Trash · 1 thing came in meanwhile, and it's still there"
+                            .into(),
+                        n => format!(
+                            "emptied the Trash · {n} things came in meanwhile, and they're still there"
+                        ),
+                    }
                 } else {
                     format!("deleted {name}{where_to}")
                 };

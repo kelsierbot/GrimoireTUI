@@ -2300,22 +2300,36 @@ pub(crate) fn note_trash_origin(root: &Path, went: &Path, from: &Path) {
 /// The Trash's record of where each thing in it came from.
 const ORIGINS: &str = ".origins";
 
-pub fn empty_trash(root: &Path) -> Result<()> {
+/// Delete `named`, things at the top of the Trash, for good. Only what the
+/// writer was asked about: between the question and the answer a sync
+/// service, another desk or a save can put words in the Trash, and nobody
+/// agreed to lose those.
+pub fn empty_trash(root: &Path, named: &[PathBuf]) -> Result<()> {
+    if !is_here(root) {
+        bail!(AWAY);
+    }
     let dir = trash_dir(root);
-    let entries = fs::read_dir(&dir)?.collect::<std::io::Result<Vec<_>>>()?;
     let mut failures = Vec::new();
-    for entry in entries {
-        if entry.file_name() != ORIGINS
-            && let Err(e) = destroy(&entry.path())
-        {
+    for path in named.iter().filter(|p| p.parent() == Some(dir.as_path())) {
+        // One that iCloud has put away is there under another name. One that
+        // isn't there at all was put back or deleted by another desk.
+        let stub = icloud_stub(path);
+        let there = [path, &stub]
+            .into_iter()
+            .find(|p| p.symlink_metadata().is_ok());
+        if let Some(Err(e)) = there.map(|p| destroy(p)) {
             failures.push(e.to_string());
         }
     }
     anyhow::ensure!(failures.is_empty(), "{}", failures.join(", "));
-    // Retain the index if another desk added a scene during this pass.
-    if fs::read_dir(&dir)?.all(|e| e.is_ok_and(|e| e.file_name() == ORIGINS))
-        && dir.join(ORIGINS).exists()
-    {
+    // The record of where things came from goes with the last of them.
+    let shown = |e: std::io::Result<fs::DirEntry>| {
+        e.is_ok_and(|e| {
+            !e.file_name().as_encoded_bytes().starts_with(b".")
+                || icloud_stub_for(&e.path()).is_some()
+        })
+    };
+    if dir.join(ORIGINS).exists() && !fs::read_dir(&dir)?.any(shown) {
         fs::remove_file(dir.join(ORIGINS))?;
     }
     Ok(())
@@ -4064,6 +4078,41 @@ mod tests {
         );
         assert_eq!(restore(&d, &went).unwrap(), b, "back under its own name");
         assert_eq!(fs::read_to_string(&b).unwrap(), "words");
+    }
+
+    /// Emptying the Trash is about what was named: also when iCloud has put
+    /// that away, or another desk has taken it out again.
+    #[test]
+    fn emptying_the_trash_is_only_about_what_was_named() {
+        let d = temp_dir("empty-named");
+        scaffold(&d).unwrap();
+        let dir = own_dir(&d, "trash").unwrap();
+        let scene = d.join("manuscript/01-Act-One/01-Chapter-One/01-Scene-One.md");
+        assert!(scene.is_file());
+        let [a, away, late] = ["1-A.md", "2-B.md", "3-C.md"].map(|name| dir.join(name));
+        for there in [&a, &icloud_stub(&away), &late] {
+            fs::write(there, "words").unwrap();
+        }
+        for hidden in [".DS_Store", ORIGINS] {
+            fs::write(dir.join(hidden), "").unwrap();
+        }
+        let named = [
+            a.clone(),
+            away.clone(),
+            dir.join("9-Gone.md"),
+            scene.clone(),
+        ];
+        empty_trash(&d, &named).unwrap();
+        assert!(!a.exists() && !icloud_stub(&away).exists());
+        assert!(late.exists(), "it wasn't named");
+        assert!(scene.exists(), "it isn't in the Trash");
+        assert!(
+            dir.join(ORIGINS).exists(),
+            "something is still in the Trash"
+        );
+        empty_trash(&d, std::slice::from_ref(&late)).unwrap();
+        assert!(!late.exists());
+        assert!(!dir.join(ORIGINS).exists(), "nothing is left to remember");
     }
 
     #[test]

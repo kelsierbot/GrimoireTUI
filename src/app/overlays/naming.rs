@@ -49,6 +49,7 @@ impl App {
             path,
             name,
             permanent,
+            holds,
             ..
         } = &mut self.overlay
         else {
@@ -57,8 +58,9 @@ impl App {
         match key {
             Key::Char('y') | Key::Char('Y') => {
                 let (path, name, permanent) = (path.clone(), name.clone(), *permanent);
+                let holds = std::mem::take(holds);
                 self.overlay = Overlay::None;
-                self.finish_delete(path, name, permanent);
+                self.finish_delete(path, name, permanent, holds);
             }
             Key::Esc | Key::Enter | Key::Char('n') | Key::Char('N') | Key::Char('q') => {
                 self.overlay = Overlay::None;
@@ -146,11 +148,12 @@ pub(super) fn draw_confirm(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         noun,
         words,
         permanent,
+        holds,
     } = &app.overlay
     else {
         return;
     };
-    let emptying = *path == grimoire_core::project::trash_dir(&app.project.root);
+    let emptying = !holds.is_empty();
     // What goes with it, its conflict copies too, and which.
     let copies = if path.is_file() && !*permanent {
         grimoire_core::sync::copies_of(path)

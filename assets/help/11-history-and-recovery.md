@@ -40,7 +40,7 @@ Quit before it's back, and Grimoire tells you where your words are. It offers th
 
 ## The Trash
 
-Deleting moves things to the **Trash** section at the bottom of the outline, and `Ctrl-Z` brings them back to where they were. Only deleting something that is already in the Trash removes it for good, and Grimoire asks first.
+Deleting moves things to the **Trash** section at the bottom of the outline, and `Ctrl-Z` brings them back to where they were. Only deleting something that is already in the Trash, or emptying the Trash, removes it for good, and Grimoire asks first.
 
 On a phone, a local draft keeps your latest typing. The editor saves before switching scenes and when the app goes into the background. If saving fails, the scene stays open. Tap Retry save or copy your text. If a desktop version changes while you compare it, read the updated version before choosing Keep mine.
 

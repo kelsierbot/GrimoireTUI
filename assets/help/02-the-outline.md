@@ -22,7 +22,7 @@ Each asks for a name, with a suggestion already filled in. Type to replace it, o
 - `r` renames what's selected. The file is renamed to match, and keeps its number and place. A `[[link]]` that means this one alone goes with it, and the words you wrote stay on the page. If two share the name, the link stays as written and the desk names the file to check.
 - `d` or `Delete` deletes it. Grimoire asks first, by name, and moves it to the **Trash** section at the bottom of the outline.
 - Deleting something that is **already in the Trash** removes it for good. That one asks too.
-- `d` on the **Trash** itself empties it: everything in it goes for good, after one question.
+- `d` on the **Trash** itself empties it, after one question. What was in it when you were asked goes for good. Anything that comes in while you decide, from another computer for example, stays in the Trash, and the desk says so.
 - `u` on something in the Trash **restores** it: back to its old folder under its old name (*Esc › Outline › Restore from the Trash* too). For an item at the top of the Trash, a missing parent folder is made again. For a scene inside a trashed folder, a missing parent sends the scene to the top of its section. The outline selects it and shows its destination. One scene inside a deleted chapter can come back on its own: unfold the chapter in the Trash and press `u` on the scene.
 
 ## Details

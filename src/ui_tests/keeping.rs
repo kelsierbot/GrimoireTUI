@@ -483,3 +483,77 @@ fn a_second_letter_stays_when_the_first_is_deleted() {
     assert!(!path.exists());
     assert!(dir.join("Letter 2.md").exists(), "{}", d.status());
 }
+
+/// A sync service or another desk can put something in the Trash while the
+/// question about emptying it is open. The question didn't name it, so it
+/// stays.
+#[test]
+fn emptying_the_trash_leaves_what_came_in_after_the_question() {
+    let root = book("empty-late", true);
+    let named = project::trash(&root, &first_scene(&root)).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.app.start_empty_trash();
+    let late = project::trash_dir(&root).join("1727380000-03-Late.md");
+    fs::write(&late, "from the other computer").unwrap();
+    d.key(KeyCode::Char('y'));
+    assert!(!named.exists(), "what the question named is gone");
+    assert_eq!(
+        fs::read_to_string(&late).ok().as_deref(),
+        Some("from the other computer"),
+        "{}",
+        d.app.msg
+    );
+    let said = "emptied the Trash · 1 thing came in meanwhile, and it's still there";
+    assert_eq!(d.app.msg, said);
+    // Asked again, the question is about that one too.
+    d.app.start_empty_trash();
+    d.key(KeyCode::Char('y'));
+    assert!(!late.exists());
+    assert_eq!(d.app.msg, "the Trash is empty");
+}
+
+/// Nothing can be deleted from a drive that isn't there, and the desk doesn't
+/// say that it was.
+#[test]
+fn emptying_the_trash_of_a_book_thats_away_deletes_nothing() {
+    let root = book("empty-away", true);
+    let named = project::trash(&root, &first_scene(&root)).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.app.start_empty_trash();
+    let away = root.with_file_name("away");
+    let _ = fs::remove_dir_all(&away);
+    fs::rename(&root, &away).unwrap();
+    d.key(KeyCode::Char('y'));
+    assert!(d.app.msg.starts_with("couldn't delete it"), "{}", d.app.msg);
+    fs::rename(&away, &root).unwrap();
+    assert!(named.exists());
+}
+
+/// A copy made while a scene waits to be saved has its words too, and the
+/// book that's opened from it offers them.
+#[test]
+fn a_copy_made_while_a_scene_waits_has_its_words() {
+    let root = book("copy-waiting", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Tab);
+    d.typed("words nobody else has ");
+    fs::remove_file(&scene).unwrap();
+    d.app.save_copy();
+    let copies = grimoire_core::shelf::copies_dir(&d.app.books_home);
+    let zip = fs::read_dir(&copies)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().contains("copy-waiting"))
+        .max()
+        .unwrap_or_else(|| panic!("no copy in {}: {}", copies.display(), d.app.msg));
+    let there = root.with_file_name("opened");
+    let _ = fs::remove_dir_all(&there);
+    let opened = grimoire_core::shelf::open_copy(&zip, &there).unwrap();
+    let e = Desk::open(opened, 120, 35);
+    let Overlay::Recover { items, .. } = &e.app.overlay else {
+        panic!("nothing is offered: {}", e.screen());
+    };
+    assert!(items[0].text.contains("words nobody else has"));
+}
