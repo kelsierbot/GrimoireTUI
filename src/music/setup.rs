@@ -3,8 +3,8 @@
 
 use super::{APP_ID, Config, DEFAULT_PORT, Source};
 use anyhow::{Context, Result, anyhow};
-use grimoire_core::paths::config_dir;
-use std::path::PathBuf;
+use grimoire_core::paths::{config_dir, private_temp_dir};
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -438,8 +438,6 @@ fn client_pids(main_only: bool) -> Vec<String> {
 }
 
 fn download_and_install(arch: &str) -> Result<()> {
-    use std::process::Command;
-
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(600)))
         .build()
@@ -471,24 +469,37 @@ fn download_and_install(arch: &str) -> Result<()> {
         .as_str()
         .ok_or_else(|| anyhow!("asset has no download url"))?
         .to_string();
-    let mb = pick["size"].as_u64().unwrap_or(0) / 1_048_576;
-
-    let tmp = std::env::temp_dir().join(&name);
-    let expect = pick["size"].as_u64().unwrap_or(0);
-    let have = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-    if have > 0 && have == expect {
-        println!("  Already downloaded {name}, so reusing it.");
-    } else {
-        if mb > 0 {
-            println!("  Downloading {name} ({mb} MB)…");
-        } else {
-            println!("  Downloading {name}…");
-        }
-        let mut res = agent.get(&url).header("User-Agent", APP_ID).call()?;
-        let mut out = std::fs::File::create(&tmp)?;
-        std::io::copy(&mut res.body_mut().as_reader(), &mut out)?;
-        drop(out);
+    let size = pick["size"].as_u64().unwrap_or(0);
+    match size / 1_048_576 {
+        0 => println!("  Downloading {name}…"),
+        mb => println!("  Downloading {name} ({mb} MB)…"),
     }
+
+    // A folder of its own. In the shared one, anybody with an account on this
+    // computer could leave a file of that name, and it would be installed.
+    let room = private_temp_dir("grimoire-music").context("making room for the download")?;
+    let file = room.join(Path::new(&name).file_name().unwrap_or("download".as_ref()));
+    let done = download(&agent, &url, size, &file).and_then(|()| install(&file));
+    let _ = std::fs::remove_dir_all(&room);
+    done
+}
+
+/// Fetches `url` into `to`. One that stopped early is an error: half an app
+/// installs without a word and then never starts. `size` 0 is one nobody
+/// knows.
+fn download(agent: &ureq::Agent, url: &str, size: u64, to: &Path) -> Result<()> {
+    let mut res = agent.get(url).header("User-Agent", APP_ID).call()?;
+    let mut out = std::fs::File::create(to)?;
+    let got = std::io::copy(&mut res.body_mut().as_reader(), &mut out)?;
+    if size > 0 && got != size {
+        anyhow::bail!("the download stopped early ({got} of {size} bytes), so try again");
+    }
+    Ok(())
+}
+
+/// Puts the client that was downloaded to `file` where this system keeps it.
+fn install(file: &Path) -> Result<()> {
+    use std::process::Command;
 
     if cfg!(target_os = "macos") {
         println!("  Mounting…");
@@ -497,10 +508,10 @@ fn download_and_install(arch: &str) -> Result<()> {
         // nothing leaks to the user.
         let mount = Command::new("hdiutil")
             .args(["attach", "-nobrowse"])
-            .arg(&tmp)
+            .arg(file)
             .output()?;
         if !mount.status.success() {
-            anyhow::bail!("could not mount {}", tmp.display());
+            anyhow::bail!("could not mount {}", file.display());
         }
         let out = String::from_utf8_lossy(&mount.stdout);
         let vol = out
@@ -539,10 +550,10 @@ fn download_and_install(arch: &str) -> Result<()> {
         // installs per-user. /S keeps it silent; it runs to completion before
         // returning, so there is nothing to poll.
         println!("  Installing: the installer downloads the app itself, so give it a minute…");
-        let status = Command::new(&tmp)
+        let status = Command::new(file)
             .arg("/S")
             .status()
-            .with_context(|| format!("running {}", tmp.display()))?;
+            .with_context(|| format!("running {}", file.display()))?;
         if !status.success() || !app_path().exists() {
             anyhow::bail!(
                 "the installer finished ({status}) but {} isn't there",
@@ -555,12 +566,10 @@ fn download_and_install(arch: &str) -> Result<()> {
         if let Some(d) = dest.parent() {
             std::fs::create_dir_all(d)?;
         }
-        std::fs::copy(&tmp, &dest)?;
+        std::fs::copy(file, &dest)?;
         let _ = Command::new("chmod").arg("+x").arg(&dest).status();
         println!("  Installed to {}", dest.display());
     }
-
-    let _ = std::fs::remove_file(&tmp);
     Ok(())
 }
 
@@ -925,6 +934,37 @@ mod install_tests {
     fn no_build_for_this_cpu_means_none_not_a_wrong_one() {
         assert_eq!(picked(".AppImage", "riscv64"), None);
         assert_eq!(picked(".dmg", "arm"), None);
+    }
+
+    #[test]
+    fn half_a_download_is_an_error_and_not_an_app() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/app", server.local_addr().unwrap());
+        let serve = thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut to, _) = server.accept().unwrap();
+                let _ = to.read(&mut [0; 1024]).unwrap();
+                to.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+                )
+                .unwrap();
+            }
+        });
+        let agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .build()
+            .new_agent();
+        let room = private_temp_dir("grimoire-fetch").unwrap();
+        let file = room.join("app");
+        for size in [5, 0] {
+            download(&agent, &url, size, &file).unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), b"hello");
+        }
+        let said = download(&agent, &url, 9, &file).unwrap_err().to_string();
+        assert!(said.contains("5 of 9 bytes"), "{said}");
+        serve.join().unwrap();
+        std::fs::remove_dir_all(&room).unwrap();
     }
 
     #[test]

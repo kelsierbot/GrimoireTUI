@@ -721,17 +721,6 @@ fn sweep_stale_voice_dirs() {
     }
 }
 
-/// A new folder that only this person can look into: the scene, read aloud,
-/// is in it for a while.
-#[cfg(feature = "audio")]
-fn private_dir(dir: &Path) -> std::io::Result<()> {
-    #[allow(unused_mut, reason = "changed on Unix only")]
-    let mut make = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
-    make.create(dir)
-}
-
 /// Piper, kept running with the voice loaded, writes each line it's given
 /// to a WAV file of its own in a folder; Grimoire plays them in order. After
 /// each sentence it's also given a word to say that's never played: its file
@@ -752,14 +741,9 @@ fn piper(
         .map_err(|e| format!("no audio output available ({e})"))?;
     let player = rodio::Player::connect_new(device.mixer());
     sweep_stale_voice_dirs();
-    let dir = std::env::temp_dir().join(format!(
-        "grimoire-voice-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    ));
-    private_dir(&dir).map_err(|e| format!("couldn't make room for the voice ({e})"))?;
+    // The scene, read aloud, is in it for a while: nobody else's to hear.
+    let dir = grimoire_core::paths::private_temp_dir("grimoire-voice")
+        .map_err(|e| format!("couldn't make room for the voice ({e})"))?;
     let mut child = match Command::new(program)
         .arg("-m")
         .arg(model)

@@ -48,6 +48,8 @@ Your books open just as they were, and the keys you know still work.
   renamed, moved or deleted since.
 - **F8** finds the misspelt word you've just written past, and pressing it
   again goes on to the next one. It used to offer the same word forever.
+- Setting up YouTube Music keeps its download in a folder of your own, where
+  nobody else on the same computer can swap it for something else.
 
 ### Your words are safer
 
