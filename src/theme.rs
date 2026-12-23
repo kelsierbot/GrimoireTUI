@@ -6,7 +6,7 @@
 //! swatches you type hex into.
 
 use ratatui::style::Color;
-use std::path::PathBuf;
+use std::path::Path;
 
 /// Every colour the interface uses. Twelve roles, in the order the custom
 /// editor lists them.
@@ -559,22 +559,13 @@ pub fn default_theme() -> Theme {
     presets().remove(0)
 }
 
-pub fn config_path() -> PathBuf {
-    crate::home()
-        .join(".config")
-        .join("grimoire")
-        .join("theme.toml")
-}
+/// The theme's file in the config folder.
+const FILE: &str = "theme.toml";
 
-/// Load the saved theme. A named preset is looked up fresh so preset tweaks
-/// reach existing users; "Custom" is read swatch by swatch.
-pub fn load() -> Theme {
-    load_from(&config_path())
-}
-
-/// [`load`], from `path`.
-pub fn load_from(path: &std::path::Path) -> Theme {
-    let Ok(s) = std::fs::read_to_string(path) else {
+/// The theme kept in `config`. A named preset is looked up fresh so preset
+/// tweaks reach existing users; "Custom" is read swatch by swatch.
+pub fn load(config: &Path) -> Theme {
+    let Ok(s) = std::fs::read_to_string(config.join(FILE)) else {
         return default_theme();
     };
     let mut name = String::new();
@@ -613,15 +604,8 @@ pub fn load_from(path: &std::path::Path) -> Theme {
     t
 }
 
-pub fn save(t: &Theme) -> std::io::Result<()> {
-    save_to(&config_path(), t)
-}
-
-/// [`save`], to `path`.
-pub fn save_to(path: &std::path::Path, t: &Theme) -> std::io::Result<()> {
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
+pub fn save(config: &Path, t: &Theme) -> std::io::Result<()> {
+    std::fs::create_dir_all(config)?;
     let mut out = format!("name = \"{}\"\n", t.name);
     if t.name == "Custom" {
         for (i, role) in ROLES.iter().enumerate() {
@@ -634,7 +618,7 @@ pub fn save_to(path: &std::path::Path, t: &Theme) -> std::io::Result<()> {
             out.push_str(&format!("visualizer = \"{v}\"\n"));
         }
     }
-    grimoire_core::atomic::write_io(path, out.as_bytes())
+    grimoire_core::atomic::write_io(&config.join(FILE), out.as_bytes())
 }
 
 /// How strongly two colours stand apart, from 1 (the same) to 21 (black on
@@ -651,28 +635,28 @@ mod tests {
     fn scratch(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("grimoire-theme-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        d.join("theme.toml")
+        d
     }
 
     #[test]
     fn a_custom_themes_picks_survive_saving() {
-        let path = scratch("picks");
+        let config = scratch("picks");
         let mut t = default_theme();
         t.name = "Custom".into();
         t.pick_world("Kanagawa".into());
         t.pick_look("Synthwave '84".into());
-        save_to(&path, &t).unwrap();
-        let back = load_from(&path);
+        save(&config, &t).unwrap();
+        let back = load(&config);
         assert_eq!(back.world(), "Kanagawa");
         assert_eq!(back.look(), "Synthwave '84");
         assert_eq!(back, t);
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        let _ = std::fs::remove_dir_all(config);
     }
 
     #[test]
     fn an_older_custom_theme_loads_as_it_always_did() {
-        let path = scratch("old");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let config = scratch("old");
+        std::fs::create_dir_all(&config).unwrap();
         let mut file = String::from("name = \"Custom\"\n");
         for (i, role) in ROLES.iter().enumerate() {
             file.push_str(&format!(
@@ -680,8 +664,8 @@ mod tests {
                 hex_of(default_theme().role(i))
             ));
         }
-        std::fs::write(&path, &file).unwrap();
-        let t = load_from(&path);
+        std::fs::write(config.join(FILE), &file).unwrap();
+        let t = load(&config);
         assert_eq!(
             (t.pomodoro.as_deref(), t.visualizer.as_deref()),
             (None, None)
@@ -689,13 +673,13 @@ mod tests {
         assert_eq!((t.world(), t.look()), (CUSTOM_WORLD, ORIGINAL_LOOK));
         // A name no preset has any more is no pick at all.
         std::fs::write(
-            &path,
+            config.join(FILE),
             file + "pomodoro = \"Atlantis\"\nvisualizer = \"Nope\"\n",
         )
         .unwrap();
-        let t = load_from(&path);
+        let t = load(&config);
         assert_eq!((t.world(), t.look()), (CUSTOM_WORLD, ORIGINAL_LOOK));
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        let _ = std::fs::remove_dir_all(config);
     }
 
     #[test]

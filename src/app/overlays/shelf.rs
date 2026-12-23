@@ -61,11 +61,7 @@ impl App {
     /// The rows of *Open another book…*: every other book this machine has
     /// had open, newest first. Folder and new-book rows follow them.
     pub fn other_books(&self) -> Vec<PathBuf> {
-        let recent = self
-            .state_file
-            .as_deref()
-            .map(books::recent)
-            .unwrap_or_default();
+        let recent = books::recent(&books::state_in(&self.config));
         let mut seen = std::collections::HashSet::new();
         seen.insert(
             fs::canonicalize(&self.project.root).unwrap_or_else(|_| self.project.root.clone()),
@@ -281,6 +277,7 @@ impl App {
                 window: self.window.said,
                 ..Settings::default()
             },
+            config: self.config.clone(),
             background: self.background,
         };
         let mut next = App::with(project, setup).map_err(cant)?;
@@ -296,7 +293,6 @@ impl App {
         next.window = self.window;
         next.screen = self.screen;
         next.frame = self.frame;
-        next.state_file = self.state_file.take();
         // The dictionary that's loaded serves for the moment the new book's
         // own is being read: its names and its dictionary.txt take over as
         // soon as that's in (the load `App::with` started is kept).
@@ -304,13 +300,12 @@ impl App {
             next.speller = self.speller.take();
         }
         let left = std::mem::replace(self, next);
-        if let Some(state) = &self.state_file {
-            // The one left behind goes on the list too, to come back to.
-            if !left.no_book() {
-                books::remember(state, &left.project.root);
-            }
-            books::remember(state, &root);
+        // The one left behind goes on the list too, to come back to.
+        let state = books::state_in(&self.config);
+        if !left.no_book() {
+            books::remember(&state, &left.project.root);
         }
+        books::remember(&state, &root);
         if !stranded.is_empty() {
             self.msg = App::stranded_note(&stranded);
         } else if !updated.is_empty() {

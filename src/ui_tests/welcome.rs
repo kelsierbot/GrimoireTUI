@@ -7,14 +7,8 @@ fn at_the_door(tag: &str, w: u16, h: u16) -> Desk {
     let root = std::env::temp_dir().join(format!("grimoire-door-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let setup = Setup {
-        music: music::Config::default(),
-        theme: theme::default_theme(),
-        settings: Settings::default(),
-        background: false,
-    };
-    let mut app = App::welcome(setup, root.join("Grimoire Books")).unwrap();
-    app.state_file = Some(root.join("state.toml"));
+    let _ = std::fs::remove_dir_all(own_config(&root));
+    let app = App::welcome(setup(&root), root.join("Grimoire Books")).unwrap();
     let mut d = Desk {
         app,
         term: Terminal::new(TestBackend::new(w, h)).unwrap(),
@@ -125,7 +119,7 @@ fn a_new_book_from_the_door_is_a_book_like_any_other() {
     assert!(d.shows("The Salt Road"), "{}", d.screen());
     // The book is what the next start opens; the page isn't a book to go
     // back to.
-    let state = std::fs::read_to_string(d.root.join("state.toml")).unwrap();
+    let state = std::fs::read_to_string(books::state_in(&d.app.config)).unwrap();
     assert!(state.contains("The Salt Road"), "{state}");
     assert!(!state.contains("no book"), "{state}");
 }

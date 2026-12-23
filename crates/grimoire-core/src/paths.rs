@@ -13,6 +13,16 @@ pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// The folder of what a writer chooses once for every book: the theme, the
+/// settings, the music, the word list and which book was open last.
+/// `~/.config/grimoire` on every system.
+///
+/// Only a launch asks for it. Everything that reads or writes in there is
+/// handed the folder, so a test can never reach the one of whoever runs it.
+pub fn config_dir() -> PathBuf {
+    home().join(".config").join("grimoire")
+}
+
 static DATA_DIR: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
 
 /// Where Grimoire keeps things of its own that don't belong in a book and

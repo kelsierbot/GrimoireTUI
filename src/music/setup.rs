@@ -3,6 +3,7 @@
 
 use super::{APP_ID, Config, DEFAULT_PORT, Source};
 use anyhow::{Context, Result, anyhow};
+use grimoire_core::paths::config_dir;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
@@ -44,12 +45,15 @@ pub fn authenticate(host: &str, port: u16) -> Result<()> {
         host: host.to_string(),
         port,
         token: Some(token.to_string()),
-        ..Config::load()
+        ..Config::load(&config_dir())
     }
-    .save()?;
+    .save(&config_dir())?;
 
     println!();
-    println!("Paired. Token saved to {}", Config::path().display());
+    println!(
+        "Paired. Token saved to {}",
+        config_dir().join(Config::FILE).display()
+    );
     Ok(())
 }
 
@@ -620,10 +624,10 @@ pub fn setup_for(source: Source) -> Result<()> {
             Ok(())
         }
         Source::Spotify => {
-            let mut cfg = Config::load();
+            let mut cfg = Config::load(&config_dir());
             cfg.source = Source::Spotify;
             cfg.enabled = true;
-            cfg.save()?;
+            cfg.save(&config_dir())?;
             println!("Spotify needs no setup. Grimoire drives the desktop app directly.");
             println!();
             if cfg!(target_os = "macos") {
@@ -639,7 +643,7 @@ pub fn setup_for(source: Source) -> Result<()> {
 }
 
 fn setup_jellyfin() -> Result<()> {
-    let mut cfg = Config::load();
+    let mut cfg = Config::load(&config_dir());
     println!("Connecting Grimoire to Jellyfin.\n");
     println!("  Grimoire plays these tracks itself: your files, your server,");
     println!("  nothing else needs to be running.\n");
@@ -663,7 +667,7 @@ fn setup_jellyfin() -> Result<()> {
     cfg.server = server;
     cfg.api_key = token;
     cfg.user_id = uid;
-    cfg.save()?;
+    cfg.save(&config_dir())?;
 
     println!("  Signed in. Checking the library…");
     let cat = crate::library::Jellyfin {
@@ -682,7 +686,7 @@ fn setup_jellyfin() -> Result<()> {
 }
 
 fn setup_plex() -> Result<()> {
-    let mut cfg = Config::load();
+    let mut cfg = Config::load(&config_dir());
     println!("Connecting Grimoire to Plex.\n");
     println!("  Grimoire plays these tracks itself: your files, your server.\n");
     println!("  Plex has no password login for apps. Get a token by opening any");
@@ -704,7 +708,7 @@ fn setup_plex() -> Result<()> {
     cfg.server = server;
     cfg.api_key = token;
     cfg.user_id = String::new();
-    cfg.save()?;
+    cfg.save(&config_dir())?;
 
     println!("\n  Checking the library…");
     let cat = crate::library::Plex {
@@ -724,7 +728,7 @@ fn setup_plex() -> Result<()> {
 /// One command instead of five. Installs the client if needed, enables the
 /// API Server plugin, starts it, and pairs.
 pub fn setup() -> Result<()> {
-    let cfg = Config::load();
+    let cfg = Config::load(&config_dir());
     let port = cfg.port;
 
     println!("Setting up music for Grimoire.\n");

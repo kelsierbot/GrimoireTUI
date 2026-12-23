@@ -1,8 +1,9 @@
 //! The whole desk, driven the way a writer drives it: keys go through the same
 //! routing as the running app (`on_key`), and every press is followed by a
 //! real frame drawn into ratatui's test backend, so what's asserted is what
-//! would be on screen. Each test gets a book of its own in a temp dir, and
-//! nothing reads or writes ~/.config.
+//! would be on screen. Each test gets a book of its own in a temp dir, and a
+//! folder beside it for what a writer chooses: nothing here knows where the
+//! one of whoever runs it is.
 
 use super::*;
 use crate::app::Setup;
@@ -49,6 +50,7 @@ fn book(tag: &str, seen: bool) -> PathBuf {
     let name = format!("grimoire-ui-{tag}-{}", std::process::id());
     let root = std::env::temp_dir().join(&name).join(&name);
     let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(own_config(&root));
     fs::create_dir_all(&root).unwrap();
     project::scaffold(&root).unwrap();
     if seen {
@@ -56,6 +58,24 @@ fn book(tag: &str, seen: bool) -> PathBuf {
         fs::write(root.join(".grimoire/progress.toml"), "").unwrap();
     }
     root
+}
+
+/// Where a test's app keeps what a writer chooses: a folder of its own
+/// beside the book, gone when the desk is.
+fn own_config(root: &Path) -> PathBuf {
+    let name = root.file_name().unwrap().to_string_lossy();
+    root.with_file_name(format!("{name}-config"))
+}
+
+/// How a test's app is set up: nothing chosen yet, no work in the background.
+fn setup(root: &Path) -> Setup {
+    Setup {
+        music: music::Config::default(),
+        theme: theme::default_theme(),
+        settings: Settings::default(),
+        config: own_config(root),
+        background: false,
+    }
 }
 
 fn first_scene(root: &Path) -> PathBuf {
@@ -74,13 +94,7 @@ fn first_scene(root: &Path) -> PathBuf {
 
 impl Desk {
     fn open(root: PathBuf, w: u16, h: u16) -> Desk {
-        let setup = Setup {
-            music: music::Config::default(),
-            theme: theme::default_theme(),
-            settings: Settings::default(),
-            background: false,
-        };
-        let app = App::with(Project::load(&root).unwrap(), setup).unwrap();
+        let app = App::with(Project::load(&root).unwrap(), setup(&root)).unwrap();
         let mut d = Desk {
             app,
             term: Terminal::new(TestBackend::new(w, h)).unwrap(),
@@ -214,6 +228,7 @@ impl Desk {
 impl Drop for Desk {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
+        let _ = fs::remove_dir_all(&self.app.config);
         if let Some(parent) = self.root.parent()
             && parent.file_name() == self.root.file_name()
         {
@@ -824,9 +839,7 @@ fn the_music_pane_says_its_keys_when_focused() {
             enabled: true,
             ..music::Config::default()
         },
-        theme: theme::default_theme(),
-        settings: Settings::default(),
-        background: false,
+        ..setup(&root)
     };
     let app = App::with(Project::load(&root).unwrap(), setup).unwrap();
     let mut d = Desk {
@@ -955,11 +968,9 @@ fn always_ignore_in_this_book_writes_its_list_and_lifts_the_underline() {
 
 #[test]
 fn the_every_book_list_is_kept_and_read_by_the_next_launch() {
-    let dir = std::env::temp_dir().join(format!("grimoire-ui-userdict-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    let list = dir.join("dictionary.txt");
     let mut d = spelling_desk("spell-user", "Zorblat waits.");
-    d.app.user_dict = Some(list.clone());
+    let list = spell::user_dictionary(&d.app.config);
+    assert!(!list.exists());
     click(&mut d, "Zorblat");
     click(&mut d, "Always ignore (every book)");
     assert!(spell::words_in(&list).contains(&"Zorblat".to_string()));
@@ -976,13 +987,12 @@ fn the_every_book_list_is_kept_and_read_by_the_next_launch() {
         !other.app.misspellings(line).is_empty(),
         "without the list it's a misspelling"
     );
-    other.app.user_dict = Some(list.clone());
+    other.app.config = d.app.config.clone();
     other.app.load_speller_now();
     assert!(
         other.app.misspellings(line).is_empty(),
         "accepted in every book"
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1630,9 +1640,7 @@ fn music_desk_at(root: PathBuf) -> (Desk, std::sync::mpsc::Receiver<music::Cmd>)
             enabled: true,
             ..music::Config::default()
         },
-        theme: theme::default_theme(),
-        settings: Settings::default(),
-        background: false,
+        ..setup(&root)
     };
     let mut app = App::with(Project::load(&root).unwrap(), setup).unwrap();
     let rx = app.music.catch_commands();
@@ -2361,12 +2369,11 @@ fn donate_says_it_is_never_required_and_links_to_kofi() {
 fn a_new_book_from_the_menu_saves_this_one_and_opens_the_new_one() {
     let first = book("book-first", true);
     let scene = first_scene(&first);
-    let state = first.with_extension("state.toml");
     let name = format!("grimoire-ui-book-second-{}", std::process::id());
     let second = first.parent().unwrap().join(&name);
     let _ = fs::remove_dir_all(&second);
     let mut d = Desk::open(first.clone(), 120, 35);
-    d.app.state_file = Some(state.clone());
+    let state = books::state_in(&d.app.config);
     d.key(KeyCode::Tab);
     d.typed("Words from the first book");
     d.key(KeyCode::Esc);
@@ -4501,6 +4508,33 @@ fn a_theme_is_tried_with_one_click_and_kept_with_the_next() {
     d.click_on("Nord");
     assert!(matches!(d.app.overlay, Overlay::None), "kept");
     assert_eq!(d.app.theme.name, "Nord");
+}
+
+/// An app keeps what a writer chooses in the folder it was handed, and the
+/// next one that's handed it starts with that. (It used to go and look for
+/// the folder itself, and a run of the tests above wrote over the theme of
+/// whoever ran them.)
+#[test]
+fn what_a_writer_chooses_is_kept_where_the_app_was_told() {
+    let mut d = Desk::open(book("own-choices", true), 100, 40);
+    let config = d.app.config.clone();
+    assert!(config.starts_with(std::env::temp_dir()));
+    assert!(!config.exists(), "nothing is chosen yet");
+    d.key(KeyCode::F(9));
+    d.click_on("Nord");
+    d.click_on("Nord");
+    let icons = d.app.icons_on;
+    d.app.run_action(palette::Action::Icons);
+    d.app.run_action(palette::Action::LineWidth);
+    let next = Setup::kept_in(config);
+    assert_eq!(next.theme.name, "Nord");
+    assert_eq!(next.settings.icons, !icons);
+    assert_eq!(next.settings.line_width, d.app.line_width);
+    // Another book opened from here keeps to the same folder.
+    let other = book("own-choices-2", true);
+    assert!(d.app.open_book(&other));
+    assert_eq!(d.app.config, next.config);
+    let _ = fs::remove_dir_all(other.parent().unwrap());
 }
 
 /// Three scenes' worth of a name, some of it inside a longer word.

@@ -53,7 +53,7 @@ You can write in this file yourself. When you change something in a box, Grimoir
 
 ## Your settings
 
-Kept in `~/.config/grimoire/`: `settings.toml`, `theme.toml`, `music.toml`, and your every-book spelling list, `dictionary.txt`.
+Kept in `~/.config/grimoire/`: `settings.toml`, `theme.toml`, `music.toml`, your every-book spelling list, `dictionary.txt`, and `state.toml`, which only remembers the books you had open.
 
 Words you write while a book's folder is away (a stick pulled out, a network drive that dropped) wait in a `recovery` folder in Grimoire's data folder: `~/.local/share/grimoire` on Linux, `~/Library/Application Support/grimoire` on a Mac, `%APPDATA%\grimoire` on Windows. They're plain files too, and they go once they're back in the book.
 

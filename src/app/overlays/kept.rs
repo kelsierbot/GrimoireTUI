@@ -139,10 +139,8 @@ impl App {
                     describe(from)
                 );
                 self.moved_book = Some(dest.to_owned());
-                if books::is_book(dest)
-                    && let Some(state) = &self.state_file
-                {
-                    books::remember(state, dest);
+                if books::is_book(dest) {
+                    books::remember(&books::state_in(&self.config), dest);
                 }
             }
         }

@@ -27,7 +27,7 @@ impl App {
             .unwrap_or(0);
         // Tests never make a sound.
         let engine = if self.background {
-            match voice::choose(&Settings::load().voice) {
+            match voice::choose(&Settings::load(&self.config).voice) {
                 Some(e) => e,
                 None => {
                     self.msg = voice::how_to_get_one().into();
@@ -38,7 +38,7 @@ impl App {
             Engine::Silent
         };
         let name = engine.name();
-        let speed = Settings::load().voice_speed;
+        let speed = Settings::load(&self.config).voice_speed;
         let texts = sentences.iter().map(|s| s.text.clone()).collect();
         self.reading = Some(Reading {
             reader: voice::Reader::start(engine.clone(), texts, from, speed),
@@ -143,18 +143,14 @@ impl App {
                 };
                 let speed = ((r.speed + step) * 10.0).round() / 10.0;
                 let speed = speed.clamp(lo, hi);
+                self.msg = format!("reading aloud · {} · speed {speed:.1}×", r.voice);
                 if speed != r.speed {
                     r.speed = speed;
                     let texts = r.sentences.iter().map(|s| s.text.clone()).collect();
                     let at = r.at.min(r.sentences.len().saturating_sub(1));
                     r.reader = voice::Reader::start(r.engine.clone(), texts, at, speed);
-                    if self.background {
-                        let mut s = Settings::load();
-                        s.voice_speed = speed;
-                        let _ = s.save();
-                    }
+                    self.save_setting(|s| s.voice_speed = speed);
                 }
-                self.msg = format!("reading aloud · {} · speed {speed:.1}×", r.voice);
             }
             _ => self.stop_reading("stopped reading"),
         }
@@ -166,11 +162,7 @@ impl App {
         } else {
             vec![Engine::Silent]
         };
-        let chosen = if self.background {
-            Settings::load().voice
-        } else {
-            String::new()
-        };
+        let chosen = Settings::load(&self.config).voice;
         // The first row is "the most natural one here"; then each voice.
         let sel = list
             .iter()
@@ -192,21 +184,13 @@ impl App {
                     Some(e) if *sel > 0 => (e.key(), e.name()),
                     _ => (String::new(), "the most natural voice here".to_string()),
                 };
-                if self.background {
-                    Self::save_voice(key);
-                }
+                self.save_setting(|s| s.voice = key);
                 self.overlay = Overlay::None;
                 self.msg = format!("Read aloud will use {name}");
             }
             Key::Esc => self.overlay = Overlay::None,
             _ => {}
         }
-    }
-
-    fn save_voice(key: String) {
-        let mut s = Settings::load();
-        s.voice = key;
-        let _ = s.save();
     }
 }
 

@@ -13,8 +13,9 @@ pub fn default_root() -> PathBuf {
     home().join("Documents").join("Grimoire")
 }
 
-pub fn state_path() -> PathBuf {
-    home().join(".config").join("grimoire").join("state.toml")
+/// Which books were open, in the config folder.
+pub fn state_in(config: &Path) -> PathBuf {
+    config.join("state.toml")
 }
 
 pub fn is_book(p: &Path) -> bool {

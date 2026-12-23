@@ -449,13 +449,10 @@ pub fn add_book_word(root: &Path, word: &str) -> Result<()> {
     add_word_to(&root.join(BOOK_DICTIONARY), BOOK_DICTIONARY_HEADER, word)
 }
 
-/// The writer's own word list, accepted in every book:
-/// `~/.config/grimoire/dictionary.txt`.
-pub fn user_dictionary() -> PathBuf {
-    crate::paths::home()
-        .join(".config")
-        .join("grimoire")
-        .join(BOOK_DICTIONARY)
+/// The writer's own word list, accepted in every book: `dictionary.txt` in
+/// the config folder.
+pub fn user_dictionary(config: &Path) -> PathBuf {
+    config.join(BOOK_DICTIONARY)
 }
 
 /// The words in a word list file; a missing or unreadable file is empty.

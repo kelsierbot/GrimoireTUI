@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use app::{App, Focus, Key, Overlay, Setup};
+use grimoire_core::paths::config_dir;
 use grimoire_core::project::{self, Project};
 use grimoire_core::{export, export_print, manuscript};
 
@@ -92,7 +93,7 @@ fn main() -> Result<()> {
 
     if first.as_deref() == Some("music-setup") {
         return match args.next().as_deref() {
-            None => music::setup_for(music::Config::load().source),
+            None => music::setup_for(music::Config::load(&config_dir()).source),
             Some(name) => match music::Source::parse(name) {
                 Some(s) => music::setup_for(s),
                 None => anyhow::bail!(
@@ -103,7 +104,7 @@ fn main() -> Result<()> {
     }
 
     if first.as_deref() == Some("music-auth") {
-        let cfg = music::Config::load();
+        let cfg = music::Config::load(&config_dir());
         let host = args.next().unwrap_or(cfg.host);
         let port = args.next().and_then(|p| p.parse().ok()).unwrap_or(cfg.port);
         return music::authenticate(&host, port);
@@ -310,7 +311,7 @@ fn main() -> Result<()> {
             remember(&root);
             let stranded = project::restore_stranded(&root);
             let project = Project::load(&root).context("loading project")?;
-            let mut app = App::new(project)?;
+            let mut app = App::with(project, Setup::kept_in(config_dir()))?;
             if let Some(m) = said {
                 app.msg = m;
             }
@@ -320,8 +321,8 @@ fn main() -> Result<()> {
             app
         }
         Start::Welcome(said) => {
-            let mut app = App::welcome(Setup::from_config(), grimoire_core::shelf::home())?;
-            app.state_file = Some(books::state_path());
+            let setup = Setup::kept_in(config_dir());
+            let mut app = App::welcome(setup, grimoire_core::shelf::home())?;
             app.msg = said.unwrap_or_default();
             app
         }
@@ -597,14 +598,13 @@ fn part_numbers(list: &str) -> Result<Vec<usize>> {
 }
 
 use books::{default_root, is_book as is_project, pretty};
-use grimoire_core::paths::home;
 
 fn last_opened() -> Option<PathBuf> {
-    books::last(&books::state_path())
+    books::last(&books::state_in(&config_dir()))
 }
 
 fn remember(root: &Path) {
-    books::remember(&books::state_path(), root);
+    books::remember(&books::state_in(&config_dir()), root);
 }
 
 /// Decide what `grimoire` with no arguments should open. In order: the current
@@ -622,7 +622,7 @@ fn book_in_hand(arg: Option<PathBuf>) -> Option<PathBuf> {
     if is_project(&cwd) {
         return Some(real(cwd));
     }
-    books::last(&books::state_path()).filter(|p| is_project(p))
+    books::last(&books::state_in(&config_dir())).filter(|p| is_project(p))
 }
 
 /// What a start opens.

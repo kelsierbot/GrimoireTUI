@@ -1,7 +1,7 @@
 //! Small preferences that aren't a theme or a music source.
 //! `~/.config/grimoire/settings.toml`, one `key = value` per line.
 
-use std::path::PathBuf;
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -78,16 +78,13 @@ impl Default for Settings {
     }
 }
 
-fn path() -> PathBuf {
-    crate::paths::home()
-        .join(".config")
-        .join("grimoire")
-        .join("settings.toml")
-}
+/// The settings' file in the config folder.
+const FILE: &str = "settings.toml";
 
 impl Settings {
-    pub fn load() -> Settings {
-        std::fs::read_to_string(path())
+    /// The settings kept in `config`; without any, the usual ones.
+    pub fn load(config: &Path) -> Settings {
+        std::fs::read_to_string(config.join(FILE))
             .map(|s| Settings::parse(&s))
             .unwrap_or_default()
     }
@@ -129,12 +126,9 @@ impl Settings {
         out
     }
 
-    pub fn save(&self) -> std::io::Result<()> {
-        let p = path();
-        if let Some(d) = p.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        crate::atomic::write_io(&p, self.to_text().as_bytes())
+    pub fn save(&self, config: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(config)?;
+        crate::atomic::write_io(&config.join(FILE), self.to_text().as_bytes())
     }
 
     fn to_text(&self) -> String {

@@ -160,23 +160,29 @@ enum TreeStep {
     },
 }
 
-/// What an App starts from that doesn't live in the book: the music, theme
-/// and settings files in ~/.config, and whether to start its background
-/// work (loading the dictionary, backing up writing sessions).
+/// What an App starts from that doesn't live in the book: the music, the
+/// theme and the settings, the folder they're kept in, and whether to start
+/// its background work (loading the dictionary, backing up writing sessions).
 pub struct Setup {
     pub music: music::Config,
     pub theme: Theme,
     pub settings: Settings,
+    /// Where a choice made in the app goes. An App never looks for this
+    /// folder: it's handed one, so a test can't write over the choices of
+    /// whoever runs it.
+    pub config: PathBuf,
     pub background: bool,
 }
 
 impl Setup {
-    /// What a real launch uses: this user's own config, background work on.
-    pub fn from_config() -> Setup {
+    /// What a real launch uses: everything kept in `config`, and the
+    /// background work on.
+    pub fn kept_in(config: PathBuf) -> Setup {
         Setup {
-            music: music::Config::load(),
-            theme: theme::load(),
-            settings: Settings::load(),
+            music: music::Config::load(&config),
+            theme: theme::load(&config),
+            settings: Settings::load(&config),
+            config,
             background: true,
         }
     }
@@ -278,9 +284,6 @@ pub struct App {
     pub icons_on: bool,
     /// The dictionary, once it has loaded in the background.
     pub speller: Option<spell::Speller>,
-    /// The writer's own word list, accepted in every book. None in tests, so
-    /// nothing ever reads or writes the real one there.
-    pub user_dict: Option<PathBuf>,
     speller_rx: Option<std::sync::mpsc::Receiver<spell::Speller>>,
     /// A tree row being dragged to a new place: (row it started on, row now under the pointer).
     pub tree_drag: Option<(usize, usize)>,
@@ -346,8 +349,12 @@ pub struct App {
     /// The last address handed to a browser (tests read it; nothing opens).
     pub last_opened: Option<String>,
     openers: Vec<std::sync::mpsc::Receiver<Result<(), String>>>,
-    /// Whether this app starts threads and reads ~/.config; off in tests.
+    /// Whether this app starts work of its own in the background, and makes
+    /// a sound; off in tests.
     background: bool,
+    /// Where the theme, the settings, the music, the word list for every
+    /// book and the list of books are kept ([`Setup::config`]).
+    pub config: PathBuf,
     /// The reading aloud in progress, if there is one.
     pub reading: Option<Reading>,
     /// The corkboard to come back to after naming, renaming or deleting a
@@ -378,9 +385,6 @@ pub struct App {
     /// When the day's words were last written down for the Progress page,
     /// and what they were.
     day_noted: Option<(Instant, usize, i64)>,
-    /// Where the last book and the recent ones are kept; `None` in tests,
-    /// which set it to a temp file when they want a list.
-    pub state_file: Option<PathBuf>,
 }
 
 /// Set while the help is drawn: how far the article can scroll, how many
@@ -776,12 +780,6 @@ impl App {
         if self.super_keys { "⌘" } else { "Ctrl-" }
     }
 
-    pub fn new(project: Project) -> Result<Self> {
-        let mut app = Self::with(project, Setup::from_config())?;
-        app.state_file = Some(books::state_path());
-        Ok(app)
-    }
-
     /// The desk before there's a book on it: the welcome page, and nothing
     /// behind it, on the screen or on disk. A book that's started, brought in
     /// or opened from there goes where every book goes ([`App::load_book`]).
@@ -804,8 +802,8 @@ impl App {
         self.project.root == Path::new(NOWHERE)
     }
 
-    /// An App from what [`Setup`] hands it: nothing read from ~/.config, and
-    /// with `background` off no threads started — how the tests build one.
+    /// An App from a book and what [`Setup`] hands it. With `background` off
+    /// no threads are started: how the tests build one.
     pub fn with(mut project: Project, setup: Setup) -> Result<Self> {
         let parents = project.parents();
         // Tests keep to their own corner: beside the book they made.
@@ -920,7 +918,7 @@ impl App {
             spell_lang: spell::Language::parse(&setup.settings.spelling),
             icons_on: setup.settings.icons,
             speller: None,
-            user_dict: setup.background.then(spell::user_dictionary),
+            config: setup.config,
             speller_rx: None,
             tree_drag: None,
             screen: (120, 40),
@@ -964,7 +962,6 @@ impl App {
             books_home,
             clip: String::new(),
             last_click: None,
-            state_file: None,
         })
         .map(|mut app: App| {
             if setup.background {
@@ -1877,7 +1874,7 @@ impl App {
         self.spell_lang = self.spell_lang.next();
         let key = self.spell_lang.key().to_string();
         if self.background {
-            Self::save_setting(|s| s.spelling = key);
+            self.save_setting(|s| s.spelling = key);
             self.load_speller();
         } else if self.speller.is_some() {
             let mut s = spell::Speller::for_language(self.spell_lang);
@@ -2055,7 +2052,7 @@ impl App {
             Action::Theme(name) => {
                 if let Some(th) = theme::presets().into_iter().find(|t| t.name == name) {
                     self.theme = th;
-                    let _ = theme::save(&self.theme);
+                    let _ = theme::save(&self.config, &self.theme);
                     self.msg = format!("theme: {name}");
                 }
             }
@@ -2684,9 +2681,7 @@ impl App {
     fn speller_words(&self) -> Vec<String> {
         let mut words = spell::names_from_titles(&self.note_titles());
         words.extend(spell::book_words(&self.project.root));
-        if let Some(p) = &self.user_dict {
-            words.extend(spell::words_in(p));
-        }
+        words.extend(spell::words_in(&spell::user_dictionary(&self.config)));
         words
     }
 
@@ -3031,16 +3026,16 @@ impl App {
     }
 
     /// Change one setting and save, keeping every other one as it is on disk.
-    fn save_setting(change: impl FnOnce(&mut Settings)) {
-        let mut s = Settings::load();
+    fn save_setting(&self, change: impl FnOnce(&mut Settings)) {
+        let mut s = Settings::load(&self.config);
         change(&mut s);
-        let _ = s.save();
+        let _ = s.save(&self.config);
     }
 
     pub fn toggle_icons(&mut self) {
         self.icons_on = !self.icons_on;
         let on = self.icons_on;
-        Self::save_setting(|s| s.icons = on);
+        self.save_setting(|s| s.icons = on);
         self.msg = if self.icons_on {
             "outline icons on".into()
         } else {
@@ -3051,7 +3046,7 @@ impl App {
     pub fn toggle_spellcheck(&mut self) {
         self.spell_on = !self.spell_on;
         let on = self.spell_on;
-        Self::save_setting(|s| s.spellcheck = on);
+        self.save_setting(|s| s.spellcheck = on);
         self.msg = if self.spell_on {
             "spelling check on".into()
         } else {
@@ -3187,11 +3182,7 @@ impl App {
             }
             Ignore::Book => self.add_to_book(word),
             Ignore::Everywhere => {
-                let Some(path) = self.user_dict.clone() else {
-                    self.msg = "there's no word list for every book here".into();
-                    return;
-                };
-                match spell::add_user_word(&path, word) {
+                match spell::add_user_word(&spell::user_dictionary(&self.config), word) {
                     Ok(()) => {
                         if let Some(s) = &mut self.speller {
                             s.add_words([word.to_string()]);
@@ -4801,7 +4792,7 @@ impl App {
                 WIDTHS[(i + 1) % WIDTHS.len()]
             });
         self.line_width = next;
-        Self::save_setting(|s| s.line_width = next);
+        self.save_setting(|s| s.line_width = next);
         self.msg = if next == 0 {
             "lines fill the pane".into()
         } else {
@@ -4812,7 +4803,7 @@ impl App {
     pub fn toggle_typewriter(&mut self) {
         self.typewriter = !self.typewriter;
         let on = self.typewriter;
-        Self::save_setting(|s| s.typewriter = on);
+        self.save_setting(|s| s.typewriter = on);
         self.msg = if on {
             "in focus mode, the line you're writing now stays in the middle".into()
         } else {
@@ -4932,9 +4923,9 @@ impl App {
 
     /// Switch music on or off, remember it, and start or stop the poller.
     pub fn set_music(&mut self, on: bool) {
-        let mut cfg = music::Config::load();
+        let mut cfg = music::Config::load(&self.config);
         cfg.enabled = on;
-        if let Err(e) = cfg.save() {
+        if let Err(e) = cfg.save(&self.config) {
             self.msg = format!("couldn't save the music setting: {e}");
             return;
         }

@@ -25,7 +25,7 @@
 
 use crate::library;
 use anyhow::{Context, Result, anyhow};
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -127,16 +127,12 @@ impl Default for Config {
 }
 
 impl Config {
-    pub fn path() -> PathBuf {
-        grimoire_core::paths::home()
-            .join(".config")
-            .join("grimoire")
-            .join("music.toml")
-    }
+    /// The music's file in the config folder.
+    pub const FILE: &str = "music.toml";
 
     /// Missing or unreadable config just means "music off".
-    pub fn load() -> Config {
-        match std::fs::read_to_string(Config::path()) {
+    pub fn load(config: &Path) -> Config {
+        match std::fs::read_to_string(config.join(Config::FILE)) {
             Ok(s) => Config::parse(&s),
             Err(_) => Config::default(),
         }
@@ -172,14 +168,9 @@ impl Config {
         cfg
     }
 
-    pub fn save(&self) -> Result<()> {
-        self.save_to(&Config::path())
-    }
-
-    fn save_to(&self, path: &std::path::Path) -> Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        }
+    pub fn save(&self, config: &Path) -> Result<()> {
+        std::fs::create_dir_all(config)
+            .with_context(|| format!("creating {}", config.display()))?;
         let body = format!(
             "# Music is off until this says true. Turn it on or off from the menu (Esc › Settings).\n\
              enabled = {}\nsource = \"{}\"\nhost = \"{}\"\nport = {}\ntoken = \"{}\"\n\
@@ -194,7 +185,7 @@ impl Config {
             self.user_id,
         );
         // It holds the keys to the music servers: for this person only.
-        grimoire_core::atomic::write_private(path, body.as_bytes())
+        grimoire_core::atomic::write_private(&config.join(Config::FILE), body.as_bytes())
     }
 
     fn base(&self) -> String {
@@ -677,16 +668,16 @@ mod config_tests {
         let d = std::env::temp_dir().join(format!("grimoire-music-keys-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let f = d.join("music.toml");
+        let f = d.join(Config::FILE);
         let mode = || std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
         let cfg = Config {
             token: Some("a secret".into()),
             ..Config::default()
         };
-        cfg.save_to(&f).unwrap();
+        cfg.save(&d).unwrap();
         assert_eq!(mode(), 0o600, "a new one");
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
-        cfg.save_to(&f).unwrap();
+        cfg.save(&d).unwrap();
         assert_eq!(mode(), 0o600, "one that was open");
         let kept = Config::parse(&std::fs::read_to_string(&f).unwrap());
         assert_eq!(kept.token.as_deref(), Some("a secret"));

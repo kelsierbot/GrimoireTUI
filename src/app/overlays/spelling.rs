@@ -306,13 +306,11 @@ impl App {
             .into_iter()
             .map(|w| (w, true))
             .collect();
-        if self.background {
-            words.extend(
-                spell::words_in(&spell::user_dictionary())
-                    .into_iter()
-                    .map(|w| (w, false)),
-            );
-        }
+        words.extend(
+            spell::words_in(&spell::user_dictionary(&self.config))
+                .into_iter()
+                .map(|w| (w, false)),
+        );
         self.overlay = Overlay::Taught { sel: 0, words };
     }
 
@@ -331,7 +329,7 @@ impl App {
                 let list = if book {
                     spell::book_dictionary(&self.project.root)
                 } else {
-                    spell::user_dictionary()
+                    spell::user_dictionary(&self.config)
                 };
                 match spell::remove_word(&list, &word) {
                     Ok(_) => {

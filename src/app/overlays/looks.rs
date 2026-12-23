@@ -33,12 +33,12 @@ impl App {
                         buf: String::new(),
                     };
                 } else {
-                    let _ = theme::save(&self.theme);
+                    let _ = theme::save(&self.config, &self.theme);
                     self.msg = format!("theme: {}", self.theme.name);
                     self.overlay = Overlay::None;
                 }
                 let said = self.window.said;
-                Self::save_setting(|s| s.window = said);
+                self.save_setting(|s| s.window = said);
             }
             Key::Left | Key::Right | Key::Char('h' | 'l') => {
                 self.window.said = self.window.said.next();
@@ -111,7 +111,7 @@ impl App {
             Key::Esc => {
                 commit(&mut self.theme, *field, buf);
                 self.theme.name = "Custom".into();
-                let _ = theme::save(&self.theme);
+                let _ = theme::save(&self.config, &self.theme);
                 self.msg = "theme: Custom saved".into();
                 self.overlay = Overlay::None;
             }
@@ -129,11 +129,11 @@ impl App {
         match key {
             Key::Enter | Key::Char(' ') => {
                 let chosen = music::Source::ALL[*sel];
-                let mut cfg = music::Config::load();
+                let mut cfg = music::Config::load(&self.config);
                 cfg.source = chosen;
                 // Choosing a source is asking for music.
                 cfg.enabled = true;
-                let _ = cfg.save();
+                let _ = cfg.save(&self.config);
                 // Restart the poller against the new source.
                 self.music = Music::spawn(cfg);
                 self.msg = format!("music: {}", chosen.label());

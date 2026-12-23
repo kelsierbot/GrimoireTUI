@@ -185,6 +185,7 @@ impl Shot {
             },
             theme,
             settings: Settings::default(),
+            config: root.with_extension("config"),
             background: false,
         };
         let mut app = App::with(Project::load(&root).unwrap(), setup).unwrap();
