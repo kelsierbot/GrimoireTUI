@@ -25,6 +25,10 @@ pub fn data_dir() -> PathBuf {
     if let Some(d) = DATA_DIR.read().ok().and_then(|d| d.clone()) {
         return d;
     }
+    // A test never touches the data of whoever runs it.
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("grimoire-test-data-{}", std::process::id()));
+    }
     if cfg!(target_os = "macos") {
         return home().join("Library/Application Support/grimoire");
     }

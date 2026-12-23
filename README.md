@@ -370,8 +370,10 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   window, logging out or `kill` saves first; so does quitting.
 - **Recovery.** If a save fails (a full disk, a file another program has
   locked), Grimoire tries to keep your draft in `.grimoire/recovery/`. The
-  next launch offers recovered drafts beside the saved version. If the scene
-  and recovery writes both fail, Quit keeps the desk open so you can copy your words.
+  next launch offers recovered drafts beside the saved version. If the book's
+  folder goes away while you write (a USB stick, a network drive), your words
+  are kept on this computer until it's back. If they can't be kept anywhere,
+  Quit keeps the desk open so you can copy them.
 - **Undo.** A word at a time, per scene, kept when you switch scenes. Typing
   over a selection replaces it; a paste is one step; a replace across the
   whole book is one step too.

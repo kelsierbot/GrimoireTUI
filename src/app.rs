@@ -1,6 +1,6 @@
 //! Application state and key handling.
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use std::collections::{HashMap, HashSet};
@@ -58,6 +58,10 @@ const RETRY: Duration = Duration::from_secs(10);
 /// sync client, Obsidian, the phone. A `stat` per scene; files are only read
 /// when their size or time moved.
 const DISK_CHECK: Duration = Duration::from_secs(2);
+/// Said once when the folder of an open book goes away; see
+/// [`App::hold_words`].
+const BOOK_AWAY: &str = "the book's folder isn't there just now · keep writing: \
+     your words are kept on this computer and saved once it's back";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SaveState {
@@ -233,6 +237,10 @@ pub struct App {
     unkept: HashMap<PathBuf, String>,
     /// Why earlier versions can't be kept right now, if they can't.
     no_history: Option<String>,
+    /// Copies of words that couldn't go to their files yet.
+    recovery: recovery::Keeper,
+    /// The book's folder isn't there, and the writer has been told.
+    away: bool,
     /// Undo for scenes that aren't open, so switching back still undoes.
     undo_stash: HashMap<PathBuf, editor::History>,
     /// What was done in the tree — deletes, renames, moves, new things — so
@@ -869,6 +877,8 @@ impl App {
             pre_snapshotted: HashSet::new(),
             unkept: HashMap::new(),
             no_history: None,
+            recovery: recovery::Keeper::default(),
+            away: false,
             undo_stash: HashMap::new(),
             tree_undo: Vec::new(),
             tree_redo: Vec::new(),
@@ -1232,6 +1242,9 @@ impl App {
             self.unsaved_since = None;
             return true;
         }
+        if !project::is_here(&root) {
+            return self.hold_words(&dirty);
+        }
         // A history that can't be written is no reason to hold back the words:
         // this once stopped every save, and a power cut then took the day.
         let mut no_history = None;
@@ -1250,30 +1263,22 @@ impl App {
         // Waiting on a file that can't be read or checked yet: the words stay
         // unsaved in memory, and a copy goes to recovery in case Grimoire
         // closes before the file comes back.
-        for &i in &report.waiting {
-            let n = &self.project.nodes[i];
-            if let Err(error) = recovery::keep(&root, &n.path, &n.file_text()) {
-                let why = format!("couldn't keep {} in recovery: {error}", n.title);
-                self.save_state = SaveState::Failed(why.clone());
-                self.msg =
-                    format!("{why}. Keep this desk open and copy your words somewhere safe.");
-                return false;
-            }
+        if !self.keep_safe(&report.waiting) {
+            return false;
         }
         let notes_changed = report
             .saved
             .iter()
             .any(|&i| !self.project.nodes[i].in_manuscript);
         for &i in &report.saved {
-            let n = &self.project.nodes[i];
-            recovery::clear(&root, &n.path);
+            self.recovery.clear(&self.project.nodes[i].path);
         }
         if notes_changed || (self.codex.is_some() && !report.saved.is_empty()) {
             self.rebuild_codex();
         }
         if report.failed.is_empty() {
             for (i, _) in report.parked.iter().chain(&report.gone) {
-                recovery::clear(&root, &self.project.nodes[*i].path);
+                self.recovery.clear(&self.project.nodes[*i].path);
             }
             if let Some(&i) = report.waiting.first() {
                 let n = &self.project.nodes[i];
@@ -1304,8 +1309,7 @@ impl App {
         }
         let mut kept = true;
         for (i, _) in &report.failed {
-            let n = &self.project.nodes[*i];
-            kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
+            kept &= self.recovery.keep(&self.project, *i).is_ok();
         }
         let (i, why) = &report.failed[0];
         let title = self.project.nodes[*i].title.clone();
@@ -1320,6 +1324,47 @@ impl App {
             )
         };
         false
+    }
+
+    /// Copies of words that can't go to their files yet, in case Grimoire
+    /// closes before they can. False, with a message, if there's no safe
+    /// place for them at all.
+    fn keep_safe(&mut self, waiting: &[usize]) -> bool {
+        for &i in waiting {
+            if let Err(error) = self.recovery.keep(&self.project, i) {
+                let title = &self.project.nodes[i].title;
+                let why = format!("couldn't keep {title} in recovery: {error}");
+                self.save_state = SaveState::Failed(why.clone());
+                self.msg =
+                    format!("{why}. Keep this desk open and copy your words somewhere safe.");
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The book's folder isn't there: a drive was pulled out, a network drive
+    /// dropped, the folder was moved while it was open. Nothing in it was
+    /// deleted. The whole book stays on the desk, and the words that aren't in
+    /// it yet wait on this computer.
+    fn hold_words(&mut self, unsaved: &[usize]) -> bool {
+        if !self.keep_safe(unsaved) {
+            return false;
+        }
+        self.save_state = SaveState::Waiting(BOOK_AWAY.into());
+        if !std::mem::replace(&mut self.away, true) {
+            self.msg = BOOK_AWAY.into();
+        }
+        true
+    }
+
+    /// The book's folder is there again: what waited for it can be saved.
+    fn welcome_back(&mut self) {
+        self.away = false;
+        write_baseline(&self.project.root, &self.baseline_date, self.baseline);
+        if self.commit_saves() && self.project.dirty_count() == 0 {
+            self.msg = "the book's folder is back · all saved".into();
+        }
     }
 
     /// Called every tick: save once typing has paused, or once changes have
@@ -1393,8 +1438,7 @@ impl App {
             return;
         }
         self.baseline = n;
-        let dir = self.project.root.join(".grimoire");
-        write_baseline(&dir, &dir.join("progress.toml"), &self.baseline_date, n);
+        write_baseline(&self.project.root, &self.baseline_date, n);
     }
 
     /// After a failed or waiting save, the next try waits out [`RETRY`] —
@@ -1429,6 +1473,12 @@ impl App {
     pub fn sync_tick(&mut self) {
         self.sync_tick_counted(|p, i| p.nodes[i].words());
     }
+    /// The same, without the wait.
+    #[cfg(test)]
+    pub(crate) fn look_at_the_disk(&mut self) {
+        self.last_disk_check = None;
+        self.sync_tick();
+    }
     pub(crate) fn sync_tick_counted(
         &mut self,
         mut word_count: impl FnMut(&Project, usize) -> usize,
@@ -1439,6 +1489,14 @@ impl App {
         if due {
             self.last_disk_check = Some(Instant::now());
             self.flush();
+            if self.moved_book.is_none() && !project::is_here(&self.project.root) {
+                if !self.away {
+                    self.commit_saves();
+                    self.away = true;
+                    self.msg = BOOK_AWAY.into();
+                }
+                return;
+            }
             let mut notes_changed = false;
             for i in 0..self.project.nodes.len() {
                 let node = &self.project.nodes[i];
@@ -1463,6 +1521,9 @@ impl App {
             if notes_changed {
                 // A note's names feed the codex and the spellchecker.
                 self.refresh_names();
+            }
+            if self.away {
+                self.welcome_back();
             }
             if !self.tree_stale && self.project.tree_is_stale() {
                 self.tree_stale = true;
@@ -1614,6 +1675,27 @@ impl App {
         true
     }
 
+    /// Something to read in the terminal once the desk has closed: where the
+    /// words are that couldn't go into the book.
+    pub fn parting_words(&self) -> Option<String> {
+        if self.moved_book.is_some() || self.project.dirty_count() == 0 {
+            return None;
+        }
+        let root = &self.project.root;
+        if project::is_here(root) {
+            return Some(
+                "Not everything could be saved in its scene just now. Those words are kept, \
+                 and offered when you open the book again."
+                    .into(),
+            );
+        }
+        Some(format!(
+            "The book's folder isn't there just now. What you wrote since is kept on this \
+             computer, and offered when you open the book again:\n  {}",
+            recovery::away_dir(root).display()
+        ))
+    }
+
     /// Last resort after a crash: keep every unsaved scene in recovery rather
     /// than trusting a half-broken state to write the real files.
     pub fn rescue(&mut self) -> bool {
@@ -1622,14 +1704,10 @@ impl App {
         }
         let mut kept =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.flush())).is_ok();
-        let root = self.project.root.clone();
-        for n in self
-            .project
-            .nodes
-            .iter()
-            .filter(|n| n.dirty && n.kind == Kind::Scene)
-        {
-            kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
+        for (i, n) in self.project.nodes.iter().enumerate() {
+            if n.dirty && n.kind == Kind::Scene {
+                kept &= self.recovery.keep(&self.project, i).is_ok();
+            }
         }
         kept
     }
@@ -2993,7 +3071,7 @@ impl App {
 
     /// Record where the cursor is, if it has moved to another paragraph or
     /// scene since the last time (or always, when leaving).
-    fn save_resume(&mut self, force: bool) {
+    pub(crate) fn save_resume(&mut self, force: bool) {
         let Some(i) = self.open else { return };
         let n = &self.project.nodes[i];
         if !n.in_manuscript && !n.front_matter {
@@ -3952,7 +4030,7 @@ impl App {
     fn follow_many(&mut self, renames: &[(PathBuf, PathBuf)]) {
         let root = self.project.root.clone();
         history::follow_all(&root, renames);
-        let moved = |p: &PathBuf| {
+        let moved = |p: &Path| {
             renames.iter().find_map(|(from, to)| {
                 p.strip_prefix(from).ok().map(|rest| {
                     if rest.as_os_str().is_empty() {
@@ -3975,6 +4053,7 @@ impl App {
             .into_iter()
             .map(|(p, text)| (moved(&p).unwrap_or(p), text))
             .collect();
+        self.recovery.follow(moved);
         // Every node follows, not just the open one: a scene with unsaved
         // words is found again by its new path when the tree is re-read.
         for n in &mut self.project.nodes {
@@ -3996,6 +4075,9 @@ impl App {
     }
 
     fn reload_tree(&mut self) -> Result<()> {
+        if !project::is_here(&self.project.root) {
+            bail!(project::AWAY);
+        }
         self.flush();
         let unsaved: Vec<project::Node> = self
             .project
@@ -4019,8 +4101,16 @@ impl App {
         }
         let next = Project::load(&root)?;
         for old in &unsaved {
-            if !next.nodes.iter().any(|n| n.path == old.path) {
-                recovery::keep(&root, &old.path, &old.file_text())?;
+            if next.nodes.iter().any(|n| n.path == old.path) {
+                continue;
+            }
+            if let Some(i) = self.project.nodes.iter().position(|n| n.path == old.path) {
+                self.recovery.keep(&self.project, i)?;
+                self.recovery.leave(&old.path);
+                self.msg = format!(
+                    "{} isn't in the book any more · its unsaved words are kept, and offered next time",
+                    old.title
+                );
             }
         }
         self.project = next;
@@ -5428,8 +5518,7 @@ const COUNT_RULE: u32 = 2;
 
 fn load_baseline(project: &Project) -> Result<usize> {
     let today = today_string();
-    let dir = project.root.join(".grimoire");
-    let path = dir.join("progress.toml");
+    let path = project.root.join(".grimoire/progress.toml");
     let total = project.total_words();
 
     if let Ok(s) = fs::read_to_string(&path) {
@@ -5455,20 +5544,25 @@ fn load_baseline(project: &Project) -> Result<usize> {
                     .map(|n| n.body.split_whitespace().count())
                     .sum();
                 baseline = (baseline + total).saturating_sub(before);
-                write_baseline(&dir, &path, &today, baseline);
+                write_baseline(&project.root, &today, baseline);
             }
             return Ok(baseline);
         }
     }
 
-    write_baseline(&dir, &path, &today, total);
+    write_baseline(&project.root, &today, total);
     Ok(total)
 }
 
-fn write_baseline(dir: &Path, path: &Path, today: &str, total: usize) {
-    let _ = fs::create_dir_all(dir);
+fn write_baseline(root: &Path, today: &str, total: usize) {
+    // A book that's away isn't made again where it was.
+    if !project::is_here(root) {
+        return;
+    }
+    let dir = root.join(".grimoire");
+    let _ = fs::create_dir_all(&dir);
     let _ = grimoire_core::atomic::write_text(
-        path,
+        &dir.join("progress.toml"),
         &format!("date = \"{today}\"\nbaseline = {total}\nrule = {COUNT_RULE}\n"),
     );
 }

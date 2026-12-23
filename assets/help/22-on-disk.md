@@ -49,6 +49,8 @@ You can write in this file yourself. When you change something in a box, Grimoir
 
 Kept in `~/.config/grimoire/`: `settings.toml`, `theme.toml`, `music.toml`, and your every-book spelling list, `dictionary.txt`.
 
+Words you write while a book's folder is away (a stick pulled out, a network drive that dropped) wait in a `recovery` folder in Grimoire's data folder: `~/.local/share/grimoire` on Linux, `~/Library/Application Support/grimoire` on a Mac, `%APPDATA%\grimoire` on Windows. They're plain files too, and they go once they're back in the book.
+
 Moving a phone shelf across storage volumes keeps the source books. The new shelf receives complete copies. Shared folders linked inside a book stay at their original paths.
 
 A scene keeps its file permissions when it's saved. If you made it private, its history and its recovery copies are private too. A version displaced during the final save stays beside the scene so you can compare both texts.

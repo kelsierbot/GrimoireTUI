@@ -341,7 +341,7 @@ fn publish_parked(
 /// lost.
 pub fn park_in_trash(root: &Path, scene: &Path, text: &str) -> Result<PathBuf> {
     park(
-        &crate::project::trash_dir(root),
+        &crate::project::own_dir(root, "trash")?,
         scene,
         text.as_bytes(),
         Local::now(),

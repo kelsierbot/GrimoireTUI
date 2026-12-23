@@ -88,8 +88,7 @@ pub fn read(root: &Path) -> Option<Resume> {
 /// Write where you are. `title` and `place` make the sentence under the
 /// frontmatter: "The Crossing", "Act Two › Chapter Fourteen".
 pub fn write(root: &Path, r: &Resume, title: &str, place: &str) -> Result<()> {
-    let dir = root.join(".grimoire");
-    std::fs::create_dir_all(&dir)?;
+    crate::project::own_dir(root, "")?;
     let where_ = if place.is_empty() {
         title.to_string()
     } else {
@@ -127,7 +126,7 @@ mod tests {
     fn where_you_were_reads_back_exactly() {
         let d = std::env::temp_dir().join(format!("grimoire-resume-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        std::fs::create_dir_all(d.join("manuscript")).unwrap();
         let when = Local.with_ymd_and_hms(2026, 9, 16, 21, 41, 7).unwrap();
         let r = Resume {
             scene: "manuscript/02-Act-Two/14-Chapter-Fourteen/02-The-Crossing.md".into(),

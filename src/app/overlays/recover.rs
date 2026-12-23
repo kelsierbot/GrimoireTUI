@@ -10,85 +10,127 @@ impl App {
         if list_nav(key, sel, RECOVER_CHOICES.len(), LIST) {
             return;
         }
-        match (key, *sel) {
-            (Key::Enter, 0) => {
+        let choice = *sel;
+        match key {
+            Key::Enter if choice < 2 => {
                 let items = std::mem::take(items);
                 self.overlay = Overlay::None;
-                let (mut restored, mut orphans) = (0, 0);
-                let root = self.project.root.clone();
-                for it in &items {
-                    let Some(idx) = self.project.nodes.iter().position(|n| n.path == it.scene)
-                    else {
-                        // Its scene is gone (deleted or renamed elsewhere):
-                        // the words are kept as a file in the Trash, to
-                        // read, copy from, or restore.
-                        if grimoire_core::recovery::keep_orphan(&root, it).is_ok() {
-                            orphans += 1;
-                        }
-                        continue;
-                    };
-                    let (front, body) = grimoire_core::project::split_frontmatter(&it.text);
-                    self.project.nodes[idx].front = front;
-                    if self.open == Some(idx) {
-                        self.editor.set_text(&body);
-                    }
-                    self.project.nodes[idx].body = body;
-                    self.mark_changed(idx);
-                    restored += 1;
-                }
-                let saved = self.commit_saves();
-                if orphans > 0 {
-                    let _ = self.reload_tree();
-                }
-                if saved {
-                    self.msg = match (restored, orphans) {
-                        (0, n) => format!(
-                            "kept the words of {n} scene{} that {} gone · they're in the Trash",
-                            if n == 1 { "" } else { "s" },
-                            if n == 1 { "is" } else { "are" }
-                        ),
-                        (r, 0) => format!(
-                            "restored {r} scene{} · the saved version is in its history",
-                            if r == 1 { "" } else { "s" }
-                        ),
-                        (r, n) => format!(
-                            "restored {r} scene{} · {n} more whose scene is gone {} in the Trash",
-                            if r == 1 { "" } else { "s" },
-                            if n == 1 { "is" } else { "are" }
-                        ),
-                    };
-                }
-            }
-            (Key::Enter, 1) => {
-                // Set aside, not destroyed: the recovered copies go to the
-                // trash, where they can still be opened and copied from.
-                let root = self.project.root.clone();
-                let mut failed = 0;
-                for it in items.iter() {
-                    if project::trash(&root, &it.file).is_err() {
-                        failed += 1;
-                    }
-                }
-                self.overlay = Overlay::None;
-                if let Err(e) = self.reload_tree() {
-                    self.msg = format!("couldn't re-read the tree: {e}");
-                } else if failed > 0 {
-                    self.msg = format!(
-                        "kept the saved versions · {failed} recovered cop{} couldn't be moved and will be offered again",
-                        if failed == 1 { "y" } else { "ies" }
-                    );
+                if choice == 0 {
+                    self.restore_recovered(&items);
                 } else {
-                    self.msg =
-                        "kept the saved versions · the recovered words are in the trash".into();
+                    self.keep_the_saved(&items);
                 }
             }
-            (Key::Enter, _) | (Key::Esc, _) => {
+            Key::Enter | Key::Esc => {
                 self.overlay = Overlay::None;
                 self.msg = "left for now · offered again next time".into();
             }
             _ => {}
         }
     }
+
+    /// Put recovered words back in their scenes. Of two copies of one scene
+    /// the newest goes back and the older one to the Trash, and so do words
+    /// whose scene is gone (deleted or renamed elsewhere): there they can be
+    /// read, copied from or restored. A copy that can't be put anywhere just
+    /// now stays, to be offered again.
+    fn restore_recovered(&mut self, items: &[recovery::Pending]) {
+        let root = self.project.root.clone();
+        let mut restored = Vec::new();
+        let (mut older, mut gone, mut left) = (0, 0, 0);
+        for (k, it) in items.iter().enumerate() {
+            let idx = self.project.nodes.iter().position(|n| n.path == it.scene);
+            if let Some(i) = idx
+                && !items[k + 1..].iter().any(|next| next.scene == it.scene)
+            {
+                let n = &mut self.project.nodes[i];
+                if n.read_only || n.disk.unavailable.is_some() {
+                    left += 1;
+                    continue;
+                }
+                let (front, body) = project::split_frontmatter(&it.text);
+                n.front = front;
+                if self.open == Some(i) {
+                    self.editor.set_text(&body);
+                }
+                n.body = body;
+                self.mark_changed(i);
+                self.recovery.took(it);
+                restored.push(i);
+                continue;
+            }
+            match recovery::to_trash(&root, it) {
+                Ok(_) if idx.is_some() => older += 1,
+                Ok(_) => gone += 1,
+                Err(_) => left += 1,
+            }
+        }
+        let saved = self.commit_saves() && !restored.iter().any(|&i| self.project.nodes[i].dirty);
+        if older + gone > 0 {
+            let _ = self.reload_tree();
+        }
+        // A save that didn't work has said why.
+        if !saved {
+            return;
+        }
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        let mut said = Vec::new();
+        match (restored.len(), gone) {
+            (0, 0) => {}
+            (0, n) => said.push(format!(
+                "kept the words of {n} scene{} that {} gone · they're in the Trash",
+                s(n),
+                if n == 1 { "is" } else { "are" }
+            )),
+            (r, 0) => said.push(format!(
+                "restored {r} scene{} · the saved version is in its history",
+                s(r)
+            )),
+            (r, n) => said.push(format!(
+                "restored {r} scene{} · {n} more whose scene is gone {} in the Trash",
+                s(r),
+                if n == 1 { "is" } else { "are" }
+            )),
+        }
+        if older > 0 {
+            said.push(format!(
+                "{older} older cop{} in the Trash",
+                if older == 1 { "y is" } else { "ies are" }
+            ));
+        }
+        if left > 0 {
+            said.push(still_kept(left));
+        }
+        self.msg = said.join(" · ");
+    }
+
+    /// The saved versions it is. The recovered copies are set aside, not
+    /// destroyed: in the Trash they can still be opened and copied from.
+    fn keep_the_saved(&mut self, items: &[recovery::Pending]) {
+        let root = self.project.root.clone();
+        let left = items
+            .iter()
+            .filter(|it| recovery::to_trash(&root, it).is_err())
+            .count();
+        let reloaded = self.reload_tree();
+        self.msg = if left > 0 {
+            format!("kept the saved versions · {}", still_kept(left))
+        } else if let Err(e) = reloaded {
+            format!("couldn't re-read the tree: {e}")
+        } else {
+            "kept the saved versions · the recovered words are in the trash".into()
+        };
+    }
+}
+
+/// Copies that couldn't go where they were meant to.
+fn still_kept(n: usize) -> String {
+    let (copies, are) = if n == 1 {
+        ("copy", "is")
+    } else {
+        ("copies", "are")
+    };
+    format!("{n} recovered {copies} couldn't be moved just now and {are} offered again next time")
 }
 
 pub(super) fn draw_recover(f: &mut Frame, app: &App, area: Rect, t: &Theme) {

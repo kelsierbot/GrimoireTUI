@@ -93,3 +93,164 @@ fn replacing_one_match_says_so_when_it_isnt_saved() {
     d.app.replace_hit(&hits[0], "oldname", "newname");
     assert!(d.app.msg.contains("0 saved"), "{}", d.app.msg);
 }
+
+/// Look at the disk now, as the desk does every couple of seconds. Twice, for
+/// a file that's missing gets a second look.
+fn looks(d: &mut Desk) {
+    for _ in 0..3 {
+        d.app.look_at_the_disk();
+    }
+}
+
+/// A USB stick pulled out, a network drive that drops, a folder moved in the
+/// file manager: the book isn't there, but none of it was deleted.
+#[test]
+fn a_book_that_goes_away_waits_on_the_desk_until_its_back() {
+    // An empty folder can be left where a drive was.
+    for empty in [false, true] {
+        let root = book(if empty { "away-empty" } else { "away" }, true);
+        let scene = first_scene(&root);
+        let gone = root.with_extension("gone");
+        let _ = fs::remove_dir_all(&gone);
+        let mut d = Desk::open(root.clone(), 120, 35);
+        let scenes = d.app.project.nodes.len();
+        d.key(KeyCode::Tab);
+        d.typed("the last words ");
+        fs::rename(&root, &gone).unwrap();
+        if empty {
+            fs::create_dir(&root).unwrap();
+        }
+        looks(&mut d);
+        assert!(d.app.msg.contains("folder isn't there"), "{}", d.app.msg);
+        assert!(d.app.msg.contains("kept on this computer"), "{}", d.app.msg);
+        d.typed("and a few more ");
+        d.ctrl('s');
+        looks(&mut d);
+        assert!(d.shows("1 waiting"), "{}", d.screen());
+        assert_eq!(d.app.project.nodes.len(), scenes, "nothing was deleted");
+        let words = "the last words and a few more";
+        assert!(d.app.editor.text().contains(words));
+
+        // Nothing is made where the book was: it would hide under the drive.
+        d.app.tick_today();
+        d.app.save_resume(true);
+        d.app.note_day(true);
+        let left = fs::read_dir(&root).map(|r| r.count());
+        assert_eq!(left.ok(), empty.then_some(0));
+
+        if empty {
+            fs::remove_dir(&root).unwrap();
+        }
+        fs::rename(&gone, &root).unwrap();
+        looks(&mut d);
+        assert!(d.app.msg.contains("is back"), "{}", d.app.msg);
+        let saved = fs::read_to_string(&scene).unwrap();
+        assert!(saved.contains(words), "{saved}");
+        // And the copy on this computer is no longer needed.
+        let p = Project::load(&root).unwrap();
+        assert!(recovery::pending(&p).is_empty());
+    }
+}
+
+#[test]
+fn words_kept_while_a_book_was_away_are_offered_when_it_opens_again() {
+    // The same place, and another: a stick can get a new letter or name.
+    for elsewhere in [false, true] {
+        let root = book(if elsewhere { "away-new" } else { "away-shut" }, true);
+        let scene = first_scene(&root);
+        let page = "She drove all night, and the road drove with her. ".repeat(20);
+        fs::write(&scene, &page).unwrap();
+        let gone = root.with_extension("gone");
+        let _ = fs::remove_dir_all(&gone);
+        let mut d = Desk::open(root.clone(), 120, 35);
+        d.key(KeyCode::Tab);
+        d.typed("typed on the train ");
+        fs::rename(&root, &gone).unwrap();
+        looks(&mut d);
+        assert!(d.app.try_quit(), "{}", d.app.msg);
+        let said = d.app.parting_words().unwrap();
+        let kept = recovery::away_dir(&root);
+        assert!(said.contains(&kept.display().to_string()), "{said}");
+        assert!(kept.is_dir());
+        d.root = PathBuf::new();
+        drop(d);
+        assert!(!root.exists());
+
+        let back = if elsewhere { gone } else { root.clone() };
+        if !elsewhere {
+            fs::rename(root.with_extension("gone"), &root).unwrap();
+        }
+        let scene = back.join(scene.strip_prefix(&root).unwrap());
+        let on_disk = || fs::read_to_string(&scene).unwrap();
+        assert!(!on_disk().contains("on the train"), "not saved yet");
+        let mut d = Desk::open(back.clone(), 120, 35);
+        assert!(d.shows("RECOVERED WORDS"), "{}", d.screen());
+        d.key(KeyCode::Enter);
+        assert!(on_disk().contains("typed on the train"));
+        assert_eq!(d.app.parting_words(), None);
+        assert!(!recovery::away_dir(&root).exists(), "nothing left behind");
+        let p = Project::load(&back).unwrap();
+        assert!(recovery::pending(&p).is_empty());
+    }
+}
+
+/// "Decide later" means later: writing on in that scene first must not take
+/// the words that are waiting.
+#[test]
+fn words_left_for_later_are_offered_again_after_a_day_of_writing() {
+    let root = book("later-still", true);
+    let scene = first_scene(&root);
+    left_behind(&root, &scene, "The words from before the crash.\n");
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Esc);
+    d.key(KeyCode::Tab);
+    d.typed("Another day. ");
+    d.ctrl('s');
+    assert!(fs::read_to_string(&scene).unwrap().contains("Another day."));
+    let waiting = || recovery::pending(&Project::load(&root).unwrap());
+    assert_eq!(waiting().len(), 1, "a save took them");
+    // Nor may a save that fails put its own copy over them.
+    let mut p = Project::load(&root).unwrap();
+    let i = p.nodes.iter().position(|n| n.path == scene).unwrap();
+    p.nodes[i].body = "Words of the new day.\n".into();
+    recovery::Keeper::default().keep(&p, i).unwrap();
+    assert_eq!(waiting().len(), 2);
+
+    // The newest goes back into the scene, the older copy to the Trash.
+    let mut d = Desk::open(root.clone(), 120, 35);
+    assert!(matches!(d.app.overlay, Overlay::Recover { .. }));
+    d.key(KeyCode::Enter);
+    assert!(d.app.msg.contains("restored 1 scene"), "{}", d.app.msg);
+    assert!(d.app.msg.contains("1 older copy is"), "{}", d.app.msg);
+    let now = fs::read_to_string(&scene).unwrap();
+    assert!(now.contains("Words of the new day."), "{now}");
+    let trash = fs::read_dir(project::trash_dir(&root)).unwrap();
+    let kept: Vec<String> = trash
+        .filter_map(|e| fs::read_to_string(e.unwrap().path()).ok())
+        .collect();
+    assert!(
+        kept.iter()
+            .any(|t| t.contains("The words from before the crash.")),
+        "{kept:?}"
+    );
+    assert!(waiting().is_empty());
+}
+
+/// A scene that can't be changed takes no words back. They aren't "restored",
+/// and they aren't thrown away either.
+#[test]
+fn recovered_words_wait_for_a_scene_that_cant_take_them() {
+    let root = book("recover-locked", true);
+    let scene = first_scene(&root);
+    left_behind(&root, &scene, "Words that must not go.\n");
+    // Saved by an old program in an old encoding: Grimoire shows it, read-only.
+    fs::write(&scene, b"caf\xe9\n").unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    assert!(matches!(d.app.overlay, Overlay::Recover { .. }));
+    d.key(KeyCode::Enter);
+    assert!(d.app.msg.contains("offered again"), "{}", d.app.msg);
+    assert!(!d.app.msg.contains("restored"), "{}", d.app.msg);
+    assert_eq!(fs::read(&scene).unwrap(), b"caf\xe9\n", "untouched");
+    let p = Project::load(&root).unwrap();
+    assert_eq!(recovery::pending(&p).len(), 1);
+}

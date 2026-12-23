@@ -24,17 +24,23 @@ If a save fails (a full disk, a file another program has locked) or Grimoire sto
 
 - **Restore them**: the saved versions go into each scene's history first.
 - **Keep the saved versions**: the recovered words go to the Trash, not away.
-
-If the scene some of those words belonged to has gone since (deleted, or renamed on another computer), they're still offered. Restoring keeps them in the Trash as a file marked *recovered*, to read, copy from, or bring back with `u`.
-- **Decide later**: asked again next time.
+- **Decide later**: asked again next time. Write on meanwhile, the words wait for you.
 
 Choose with `↑` `↓` and press `Enter`; no other key decides, so a stray keystroke at launch can't lose anything.
+
+If the scene some of those words belonged to has gone since (deleted, or renamed on another computer), they're still offered. Restoring keeps them in the Trash as a file marked *recovered*, to read, copy from, or bring back with `u`. Of two drafts of one scene, the newer goes back into the scene and the older one goes to the Trash.
+
+If your words can't be kept anywhere, the desk stays open. Copy your text to another file, or make some room and save again.
+
+## When the book's folder goes away
+
+A USB stick pulled out, a network drive that drops, a folder moved while the book is open: the book stays on your desk, and you can keep writing. The bottom row says the folder isn't there, and what you write is kept on this computer meanwhile. Once the folder is back, everything is saved where it belongs.
+
+Quit before it's back, and Grimoire tells you where your words are. It offers them when you open the book again, even if the stick has another name by then.
 
 ## The Trash
 
 Deleting moves things to the **Trash** section at the bottom of the outline, and `Ctrl-Z` brings them back to where they were. Only deleting something that is already in the Trash removes it for good, and Grimoire asks first.
-
-If the scene and its recovery folder both refuse a write, the desk stays open. Copy your text to another file. You can also free space or restore folder access and save again. A tree refresh keeps your open draft until its missing scene has a recovery copy.
 
 On a phone, a local draft keeps your latest typing. The editor saves before switching scenes and when the app goes into the background. If saving fails, the scene stays open. Tap Retry save or copy your text. If a desktop version changes while you compare it, read the updated version before choosing Keep mine.
 

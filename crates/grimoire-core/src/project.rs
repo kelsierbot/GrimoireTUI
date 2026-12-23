@@ -1104,6 +1104,13 @@ impl Project {
     /// elsewhere is ever overwritten, and nothing typed here is ever dropped.
     pub fn save_dirty(&mut self) -> SaveReport {
         let mut report = SaveReport::default();
+        if !is_here(&self.root) {
+            let waits = |n: &Node| n.dirty && n.kind == Kind::Scene && !n.read_only;
+            report.waiting = (0..self.nodes.len())
+                .filter(|&i| waits(&self.nodes[i]))
+                .collect();
+            return report;
+        }
         for i in 0..self.nodes.len() {
             if !(self.nodes[i].dirty && self.nodes[i].kind == Kind::Scene) {
                 continue;
@@ -1262,11 +1269,25 @@ impl Project {
     /// it means not downloaded, not deleted; otherwise a first miss is given
     /// the benefit of the doubt (a client replacing the file, a folder
     /// renamed away and back), and only a second, confirmed by a fresh look,
-    /// makes it gone — with any unsaved words parked in the trash.
+    /// makes it gone — with any unsaved words parked in the trash. A book
+    /// that's away altogether has lost nothing: its scenes wait for it.
     fn missing_on_disk(&mut self, i: usize) -> Result<DiskChange> {
         let path = self.nodes[i].path.clone();
         if icloud_stub(&path).exists() {
             return Ok(self.mark_unavailable(i, Unavailable::icloud()));
+        }
+        if !is_here(&self.root) {
+            return Ok(DiskChange::Same);
+        }
+        // Not allowed to look, or a drive that gives no answer: that's a file
+        // that can't be read, not one that was deleted.
+        if let Err(e) = fs::metadata(&path)
+            && !matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            )
+        {
+            return Ok(self.mark_unavailable(i, Unavailable::from_io(&e)));
         }
         let n = &mut self.nodes[i];
         n.disk.missing = n.disk.missing.saturating_add(1);
@@ -1321,6 +1342,9 @@ impl Project {
     /// Has something else added or removed files or folders since the tree
     /// was read? Only names are compared — no file is opened.
     pub fn tree_is_stale(&self) -> bool {
+        if !is_here(&self.root) {
+            return false;
+        }
         let mut on_disk = std::collections::BTreeSet::new();
         for area in Area::ordered(&self.meta) {
             let path = area.path(&self.root);
@@ -2015,6 +2039,9 @@ fn has_folder(dir: &Path, name: &str) -> bool {
 /// Returns what it did, for the status line; empty when the book was already
 /// in shape.
 pub fn upgrade(root: &Path) -> Result<Vec<String>> {
+    if !is_here(root) {
+        bail!(AWAY);
+    }
     if !root.join("manuscript").is_dir() {
         return Ok(Vec::new());
     }
@@ -2190,6 +2217,11 @@ fn write_new(path: &Path, body: &str) -> Result<()> {
 pub fn create(dir: &Path, name: &str, folder: bool) -> Result<PathBuf> {
     let name = name.trim();
     let name = if name.is_empty() { "Untitled" } else { name };
+    // The folder can be missing from a book that's there. A missing book isn't
+    // made again around it.
+    if !dir.exists() && book_root(dir).is_none() {
+        bail!(AWAY);
+    }
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let prefix = format!("{:02}-", next_number(dir)?);
     let ext = if folder { "" } else { ".md" };
@@ -2374,12 +2406,40 @@ fn retitle(raw: &str, name: &str) -> Option<String> {
     done.then(|| format!("---{eol}{out}---{eol}{eol}{body}"))
 }
 
+/// Why nothing is written while [`is_here`] says no.
+pub const AWAY: &str = "the book's folder isn't there just now";
+
+/// Is the book there? It isn't when its drive was pulled out, when a network
+/// drive dropped, or when its folder was moved while it was open. What's left
+/// then is nothing, or the empty folder the drive was attached to. None of its
+/// scenes were deleted, and nothing may be made where they were: it would be
+/// hidden as soon as the drive is back, and the words in it with it.
+pub fn is_here(root: &Path) -> bool {
+    fs::read_dir(root).is_ok_and(|mut entries| {
+        entries.any(|e| e.is_ok_and(|e| !e.file_name().as_encoded_bytes().starts_with(b".")))
+    })
+}
+
+/// A folder of Grimoire's own in the book, made if it's needed:
+/// `.grimoire/<name>`, or `.grimoire` itself for "". Never made for a book
+/// that isn't there.
+pub(crate) fn own_dir(root: &Path, name: &str) -> Result<PathBuf> {
+    if !is_here(root) {
+        bail!(AWAY);
+    }
+    let mut dir = root.join(".grimoire");
+    if !name.is_empty() {
+        dir.push(name);
+    }
+    fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    Ok(dir)
+}
+
 /// Move something out of the tree rather than destroying it. `.grimoire/` is
 /// gitignored, so the trash never reaches a commit — and with no undo in the
 /// editor yet, a delete key must not be the last word. Returns where it went.
 pub fn trash(root: &Path, path: &Path) -> Result<PathBuf> {
-    let dir = root.join(".grimoire/trash");
-    fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let dir = own_dir(root, "trash")?;
     let name = path
         .file_name()
         .context("there is nothing there to delete")?
@@ -2490,6 +2550,9 @@ pub fn restore(root: &Path, trashed: &Path) -> Result<PathBuf> {
 /// it was: a scene taken out of a deleted chapter whose folder is gone goes to
 /// the top of the manuscript (or notes) instead, and the note says so.
 pub fn restore_with_note(root: &Path, trashed: &Path) -> Result<(PathBuf, Option<String>)> {
+    if !is_here(root) {
+        bail!(AWAY);
+    }
     let top = trashed.parent() == Some(trash_dir(root).as_path());
     let name = trashed
         .file_name()
@@ -3106,9 +3169,7 @@ const MOVING: &str = ".grimoire-moving-";
 /// Hold the book's outline: one window changes it at a time. `None` on a drive
 /// that has no locks, as some network drives don't; the change goes ahead.
 fn outline_lock(root: &Path) -> Result<Option<fs::File>> {
-    let dir = root.join(".grimoire");
-    fs::create_dir_all(&dir)?;
-    let path = dir.join("outline.lock");
+    let path = own_dir(root, "")?.join("outline.lock");
     let file = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -4226,6 +4287,7 @@ mod tests {
     #[test]
     fn a_scene_comes_back_when_another_program_has_the_old_number() {
         let d = temp_dir("stranded-number");
+        fs::create_dir(d.join("manuscript")).unwrap();
         fs::write(d.join(".grimoire-moving-0-1-01-Gone.md"), "my words").unwrap();
         assert_eq!(restore_stranded(&d), [d.join("01-Gone.md")]);
         assert_eq!(
@@ -4239,6 +4301,7 @@ mod tests {
     #[test]
     fn a_scene_from_a_computer_with_another_name_comes_back_after_a_day() {
         let d = temp_dir("stranded-renamed");
+        fs::create_dir(d.join("manuscript")).unwrap();
         let hidden = d.join(".grimoire-moving-0-1~AIR_AT_HOME-01-Gone.md");
         fs::write(&hidden, "my words").unwrap();
         let hours =
@@ -4620,6 +4683,7 @@ mod tests {
     #[test]
     fn the_first_item_in_a_new_folder_is_number_one() {
         let d = temp_dir("empty");
+        fs::create_dir(d.join("manuscript")).unwrap();
         let p = create(&d.join("new-chapter"), "Opening", false).unwrap();
         assert_eq!(p.file_name().unwrap(), "01-Opening.md");
         fs::remove_dir_all(&d).unwrap();

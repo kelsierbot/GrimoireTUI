@@ -201,6 +201,7 @@ fn twins_already_on_disk_both_load_and_are_flagged() {
 #[test]
 fn a_scene_a_mac_spelled_in_decomposed_form_keeps_its_history() {
     let d = temp("nfd");
+    fs::create_dir(d.join("manuscript")).unwrap();
     let composed = d.join("01-Ros\u{e9}.md");
     let decomposed = d.join("01-Rose\u{301}.md");
     // History written on Linux under the composed spelling…

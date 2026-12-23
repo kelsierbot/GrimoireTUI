@@ -354,7 +354,12 @@ fn main() -> Result<()> {
     }));
     drop(modes);
     match res {
-        Ok(Ok(())) => Ok(()),
+        Ok(Ok(())) => {
+            if let Some(words) = app.parting_words() {
+                println!("{words}");
+            }
+            Ok(())
+        }
         other => {
             let kept = app.rescue();
             let recovery = if kept {

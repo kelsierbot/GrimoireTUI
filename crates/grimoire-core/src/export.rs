@@ -188,6 +188,9 @@ pub fn export(p: &Project, opts: &ExportOptions) -> Result<Exported> {
     if book.pieces.is_empty() {
         bail!("there's nothing written to export yet");
     }
+    if !crate::project::is_here(&p.root) {
+        bail!(crate::project::AWAY);
+    }
     let dir = p.root.join("exports");
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let stem = format!(

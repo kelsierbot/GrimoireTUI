@@ -64,9 +64,7 @@ pub fn record(root: &Path, day: Day) -> Result<()> {
     lines.insert(after, line.as_bytes());
     let mut text = lines.join(&b'\n');
     text.push(b'\n');
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+    crate::project::own_dir(root, "")?;
     crate::atomic::write(&file, &text)
 }
 
@@ -232,6 +230,7 @@ mod tests {
     fn a_day_is_replaced_not_repeated_and_read_back_in_order() {
         let root = std::env::temp_dir().join(format!("grimoire-days-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("manuscript")).unwrap();
         record(&root, day("2026-09-27", 1200, 300)).unwrap();
         record(&root, day("2026-09-25", 900, 900)).unwrap();
         record(&root, day("2026-09-27", 1500, 600)).unwrap();
@@ -248,6 +247,7 @@ mod tests {
     fn writing_a_day_down_keeps_every_line_it_cant_read() {
         let root = std::env::temp_dir().join(format!("grimoire-days-odd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("manuscript")).unwrap();
         std::fs::create_dir_all(root.join(".grimoire")).unwrap();
         let odd = b"2026-09-20 900 900\ncaf\xe9 >>> mine\n2026-09-21 1200 300\n";
         std::fs::write(path(&root), odd).unwrap();
