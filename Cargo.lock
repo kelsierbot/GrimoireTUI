@@ -842,6 +842,7 @@ dependencies = [
  "spellbook",
  "toml",
  "unicode-normalization",
+ "unicode-segmentation",
  "unicode-width",
  "windows-sys 0.61.2",
  "zip",
