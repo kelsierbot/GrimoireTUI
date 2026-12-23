@@ -46,6 +46,8 @@ Your books open just as they were, and the keys you know still work.
   look and your author details. No file to edit.
 - **Writing sessions** can bring back a single scene, even one that was
   renamed, moved or deleted since.
+- **F8** finds the misspelt word you've just written past, and pressing it
+  again goes on to the next one. It used to offer the same word forever.
 
 ### Your words are safer
 

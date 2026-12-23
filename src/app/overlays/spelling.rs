@@ -113,7 +113,7 @@ impl App {
                 if let Overlay::Spelling { line, end, .. } = self.overlay {
                     self.overlay = Overlay::None;
                     self.editor.place(line, end);
-                    self.spelling();
+                    self.next_spelling();
                 }
             }
             Key::Esc => self.overlay = Overlay::None,

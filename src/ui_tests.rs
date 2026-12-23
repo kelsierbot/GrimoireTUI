@@ -1009,6 +1009,36 @@ fn spelling_desk(tag: &str, body: &str) -> Desk {
     d
 }
 
+/// The end of a paragraph is where a writer presses it, and the word is in
+/// that paragraph, behind the caret.
+#[test]
+fn f8_finds_a_misspelling_behind_the_caret() {
+    let mut d = spelling_desk("f8-behind", "It was darkk outside.\nThe wnd was cold.");
+    d.app.focus = Focus::Editor;
+    d.app.editor.cy = d.app.editor.lines.len() - 1;
+    d.app.editor.cx = d.app.editor.lines[d.app.editor.cy].chars().count();
+    // Around the end of the scene, and again for as long as somebody asks.
+    let mut found = Vec::new();
+    for _ in 0..4 {
+        d.key(KeyCode::F(8));
+        let Overlay::Spelling { word, .. } = &d.app.overlay else {
+            panic!("nothing offered, and it said {:?}", d.app.msg);
+        };
+        found.push(word.clone());
+    }
+    assert_eq!(found, ["darkk", "wnd", "darkk", "wnd"]);
+    // The only one, in the paragraph the caret is in.
+    let mut d = spelling_desk("f8-only", "It was darkk outside.");
+    d.app.focus = Focus::Editor;
+    d.app.editor.cx = "It was darkk outside.".chars().count();
+    d.key(KeyCode::F(8));
+    assert!(
+        matches!(&d.app.overlay, Overlay::Spelling { word, .. } if word == "darkk"),
+        "it said {:?}",
+        d.app.msg
+    );
+}
+
 /// Where `needle` is on screen, (x, y), searching right of the tree.
 fn at(d: &Desk, needle: &str) -> (u16, u16) {
     for (y, r) in d.rows().iter().enumerate() {
