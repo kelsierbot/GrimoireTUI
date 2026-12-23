@@ -331,7 +331,7 @@ pub fn pending_label(root: &Path, now: DateTime<Local>) -> Result<Option<String>
     let index = ScratchIndex::copy_of(root)?;
     stage_all(root, Some(index.path()))?;
     let tally = staged_tally(root, Some(index.path()))?;
-    Ok(tally.map(|t| label(now.naive_local(), &t, &part_noun(root))))
+    Ok(tally.map(|t| label(now.naive_local(), &t, &part_noun(root), &title_in(root))))
 }
 
 /// Save the session: stage everything `.gitignore` allows, commit it under the
@@ -343,7 +343,10 @@ pub fn commit_session(root: &Path, now: DateTime<Local>) -> Result<Option<String
     let Some(tally) = staged_tally(root, None)? else {
         return Ok(None);
     };
-    commit(root, &label(now.naive_local(), &tally, &part_noun(root)))?;
+    commit(
+        root,
+        &label(now.naive_local(), &tally, &part_noun(root), &title_in(root)),
+    )?;
     Ok(Some(git(root, ["rev-parse", "--short", "HEAD"]).text()?))
 }
 
@@ -904,11 +907,22 @@ impl Tally {
     }
 }
 
+/// What the outline calls something at the top of the manuscript.
+fn title_in(root: &Path) -> impl Fn(&str) -> String {
+    let manuscript = root.join("manuscript");
+    move |name| crate::titles::of(&manuscript.join(name))
+}
+
 /// "Tuesday evening · Act Two · 1,240 words".
-fn label(when: NaiveDateTime, tally: &Tally, part_noun: &str) -> String {
+fn label(
+    when: NaiveDateTime,
+    tally: &Tally,
+    part_noun: &str,
+    title: &dyn Fn(&str) -> String,
+) -> String {
     let mut parts = vec![when_phrase(when)];
     if !tally.acts.is_empty() {
-        let titles: Vec<String> = tally.acts.iter().map(|a| display_title(a)).collect();
+        let titles: Vec<String> = tally.acts.iter().map(|a| title(a)).collect();
         parts.push(match titles.as_slice() {
             [one] => one.clone(),
             [a, b] => format!("{a} and {b}"),
@@ -985,59 +999,6 @@ fn body_words(raw: &str) -> usize {
         None => s,
     };
     crate::notes::count_words(body)
-}
-
-/// `01-Act-One` -> `Act One`. The same rule as the tree's titles in
-/// `project.rs`, which a folder name has no frontmatter to override.
-fn display_title(name: &str) -> String {
-    let stem = Path::new(name)
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let stripped = stem
-        .char_indices()
-        .find(|(_, c)| !c.is_ascii_digit() && *c != '-' && *c != '_' && *c != ' ')
-        .map(|(i, _)| &stem[i..])
-        .unwrap_or(&stem);
-    let words: Vec<String> = stripped
-        .split(['-', '_', ' '])
-        .filter(|w| !w.is_empty())
-        .map(|w| {
-            let mut c = w.chars();
-            match c.next() {
-                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect();
-    rejoin_numbers(&words)
-}
-
-/// "Twenty Seven" -> "Twenty-Seven", as in `project.rs`.
-fn rejoin_numbers(words: &[String]) -> String {
-    const TENS: [&str; 8] = [
-        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-    ];
-    const UNITS: [&str; 9] = [
-        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-    ];
-    let mut out: Vec<String> = Vec::with_capacity(words.len());
-    let mut i = 0;
-    while i < words.len() {
-        let w = words[i].to_lowercase();
-        let next = words.get(i + 1).map(|n| n.to_lowercase());
-        match next {
-            Some(n) if TENS.contains(&w.as_str()) && UNITS.contains(&n.as_str()) => {
-                out.push(format!("{}-{}", words[i], words[i + 1]));
-                i += 2;
-            }
-            _ => {
-                out.push(words[i].clone());
-                i += 1;
-            }
-        }
-    }
-    out.join(" ")
 }
 
 // ---------------------------------------------------------------------------
@@ -1774,6 +1735,12 @@ mod tests {
             .lines()
             .map(String::from)
             .collect()
+    }
+
+    fn label(when: NaiveDateTime, tally: &Tally, part_noun: &str) -> String {
+        super::label(when, tally, part_noun, &|n| {
+            crate::titles::of_file(Path::new(n))
+        })
     }
 
     fn tally(acts: &[&str], notes: bool, before: usize, after: usize) -> Tally {

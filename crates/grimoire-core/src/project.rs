@@ -18,6 +18,7 @@
 use crate::novel_toml::{self, Setting};
 use crate::submission::{Choice, Contact, Manuscript};
 use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
+use crate::walk::Trail;
 use crate::{atomic, names};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
@@ -730,6 +731,7 @@ impl Project {
         // inflating the wordcount. The trash is last,
         // and folded: what's been deleted is still on screen, so nothing ever
         // simply disappears, but it counts for nothing and compiles into nothing.
+        let mut trail = Trail::from(root);
         for area in Area::ordered(&p.meta) {
             let path = area.path(root);
             if area == Area::Format {
@@ -739,7 +741,7 @@ impl Project {
                 }
                 continue;
             }
-            if !path.is_dir() {
+            if !path.is_dir() || !trail.enter(&path) {
                 continue;
             }
             let idx = p.push(Node {
@@ -766,7 +768,8 @@ impl Project {
                 copy_of: None,
                 disk: DiskState::default(),
             });
-            let kids = p.scan(idx, &path, 1, area);
+            let kids = p.scan(idx, &path, 1, area, &mut trail);
+            trail.leave();
             p.nodes[idx].children = kids;
             p.roots.push(idx);
         }
@@ -826,7 +829,14 @@ impl Project {
     /// that can't be read becomes a row that says so rather than stopping the
     /// book opening: an online-only file with no connection is a normal thing
     /// to have in a synced book.
-    fn scan(&mut self, at: usize, dir: &Path, depth: usize, area: Area) -> Vec<usize> {
+    fn scan(
+        &mut self,
+        at: usize,
+        dir: &Path,
+        depth: usize,
+        area: Area,
+        trail: &mut Trail,
+    ) -> Vec<usize> {
         let rd = match fs::read_dir(dir) {
             Ok(rd) => rd,
             Err(e) => {
@@ -875,10 +885,13 @@ impl Project {
             if stub {
                 out.push(self.placeholder(&path, depth, area, Unavailable::icloud(), None));
             } else if path.is_dir() {
+                if !trail.enter(&path) {
+                    continue;
+                }
                 let idx = self.push(Node {
                     kind: Kind::Container,
                     area,
-                    title: display_title(&path, None),
+                    title: crate::titles::of_folder(&path),
                     path: path.clone(),
                     depth,
                     // A novel tree is small. Start it open; collapsing is a
@@ -903,7 +916,8 @@ impl Project {
                     copy_of: None,
                     disk: DiskState::default(),
                 });
-                let kids = self.scan(idx, &path, depth + 1, area);
+                let kids = self.scan(idx, &path, depth + 1, area, trail);
+                trail.leave();
                 self.nodes[idx].children = kids;
                 out.push(idx);
             } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
@@ -1346,6 +1360,7 @@ impl Project {
             return false;
         }
         let mut on_disk = std::collections::BTreeSet::new();
+        let mut trail = Trail::from(&self.root);
         for area in Area::ordered(&self.meta) {
             let path = area.path(&self.root);
             if area == Area::Format {
@@ -1354,9 +1369,10 @@ impl Project {
                 }
                 continue;
             }
-            if path.is_dir() {
+            if path.is_dir() && trail.enter(&path) {
                 on_disk.insert(path.clone());
-                list_tree(&path, &mut on_disk);
+                list_tree(&path, &mut on_disk, &mut trail);
+                trail.leave();
             }
         }
         let in_tree: std::collections::BTreeSet<PathBuf> =
@@ -1371,7 +1387,7 @@ impl Project {
 
 /// Every folder and `.md` file under `dir`, as [`Project::load`] would read
 /// them (hidden names skipped).
-fn list_tree(dir: &Path, out: &mut std::collections::BTreeSet<PathBuf>) {
+fn list_tree(dir: &Path, out: &mut std::collections::BTreeSet<PathBuf>, trail: &mut Trail) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         if let Some(real) = icloud_stub_for(&e.path()) {
@@ -1385,8 +1401,11 @@ fn list_tree(dir: &Path, out: &mut std::collections::BTreeSet<PathBuf>) {
         }
         let path = e.path();
         if path.is_dir() {
-            out.insert(path.clone());
-            list_tree(&path, out);
+            if trail.enter(&path) {
+                out.insert(path.clone());
+                list_tree(&path, out, trail);
+                trail.leave();
+            }
         } else if path.extension().and_then(|s| s.to_str()) == Some("md") {
             out.insert(path);
         }
@@ -1634,36 +1653,23 @@ fn display_title(path: &Path, front: Option<&str>) -> String {
     {
         return t;
     }
-    let stem = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
+    crate::titles::of_file(path)
+}
 
-    let stripped = stem
-        .char_indices()
-        .find(|(_, c)| !c.is_ascii_digit() && *c != '-' && *c != '_' && *c != ' ')
-        .map(|(i, _)| &stem[i..])
-        .unwrap_or(&stem);
-
-    let words: Vec<String> = stripped
-        .split(['-', '_', ' '])
-        .filter(|w| !w.is_empty())
-        .map(|w| {
-            let mut c = w.chars();
-            match c.next() {
-                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect();
-    rejoin_numbers(&words)
+/// `word` with its first letter as a capital.
+pub(crate) fn capital(word: &str) -> String {
+    let mut c = word.chars();
+    match c.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
 }
 
 /// A dash is a word separator on disk, so "Chapter Twenty-Seven" comes back as
 /// three words. Only one pairing is ever meant as a hyphen — a tens word
 /// followed by a units word — so put that one back and leave everything else
 /// alone. "The Archive" stays two words; "Chapter Twenty-Seven" stays hyphenated.
-fn rejoin_numbers(words: &[String]) -> String {
+pub(crate) fn rejoin_numbers(words: &[String]) -> String {
     const TENS: [&str; 8] = [
         "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
     ];
@@ -1879,7 +1885,10 @@ pub fn scaffold_with(root: &Path, title: Option<&str>, shape: &Shape) -> Result<
 
     let title = title
         .map(str::to_string)
-        .or_else(|| root.file_name().map(|s| display_title(Path::new(s), None)))
+        .or_else(|| {
+            root.file_name()
+                .map(|s| crate::titles::spoken(&s.to_string_lossy()))
+        })
         .unwrap_or_else(|| "Untitled".into());
     // A TOML string, escaped as TOML wants (a `\` in a title would otherwise
     // leave a novel.toml that can't be read).
@@ -1909,7 +1918,10 @@ pub fn scaffold_with(root: &Path, title: Option<&str>, shape: &Shape) -> Result<
         let part_dir = match &part.title {
             Some(t) => {
                 place += 1;
-                folder(&manuscript, place, t, "")
+                let dir = folder(&manuscript, place, t, "");
+                fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+                crate::titles::keep(&dir, t);
+                dir
             }
             None => manuscript.clone(),
         };
@@ -1923,6 +1935,7 @@ pub fn scaffold_with(root: &Path, title: Option<&str>, shape: &Shape) -> Result<
             let ch_dir = folder(&part_dir, n, &chapter.title, "");
             fs::create_dir_all(&ch_dir)
                 .with_context(|| format!("creating {}", ch_dir.display()))?;
+            crate::titles::keep(&ch_dir, &chapter.title);
             for (i, scene) in chapter.scenes.iter().enumerate() {
                 let path = folder(&ch_dir, i + 1, &scene.title, ".md");
                 let target = scene
@@ -2027,7 +2040,8 @@ fn add_sections(root: &Path, fresh: bool) -> Result<Vec<String>> {
 fn has_folder(dir: &Path, name: &str) -> bool {
     fs::read_dir(dir).is_ok_and(|rd| {
         rd.flatten()
-            .any(|e| e.path().is_dir() && display_title(&e.path(), None).eq_ignore_ascii_case(name))
+            .map(|e| e.path())
+            .any(|p| p.is_dir() && crate::titles::of_folder(&p).eq_ignore_ascii_case(name))
     })
 }
 
@@ -2051,7 +2065,7 @@ pub fn upgrade(root: &Path) -> Result<Vec<String>> {
     // Out of the notebook, into sections.
     let notes = Area::Notes.path(root);
     for dir in tree_entries(&notes).into_iter().filter(|p| p.is_dir()) {
-        let area = match display_title(&dir, None).to_lowercase().as_str() {
+        let area = match crate::titles::of_folder(&dir).to_lowercase().as_str() {
             "characters" => Area::Characters,
             "places" => Area::Places,
             "research" => Area::Research,
@@ -2232,6 +2246,7 @@ pub fn create(dir: &Path, name: &str, folder: bool) -> Result<PathBuf> {
     let path = dir.join(&file);
     if folder {
         fs::create_dir(&path).with_context(|| format!("creating {}", path.display()))?;
+        crate::titles::keep(&path, name);
         return Ok(path);
     }
     if path.exists() {
@@ -2326,6 +2341,11 @@ pub fn rename_with_dictionary(
             sync::copies_of(path)
         };
         fs::rename(path, &target).with_context(|| format!("renaming {}", path.display()))?;
+        // A USB stick on Linux says yes to a change of capitals alone and
+        // keeps the old ones: it takes them by way of another name.
+        if crate::names::listed(path) && !crate::names::listed(&target) {
+            rename_all(&[(path.to_path_buf(), target.clone())])?;
+        }
         renamed.push((path.to_path_buf(), target.clone()));
         // Its conflict copies follow it under the new name.
         let new_stem = target
@@ -2338,6 +2358,9 @@ pub fn rename_with_dictionary(
                 renamed.push((copy, to));
             }
         }
+    }
+    if folder {
+        crate::titles::keep(&target, name);
     }
     // A file that isn't UTF-8 keeps its bytes: renamed, never rewritten.
     if !folder
@@ -2564,18 +2587,13 @@ pub fn restore_with_note(root: &Path, trashed: &Path) -> Result<(PathBuf, Option
     // same second.
     // Only things at the top of the Trash wear a stamp; what's inside a
     // deleted folder keeps its own name.
-    let digits = |h: &str| !h.is_empty() && h.chars().all(|c| c.is_ascii_digit());
-    let after_stamp = match name.split_once('-') {
-        Some((h, t)) if top && h.len() >= 9 && digits(h) => t,
-        _ => name.as_str(),
+    let original_name = if top {
+        crate::titles::without_stamp(&name)
+    } else {
+        name.as_str()
     };
-    let original_name = match after_stamp.split_once('-') {
-        Some((h, t)) if top && h.len() == 1 && digits(h) => t,
-        _ => after_stamp,
-    }
-    .to_string();
     let mut wanted =
-        trashed_from(root, trashed).unwrap_or_else(|| root.join("manuscript").join(&original_name));
+        trashed_from(root, trashed).unwrap_or_else(|| root.join("manuscript").join(original_name));
     let mut note = None;
     // From inside a deleted folder whose old home is gone: rather than
     // building a folder nobody asked for, the top of its section, in view.
@@ -2587,7 +2605,7 @@ pub fn restore_with_note(root: &Path, trashed: &Path) -> Result<(PathBuf, Option
             .map(|c| c.as_os_str().to_string_lossy().to_string())
             .filter(|s| root.join(s).is_dir() && !s.starts_with('.'))
             .unwrap_or_else(|| "manuscript".into());
-        wanted = root.join(&section).join(&original_name);
+        wanted = root.join(&section).join(original_name);
         note = Some(format!(
             "its old folder is gone, so it's at the top of {section} now"
         ));
@@ -2730,19 +2748,19 @@ fn with_copies(renames: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
 
 /// `07-Low-Tide.md` → (7, 2, "Low-Tide.md").
 fn split_number(path: &Path) -> Option<(usize, usize, String)> {
-    let name = path.file_name()?.to_string_lossy().to_string();
-    let digits: String = name.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    let rest = name[digits.len()..]
-        .trim_start_matches(['-', '_', ' '])
-        .to_string();
-    Some((digits.parse().ok()?, digits.len(), rest))
+    let name = path.file_name()?.to_string_lossy();
+    let (number, width, rest) = crate::titles::order_number(&name)?;
+    Some((number, width, rest.to_string()))
 }
 
 fn numbered_name(n: usize, width: usize, rest: &str) -> String {
-    format!("{n:0width$}-{rest}")
+    // `12.md` has no name but its number.
+    let dash = if rest.is_empty() || rest == ".md" {
+        ""
+    } else {
+        "-"
+    };
+    format!("{n:0width$}{dash}{rest}")
 }
 
 /// Move a scene or folder one place up or down. Within its folder it swaps
@@ -3120,7 +3138,7 @@ pub fn settle_compared(
 }
 
 /// The `title:` in a file's frontmatter, if it has one.
-fn front_title(raw: &str) -> Option<String> {
+pub(crate) fn front_title(raw: &str) -> Option<String> {
     let (front, _) = split_frontmatter(raw);
     front.as_deref().and_then(|f| front_get(f, "title"))
 }
@@ -3567,8 +3585,7 @@ pub fn icloud_stub(path: &Path) -> PathBuf {
 /// The `1` in `01-the-archive.md`, which is what orders the tree.
 pub fn leading_number(path: &Path) -> Option<usize> {
     let name = path.file_name()?.to_string_lossy();
-    let digits: String = name.chars().take_while(|c| c.is_ascii_digit()).collect();
-    digits.parse().ok()
+    crate::titles::order_number(&name).map(|(number, ..)| number)
 }
 
 #[cfg(test)]
@@ -3677,6 +3694,56 @@ mod tests {
         );
         assert!(scene.exists() && last.exists());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_date_or_a_year_in_a_name_is_not_its_place() {
+        let d = temp_dir("dated");
+        let notes = d.join("notes");
+        fs::create_dir_all(d.join("manuscript")).unwrap();
+        fs::create_dir_all(&notes).unwrap();
+        for name in ["01-Wren.md", "1984 notes.md", "2024-12-24 Diary.md"] {
+            fs::write(notes.join(name), "words\n").unwrap();
+        }
+        let listed = || -> Vec<(String, String)> {
+            let p = Project::load(&d).unwrap();
+            p.nodes
+                .iter()
+                .filter(|n| n.area == Area::Notes && n.kind == Kind::Scene)
+                .map(|n| {
+                    let name = n.path.file_name().unwrap().to_string_lossy().to_string();
+                    (name, n.title.clone())
+                })
+                .collect()
+        };
+        let row = |name: &str, title: &str| (name.to_string(), title.to_string());
+        assert_eq!(
+            listed(),
+            [
+                row("01-Wren.md", "Wren"),
+                row("1984 notes.md", "1984 Notes"),
+                row("2024-12-24 Diary.md", "2024-12-24 Diary"),
+            ]
+        );
+        // A new note goes after note 1, not after note 2024.
+        let new = create(&notes, "Ash", false).unwrap();
+        assert_eq!(new.file_name().unwrap(), "02-Ash.md");
+        // A move numbers the folder, and every date is still there.
+        move_item(&d, &notes.join("2024-12-24 Diary.md"), true).unwrap();
+        assert_eq!(
+            listed(),
+            [
+                row("01-Wren.md", "Wren"),
+                row("02-Ash.md", "Ash"),
+                row("03-2024-12-24 Diary.md", "2024-12-24 Diary"),
+                row("04-1984 notes.md", "1984 Notes"),
+            ]
+        );
+        // A new name takes the whole old one's place, date and all.
+        fs::write(notes.join("2025-01-02.md"), "words\n").unwrap();
+        let to = rename(&notes.join("2025-01-02.md"), "New Year").unwrap();
+        assert_eq!(to.file_name().unwrap(), "New-Year.md");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

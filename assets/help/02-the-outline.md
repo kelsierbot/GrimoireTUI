@@ -62,4 +62,4 @@ Link updates stay inside the book and skip linked folders and files. If another 
 
 When the manuscript is empty, select Manuscript in the outline and press `n` to create its first scene.
 
-A scene title keeps the quotation marks you type when you create, rename or import it. If a folder has run out of numbers, give its files smaller number prefixes before creating or moving another scene there.
+The title of a part, a chapter or a scene stays exactly as you type it when you create, rename or import it, with its colons, question marks and quotation marks. If a folder has run out of numbers, give its files smaller number prefixes before creating or moving another scene there.

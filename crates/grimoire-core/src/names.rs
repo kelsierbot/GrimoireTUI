@@ -28,18 +28,31 @@ const RESERVED: [&str; 22] = [
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
-/// The words of a title as a file name: letters, digits and apostrophes in
-/// Unicode's composed form (NFC), joined by dashes. Everything any client
+/// The words of a title as a file name: letters with their signs, digits and
+/// apostrophes in Unicode's composed form (NFC), joined by dashes. A curly
+/// apostrophe becomes a straight one. Everything any client
 /// forbids — `\ / : * ? " < > |`, control characters, leading or trailing
 /// dots and spaces — is a separator, so it never reaches the disk. Characters
 /// beyond the Basic Multilingual Plane are dropped (Box won't store them), a
 /// name Windows reserves gets `-note` after it, and a long title is cut at a
 /// word to [`STEM_MAX`].
 pub fn stem(title: &str) -> String {
-    let composed: String = title.nfc().collect();
+    let composed: String = title
+        .nfc()
+        // The joiners inside a word of Persian or Hindi: nobody sees them, so
+        // they stay out of the name, but they don't end the word.
+        .filter(|c| !matches!(c, '\u{200C}' | '\u{200D}'))
+        .map(|c| match c {
+            '\u{2019}' | '\u{02BC}' => '\'',
+            c => c,
+        })
+        .collect();
+    let part_of_a_word =
+        |c: char| (c.is_alphanumeric() || c == '\'' || is_combining_mark(c)) && c <= '\u{FFFF}';
     let words: Vec<&str> = composed
-        .split(|c: char| !(c.is_alphanumeric() || c == '\'') || c > '\u{FFFF}')
-        .filter(|w| !w.is_empty())
+        .split(|c: char| !part_of_a_word(c))
+        // A sign with no letter to stand on isn't a word.
+        .filter(|w| w.chars().any(char::is_alphanumeric))
         .collect();
     if words.is_empty() {
         return "untitled".into();
@@ -58,8 +71,6 @@ pub fn is_reserved(name: &str) -> bool {
     RESERVED.iter().any(|r| r.eq_ignore_ascii_case(base))
 }
 
-/// At most `max` bytes of `s`, on a character boundary, at the last dash in
-/// the second half if there is one, so a word isn't cut in two.
 /// The longest file name nearly every disk takes, in bytes, and the longest
 /// that every disk takes (an encrypted home on Linux is the tight one).
 const ROOM: [usize; 2] = [255, 143];
@@ -86,6 +97,8 @@ pub(crate) fn squeezed<T>(
     }
 }
 
+/// At most `max` bytes of `s`, on a character boundary, at the last dash in
+/// the second half if there is one, so a word isn't cut in two.
 pub(crate) fn cut(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
@@ -164,8 +177,67 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     }
     #[cfg(not(unix))]
     {
-        matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+        if matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y) {
+            return true;
+        }
+        // A RAM disk, or a cloud's own drive letter, may not know a file's
+        // real name, or give back the one it was asked for.
+        #[cfg(windows)]
+        if matches!((file_number(a), file_number(b)), (Some(x), Some(y)) if x == y) {
+            return true;
+        }
+        false
     }
+}
+
+/// What tells one file or folder of a Windows drive from every other: its
+/// drive, its number there, its length and when it was made and written.
+/// `None` when the drive gives files no number, so two of them never look like
+/// one.
+#[cfg(windows)]
+fn file_number(path: &Path) -> Option<[u64; 5]> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, GetFileInformationByHandle,
+    };
+    // Asks for no right to the contents, and opens a folder too.
+    let file = fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .ok()?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return None;
+    }
+    let whole = |high: u32, low: u32| u64::from(high) << 32 | u64::from(low);
+    let number = whole(info.nFileIndexHigh, info.nFileIndexLow);
+    (number != 0).then(|| {
+        [
+            u64::from(info.dwVolumeSerialNumber),
+            number,
+            whole(info.nFileSizeHigh, info.nFileSizeLow),
+            whole(
+                info.ftCreationTime.dwHighDateTime,
+                info.ftCreationTime.dwLowDateTime,
+            ),
+            whole(
+                info.ftLastWriteTime.dwHighDateTime,
+                info.ftLastWriteTime.dwLowDateTime,
+            ),
+        ]
+    })
+}
+
+/// Whether its folder lists `path` under exactly this name. A disk that sees
+/// no difference between capitals also opens it under others.
+pub(crate) fn listed(path: &Path) -> bool {
+    path.parent()
+        .and_then(|dir| fs::read_dir(dir).ok())
+        .is_some_and(|all| {
+            all.flatten()
+                .any(|e| Some(e.file_name().as_os_str()) == path.file_name())
+        })
 }
 
 /// Two paths that name the same thing once both are in composed form. A Mac
@@ -214,6 +286,21 @@ mod tests {
         assert_eq!(stem("  Wren's letter  "), "Wren's-letter");
         assert_eq!(stem("tab\there\u{7}bell"), "tab-here-bell");
         assert_eq!(stem("???"), "untitled");
+    }
+
+    #[test]
+    fn a_word_stays_one_word_in_every_writing() {
+        assert_eq!(stem("The King\u{2019}s Speech"), "The-King's-Speech");
+        assert_eq!(stem("the Hawai\u{02BC}i trip"), "the-Hawai'i-trip");
+        // Vowel and tone signs belong to the letter before them.
+        assert_eq!(stem("हिन्दी की कहानी"), "हिन्दी-की-कहानी");
+        assert_eq!(stem("ตอนที่ น้ำตก"), "ตอนที่-น้ำตก");
+        assert_eq!(stem("שָׁלוֹם"), "שָׁלוֹם".nfc().collect::<String>());
+        // The joiner nobody sees goes, and the word stays whole.
+        assert_eq!(stem("می\u{200C}خواهم"), "میخواهم");
+        // A sign with no letter isn't a word.
+        assert_eq!(stem("a \u{301} b"), "a-b");
+        assert_eq!(stem("\u{301}"), "untitled");
     }
 
     #[test]

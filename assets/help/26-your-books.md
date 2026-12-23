@@ -31,6 +31,8 @@ A copy is a single `.zip` named for the book and the day, like `The Long Night 2
 
 **To open a copy**, on this computer or any other: *Esc › Open another book… › A book in another folder…* and type or drop in the `.zip`, or run `grimoire "The Long Night 2026-11-16.zip"`. It's unpacked into your books folder as a book of its own and opened. The copy itself stays as it was, and nothing already in your books folder is touched: a second book of the same name gets a number.
 
+If a folder in your book is a link to a folder somewhere else, its chapters and notes are in the copy too.
+
 A copy is an ordinary zip, too. Unpack it by hand and the book's folder is inside, readable without Grimoire.
 
 ## Starting a new book

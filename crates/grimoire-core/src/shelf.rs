@@ -12,6 +12,7 @@
 //!   book of its own, never over anything, and the copy is left as it was;
 //! - a book kept somewhere else can be **moved** into the books folder.
 
+use crate::walk::Trail;
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::io::{Read, Write};
@@ -109,7 +110,12 @@ pub struct Facts {
 /// the book with `/` between folders). Grimoire's own leftovers that a copy
 /// has no use for are left out. Recovery drafts and empty folders travel with the book.
 fn files_of(root: &Path) -> Result<Vec<(PathBuf, String)>> {
-    fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<()> {
+    fn walk(
+        root: &Path,
+        dir: &Path,
+        out: &mut Vec<(PathBuf, String)>,
+        trail: &mut Trail,
+    ) -> Result<()> {
         let mut entries: Vec<_> = fs::read_dir(dir)
             .with_context(|| format!("reading {}", dir.display()))?
             .collect::<std::io::Result<Vec<_>>>()?;
@@ -125,12 +131,22 @@ fn files_of(root: &Path) -> Result<Vec<(PathBuf, String)>> {
             if name.ends_with(".tmp") || name == ".DS_Store" {
                 continue;
             }
-            // A link is followed only to a file: a folder linked from
-            // somewhere else isn't part of the book.
-            let kind = e.file_type()?;
-            if kind.is_dir() {
-                out.push((path.clone(), format!("{}/", inside.join("/"))));
-                walk(root, &path, out)?;
+            let folder = path.is_dir();
+            // A folder that's linked into the book is in its outline, so what
+            // the outline shows of it is in the copy. The rest of that folder
+            // is somebody else's: a photo library, another app's files.
+            let linked = trail.behind_a_link();
+            if linked && !folder && !name.ends_with(".md") && name != crate::titles::FILE
+                || linked && folder && name.starts_with('.')
+            {
+                continue;
+            }
+            if folder {
+                if trail.enter(&path) {
+                    out.push((path.clone(), format!("{}/", inside.join("/"))));
+                    walk(root, &path, out, trail)?;
+                    trail.leave();
+                }
             } else if path.is_file() {
                 out.push((path, inside.join("/")));
             }
@@ -138,7 +154,7 @@ fn files_of(root: &Path) -> Result<Vec<(PathBuf, String)>> {
         Ok(())
     }
     let mut out = Vec::new();
-    walk(root, root, &mut out)?;
+    walk(root, root, &mut out, &mut Trail::from(root))?;
     Ok(out)
 }
 
@@ -155,9 +171,24 @@ pub fn facts(root: &Path) -> Facts {
     f
 }
 
+/// The room for the book's name in the name of a copy. A date, a number and
+/// `.zip` come after it, and some disks take 143 bytes in all.
+const NAME_MAX: usize = 110;
+
 /// A name for the book that's safe in a file name anywhere, and still reads
 /// as its title.
 fn file_name_for(title: &str, root: &Path) -> String {
+    let name = safe_name(title, root);
+    let mut short = crate::names::cut(&name, NAME_MAX);
+    if short.len() < name.len()
+        && let Some(i) = short.rfind(' ').filter(|i| *i >= NAME_MAX / 2)
+    {
+        short.truncate(i);
+    }
+    short.trim_end_matches([' ', '.']).to_string()
+}
+
+fn safe_name(title: &str, root: &Path) -> String {
     let cleaned: String = title
         .chars()
         .map(|c| match c {
@@ -294,13 +325,18 @@ pub fn newest_copy(
     root: &Path,
 ) -> Option<(PathBuf, std::time::SystemTime)> {
     let origin = archive_origin(root).ok()?;
-    let lead = format!("{} ", file_name_for(title, root));
+    // Copies from before the name was kept short have all of it.
+    let leads = [file_name_for(title, root), safe_name(title, root)];
     fs::read_dir(dir)
         .ok()?
         .flatten()
         .filter(|e| {
             let n = e.file_name().to_string_lossy().to_string();
-            let Some(dated) = n.strip_prefix(&lead).and_then(|n| n.strip_suffix(".zip")) else {
+            let Some(dated) = leads
+                .iter()
+                .find_map(|lead| n.strip_prefix(lead.as_str())?.strip_prefix(' '))
+                .and_then(|n| n.strip_suffix(".zip"))
+            else {
                 return false;
             };
             let (date, number) = dated.split_once(' ').unwrap_or((dated, "1"));
@@ -624,6 +660,62 @@ mod tests {
         );
         // The copy is still there, and the original is untouched.
         assert!(copy.is_file() && root.join(scene).is_file());
+    }
+
+    /// What the outline shows is in the copy, also what a link brings in.
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_has_the_chapters_behind_a_link_too() {
+        use std::os::unix::fs::symlink;
+        let d = tmp("linked");
+        let root = book(&d, "Linked");
+        let away = d.join("elsewhere");
+        fs::create_dir_all(away.join("deeper")).unwrap();
+        fs::write(away.join("01-Far.md"), "Words on another drive.\n").unwrap();
+        fs::write(away.join("deeper/01-Farther.md"), "And more of them.\n").unwrap();
+        fs::write(away.join("film.mov"), vec![7u8; 4096]).unwrap();
+        symlink(&away, root.join("manuscript/09-Linked")).unwrap();
+        // Links that lead back in, and one that leads nowhere.
+        symlink(&root, root.join("manuscript/10-Again")).unwrap();
+        symlink(root.join("manuscript"), away.join("back")).unwrap();
+        symlink(d.join("gone"), root.join("manuscript/11-Gone")).unwrap();
+
+        let copy = save_copy(&root, "Linked", &d.join("copies"), day()).unwrap();
+        let mut z = zip::ZipArchive::new(fs::File::open(&copy).unwrap()).unwrap();
+        let names: Vec<String> = (0..z.len())
+            .map(|i| z.by_index(i).unwrap().name().to_string())
+            .collect();
+        for wanted in [
+            "Linked/manuscript/09-Linked/01-Far.md",
+            "Linked/manuscript/09-Linked/deeper/01-Farther.md",
+        ] {
+            assert!(names.iter().any(|n| n == wanted), "{wanted} in {names:?}");
+        }
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.contains("film") || n.contains("10-Again/") || n.contains("back/")),
+            "{names:?}"
+        );
+        let opened = open_copy(&copy, &d.join("opened")).unwrap();
+        assert_eq!(
+            fs::read_to_string(opened.join("manuscript/09-Linked/01-Far.md")).unwrap(),
+            "Words on another drive.\n"
+        );
+        assert_eq!(facts(&root), facts(&opened), "the count says the same");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_book_with_a_very_long_title_can_be_copied() {
+        let d = tmp("long-title");
+        let root = book(&d, "Long");
+        for title in ["The Long Way Home ".repeat(30), "長い道".repeat(120)] {
+            let copy = save_copy(&root, &title, &d.join("copies"), day()).unwrap();
+            let newest = newest_copy(&d.join("copies"), &title, &root).map(|(p, _)| p);
+            assert_eq!(newest, Some(copy));
+        }
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
