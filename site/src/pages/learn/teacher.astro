@@ -50,7 +50,7 @@ const toc = [
           <p class="intro">
             Over five days, each student writes a short story (about 1,500 to 2,500 words, though
             you can pick any length), builds its outline, drafts it in timed sprints, revises it with
-            a partner, and compiles it into a manuscript in the standard format that agents and
+            a partner, and turns it into a manuscript in the standard format that agents and
             editors ask for. Along the way they learn a tool that keeps their writing in plain files
             they own.
           </p>
@@ -97,7 +97,7 @@ const toc = [
             <li>Make a test book: <code>grimoire new --short-story ~/Documents/practice</code>, then open it with <code>grimoire ~/Documents/practice</code>.</li>
             <li>Walk through the Day 1 student handout yourself. You'll spot anything your machines do differently.</li>
             <li>Try <kbd>F1</kbd>, <kbd>F2</kbd> and <kbd>F9</kbd>. On some laptops the F-keys need <kbd>Fn</kbd> held down; note which ones do.</li>
-            <li>Export once (<kbd>Esc</kbd> › <em>Export…</em> › <kbd>x</kbd>) and open the Word file, so Day 5 holds no surprises.</li>
+            <li>Export once (<kbd>Esc</kbd> › <em>Export</em> › <em>Export for readers…</em>, then <kbd>x</kbd>) and open the Word file, so Day 5 holds no surprises.</li>
           </ul>
 
           <h3>3. Decide a few things</h3>
@@ -158,7 +158,7 @@ const toc = [
               <tr><td>0–5</td><td>Warm-up</td><td>Ask: where does your writing live? In an app, a website, a notebook? Most apps keep your work somewhere you can't see. This week, you can.</td></tr>
               <tr><td>5–12</td><td>Meet the terminal</td><td>Open a terminal on the projector. It's a window where you type commands instead of clicking. Everyone types <code>grimoire --version</code> and presses <kbd>Enter</kbd>.</td></tr>
               <tr><td>12–20</td><td>Make a book</td><td>Together: <code>grimoire new --short-story ~/Documents/my-story</code>, then <code>grimoire ~/Documents/my-story</code>. The book opens on its first scene, ready to type. Open <em>How this book works</em>, at the top of the outline, and read it aloud: it's a short tour.</td></tr>
-              <tr><td>20–28</td><td>Tour the desk</td><td>Point out the outline (left), the page (right), the Pomodoro (under the outline) and the status bar. Show <kbd>Tab</kbd>, <kbd>Esc</kbd> for the menu, <kbd>F1</kbd> for help, and <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> in the outline.</td></tr>
+              <tr><td>20–28</td><td>Tour the desk</td><td>Point out the outline (left), the page (right), the timer (under the outline) and the bottom row, which counts your words and shows the keys. Show <kbd>Tab</kbd>, <kbd>Esc</kbd> for the menu, <kbd>F1</kbd> for help, and <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> in the outline.</td></tr>
               <tr><td>28–40</td><td>First words</td><td>Everyone opens <em>Chapter One › Scene One</em>, presses <kbd>Tab</kbd> and freewrites for ten minutes: <em>someone finds a door that shouldn't be open.</em></td></tr>
               <tr><td>40–45</td><td>Scavenger hunt</td><td>The checklist on the handout: find Quit in the menu, read a help topic, read what the <em>Write</em> rows do, try <kbd>Ctrl-K</kbd>, find the Trash, pick a theme.</td></tr>
               <tr><td>45–48</td><td>Quit and come back</td><td><kbd>Ctrl-Q</kbd>, then open the book again. It opens right where they left off. If there's time, open the book's folder and show the scene as a plain <code>.md</code> file.</td></tr>
@@ -191,7 +191,7 @@ const toc = [
             <ul>
               <li><strong>"command not found"</strong>: the terminal was open before installing. Open a new window.</li>
               <li><strong>Typing does nothing on the page</strong>: the outline has the focus. Press <kbd>Tab</kbd> or click the page.</li>
-              <li><strong>F-keys open the laptop's own controls</strong>: hold <kbd>Fn</kbd>, or use <kbd>Esc</kbd> › <em>Help &amp; about</em> › <em>Help…</em> instead of <kbd>F1</kbd>.</li>
+              <li><strong>F-keys open the laptop's own controls</strong>: hold <kbd>Fn</kbd>, or use <kbd>Esc</kbd> › <em>Help</em> › <em>Help…</em> instead of <kbd>F1</kbd>.</li>
               <li><strong><kbd>?</kbd> types a question mark</strong>: on the page it's meant to. Use <kbd>F1</kbd> there.</li>
               <li><strong>A small, crowded window</strong>: make the terminal bigger or full screen; Grimoire tidies itself up to fit.</li>
             </ul>
@@ -206,7 +206,7 @@ const toc = [
           <h3>Exit ticket, with answers</h3>
           <ol>
             <li>How do you open the menu? <em>Esc, from anywhere.</em></li>
-            <li>Name two parts of the desk. <em>The outline, the page, the Pomodoro, the status bar.</em></li>
+            <li>Name two parts of the desk. <em>The outline, the page, the timer, the bottom row.</em></li>
             <li>When is your writing saved? <em>Automatically, a couple of seconds after you stop typing.</em></li>
             <li>How do you quit? <em>Ctrl-Q, or Quit Grimoire at the bottom of the menu.</em></li>
           </ol>
@@ -227,7 +227,7 @@ const toc = [
           <div class="glance">
             <div><span class="k">Goal</span><p>Students plan a story in three movements, shape the outline to match, and write a card for every scene.</p></div>
             <div><span class="k">You'll need</span><ul><li>Day 2 handout</li><li>the story planner and scene cards</li></ul></div>
-            <div><span class="k">Words to know</span><p>part, chapter, scene, synopsis, point of view (POV), status, corkboard</p></div>
+            <div><span class="k">Words to know</span><p>chapter, scene, synopsis, point of view (POV), status, corkboard, goal</p></div>
           </div>
 
           <h3>The plan <span class="tag">50 minutes</span></h3>
@@ -237,7 +237,7 @@ const toc = [
               <tr><td>0–5</td><td>Warm-up</td><td>Pick any story everyone knows and tell it in three sentences: a beginning, a middle and an end.</td></tr>
               <tr><td>5–13</td><td>Three movements</td><td><strong>Beginning</strong>: who wants what, and where. <strong>Middle</strong>: what gets in the way, and how it gets worse. <strong>End</strong>: what changes. Students fill in the story planner.</td></tr>
               <tr><td>13–25</td><td>Shape the outline</td><td>The book started as a short story: three chapters, one for each movement. Rename them with <kbd>r</kbd> if students like. Show <kbd>n</kbd> adding a scene, <kbd>d</kbd> then <kbd>y</kbd> sending one to the Trash, and <kbd>Ctrl-Z</kbd> bringing it back.</td></tr>
-              <tr><td>25–33</td><td>Under the hood</td><td><kbd>Ctrl-Q</kbd> to quit. Open the book's folder and open <code>novel.toml</code> in a plain text editor. Change <code>title</code>, <code>target_words</code> (say 2000) and <code>daily_target</code> (say 500). Save, reopen Grimoire, and the status bar shows the new target.</td></tr>
+              <tr><td>25–33</td><td>Goals, and a peek inside</td><td><kbd>Esc</kbd> › <em>Goals &amp; progress</em> › <em>Goals…</em>: the whole book (say 2,000 words) and each day (say 500). <kbd>Enter</kbd> keeps them, and the bottom row shows the new target. Then <kbd>Esc</kbd> › <em>Books</em> › <em>Where this book is kept…</em> and <kbd>o</kbd> opens the book's folder: find a chapter (a folder) and a scene (a text file).</td></tr>
               <tr><td>33–45</td><td>Scene cards</td><td>In the outline press <kbd>b</kbd> for the corkboard. On each card: <kbd>e</kbd> for a one-sentence synopsis, <kbd>v</kbd> for whose eyes we're behind, <kbd>s</kbd> to set the status to <em>outline</em>. Aim for two or three scenes per chapter; <kbd>n</kbd> in the outline adds one.</td></tr>
               <tr><td>45–48</td><td>Pitch</td><td>Partners walk each other through their corkboard in one minute.</td></tr>
               <tr><td>48–50</td><td>Exit ticket</td><td>On the handout.</td></tr>
@@ -258,16 +258,16 @@ const toc = [
           <div class="note watch">
             <span class="label">Common hiccups</span>
             <ul>
-              <li><strong>Leftover empty chapters</strong> (Four to Nine): they can stay. Empty chapters and scenes are left out when the story is exported.</li>
-              <li><strong>A word processor opens <code>novel.toml</code></strong> and tries to format it: use a plain editor (TextEdit is fine on a Mac, Notepad on Windows, Text Editor on Linux).</li>
-              <li><strong>Each scene says 1,500 words</strong>: that's the scene's suggested target, set in its file. For a short story it's only a suggestion, so tell students to aim for a few hundred words per scene.</li>
+              <li><strong>Leftover empty scenes</strong>: they can stay. Empty scenes and chapters are left out when the story is exported.</li>
+              <li><strong>The new goals didn't stick</strong>: <kbd>Enter</kbd> keeps them, <kbd>Esc</kbd> leaves them as they were.</li>
+              <li><strong>Each scene says 550 words</strong>: that's only a suggestion, a ninth of a 5,000-word story. A few hundred words per scene is plenty.</li>
               <li><strong>Typing lands in the prose instead of a card</strong>: press <kbd>e</kbd> or <kbd>v</kbd> first, type, then <kbd>Enter</kbd> to keep it.</li>
             </ul>
           </div>
 
           <h3>Support and stretch</h3>
           <div class="glance">
-            <div><span class="k">Support</span><ul><li>Do the <code>novel.toml</code> step for them beforehand, or skip it.</li><li>Fill scene cards on paper first, then type them in.</li></ul></div>
+            <div><span class="k">Support</span><ul><li>Set the goals for them beforehand, or skip them.</li><li>Fill scene cards on paper first, then type them in.</li></ul></div>
             <div><span class="k">Stretch</span><ul><li>Move scenes with <kbd>K</kbd> and <kbd>J</kbd> to try a different order.</li><li>Press <kbd>p</kbd> on the corkboard to see one character's scenes lit up.</li></ul></div>
           </div>
 
@@ -294,7 +294,7 @@ const toc = [
           <div class="glance">
             <div><span class="k">Goal</span><p>Students draft most of the story without stopping to fix it, using a sprint, focus mode, and notes and TKs.</p></div>
             <div><span class="k">You'll need</span><ul><li>Day 3 handout with the sprint log</li><li>a quiet room for twenty minutes</li></ul></div>
-            <div><span class="k">Words to know</span><p>draft, sprint, Pomodoro, focus mode, note, TK ("to come")</p></div>
+            <div><span class="k">Words to know</span><p>draft, sprint, timer, focus mode, note, TK ("to come")</p></div>
           </div>
 
           <h3>The plan <span class="tag">50 minutes</span></h3>
@@ -303,7 +303,7 @@ const toc = [
             <tbody>
               <tr><td>0–5</td><td>Permission slip</td><td>A first draft is allowed to be bad. Today's rule: don't fix, don't delete. Mark it and keep going.</td></tr>
               <tr><td>5–12</td><td>Show the tools</td><td>Demo <kbd>Esc</kbd> › <em>Write</em> › <em>Start a sprint…</em>, then <kbd>Ctrl-D</kbd> for focus mode. Type a note between <code>%%</code> marks and a <code>TK</code>, and show they're dimmed or bold, and don't count as words.</td></tr>
-              <tr><td>12–32</td><td>Sprint one</td><td>Everyone starts a sprint: about 300 words in 20 minutes (<kbd>Tab</kbd> switches between the two numbers, <kbd>Enter</kbd> starts). The status bar counts the sprint. The Pomodoro's sun crosses the sky as the time goes.</td></tr>
+              <tr><td>12–32</td><td>Sprint one</td><td>Everyone starts a sprint: about 300 words in 20 minutes (<kbd>Tab</kbd> switches between the two numbers, <kbd>Enter</kbd> starts). The bottom row counts the sprint. The timer's sun crosses the sky as the time goes.</td></tr>
               <tr><td>32–37</td><td>Stretch and share</td><td>Stand up. Read one sentence you like to your partner, no explaining.</td></tr>
               <tr><td>37–47</td><td>Sprint two</td><td>Ten more minutes, into Chapter Two. Log both sprints on the handout.</td></tr>
               <tr><td>47–50</td><td>Note hunt</td><td><kbd>Ctrl-T</kbd> lists every note and TK. Count them; they're tomorrow's to-do list. Exit ticket.</td></tr>
@@ -330,7 +330,7 @@ const toc = [
           <h3>Support and stretch</h3>
           <div class="glance">
             <div><span class="k">Support</span><ul><li>Lower the sprint goal to 150 words.</li><li>Offer the sentence starters on the handout.</li></ul></div>
-            <div><span class="k">Stretch</span><ul><li>Raise the goal, or run a third sprint at home.</li><li>Try typewriter scrolling (on by default in focus mode) and a different <em>Line width</em> in Settings.</li></ul></div>
+            <div><span class="k">Stretch</span><ul><li>Raise the goal, or run a third sprint at home.</li><li>In <em>Settings</em>, switch <em>Keep the line in the middle</em> on and off (it works in focus mode), and try a different <em>Line width</em>.</li></ul></div>
           </div>
 
           <h3>Exit ticket, with answers</h3>
@@ -416,7 +416,7 @@ const toc = [
           </div>
 
           <div class="glance">
-            <div><span class="k">Goal</span><p>Students compile a finished manuscript, read a classmate's as a reader would, and reflect on the week.</p></div>
+            <div><span class="k">Goal</span><p>Students make a finished manuscript, read a classmate's as a reader would, and reflect on the week.</p></div>
             <div><span class="k">You'll need</span><ul><li>Day 5 handout and certificates</li><li>LibreOffice, if you want PDFs</li></ul></div>
             <div><span class="k">Words to know</span><p>manuscript, byline, export, standard manuscript format</p></div>
           </div>
@@ -425,9 +425,9 @@ const toc = [
           <table class="timeline">
             <thead><tr><th>Min</th><th>What</th><th>How</th></tr></thead>
             <tbody>
-              <tr><td>0–8</td><td>Last look</td><td><kbd>Ctrl-T</kbd> should be nearly empty. Check the word count in the status bar. Read the ending one more time.</td></tr>
-              <tr><td>8–13</td><td>Author details</td><td><kbd>Esc</kbd> › <em>Settings</em> › <em>Author details…</em>. The byline is the name on the story. <kbd>↑</kbd> <kbd>↓</kbd> move between fields, <kbd>Esc</kbd> saves.</td></tr>
-              <tr><td>13–23</td><td>Export</td><td><kbd>Esc</kbd> › <em>Export…</em>. Make sure <em>Word manuscript</em> is ticked (and <em>PDF</em>, if LibreOffice is installed); <kbd>Space</kbd> ticks and unticks. Then press <kbd>x</kbd>. The files land in the book's <code>exports</code> folder. Open one together: the title page with the word count, the name and title at the top of each page, a <code>#</code> between scenes, and END.</td></tr>
+              <tr><td>0–8</td><td>Last look</td><td><kbd>Ctrl-T</kbd> should be nearly empty. Check the word count at the bottom left. Read the ending one more time.</td></tr>
+              <tr><td>8–13</td><td>Author details</td><td><kbd>Esc</kbd> › <em>Export</em> › <em>Author details…</em>. The byline is the name on the story. <kbd>↑</kbd> <kbd>↓</kbd> move between fields, <kbd>Esc</kbd> saves.</td></tr>
+              <tr><td>13–23</td><td>Export</td><td><kbd>Esc</kbd> › <em>Export</em> › <em>Export for readers…</em>. Make sure <em>Word document</em> is ticked (and <em>PDF</em>, if LibreOffice is installed); <kbd>Space</kbd> ticks and unticks. Then press <kbd>x</kbd>. The files land in the book's <code>exports</code> folder. Open one together: the title page with the word count, the name and title at the top of each page, a <code>#</code> between scenes, and END.</td></tr>
               <tr><td>23–33</td><td>Reader's eyes</td><td>Swap and read a partner's manuscript. One compliment, one question, on the handout.</td></tr>
               <tr><td>33–38</td><td>Make it yours</td><td><kbd>F9</kbd> and pick a theme to celebrate. The brave can try <em>Custom…</em>.</td></tr>
               <tr><td>38–45</td><td>Showcase</td><td>Two or three volunteers read their first paragraph aloud.</td></tr>
@@ -457,7 +457,7 @@ const toc = [
           <h3>Support and stretch</h3>
           <div class="glance">
             <div><span class="k">Support</span><ul><li>Export together, step by step, on the projector.</li><li>Print manuscripts for reading if screens are tight.</li></ul></div>
-            <div><span class="k">Stretch</span><ul><li>Export an <em>EPUB</em> and open it in an e-reader app.</li><li>Try <em>Manuscript look…</em> in the export box: Courier, A4, a different chapter style.</li></ul></div>
+            <div><span class="k">Stretch</span><ul><li>Open the ebook (the <code>.epub</code> beside the manuscript) in an e-reader app.</li><li>Try <em>Manuscript look…</em> in the export box: Courier, A4, a different chapter style.</li></ul></div>
           </div>
 
           <h3>Exit ticket, with answers</h3>
@@ -525,8 +525,8 @@ const toc = [
         <section id="adapt" class="block" data-printable>
           <h2>Adapting the week</h2>
           <ul>
-            <li><strong>Younger writers (ages 11 to 13)</strong>: make the books ahead of time, skip the <code>novel.toml</code> step, and aim for 800 to 1,200 words.</li>
-            <li><strong>College and adult workshops</strong>: aim for 3,000 to 5,000 words, add the EPUB and paperback exports on Day 5, and turn on <em>Writing sessions</em> (it needs Git) to see what changed in each sitting.</li>
+            <li><strong>Younger writers (ages 11 to 13)</strong>: make the books ahead of time, set the goals for them, and aim for 800 to 1,200 words.</li>
+            <li><strong>College and adult workshops</strong>: aim for 3,000 to 5,000 words, add the paperback export on Day 5, and turn on <em>Writing sessions</em> (it needs Git) to see what changed in each sitting.</li>
             <li><strong>Short on time</strong>: fold Day 4 into Day 3's second half and Day 5.</li>
             <li><strong>One computer per pair</strong>: one student types while the other plans and watches the clock, swapping each sprint.</li>
             <li><strong>Longer projects</strong>: the same book keeps growing, with <kbd>c</kbd> for chapters and <kbd>p</kbd> for acts. Or start a novel-shaped book (leave off <code>--short-story</code>), with room for 81 scenes in three acts.</li>

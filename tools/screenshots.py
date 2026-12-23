@@ -271,10 +271,15 @@ def pages(exports, out):
         print("manuscript")
     if pb:
         pgs = render_pdf(pb[0], 130)
-        # The last left/right pair with words on both: a verso facing a recto.
+        # Left/right pairs with words on both: a verso facing a recto.
         pairs = [(i, i + 1) for i in range(1, len(pgs) - 1, 2) if ink(pgs[i]) > 0.004 and ink(pgs[i + 1]) > 0.004]
+        # Best of all, a page of story facing one where a chapter opens: an
+        # opener has no line at its top.
+        full = max((ink(p) for p in pgs), default=0) / 2
+        opener = lambda p: ink(p.crop((0, 0, p.width, p.height // 5))) == 0
+        pairs = [(a, b) for a, b in pairs if ink(pgs[a]) >= full and opener(pgs[b])] or pairs
         if pairs:
-            a, b = pairs[-1]
+            a, b = pairs[0]
             w, h = pgs[a].size
             pad = 70
             c = backdrop(2 * w + 2 * pad, h + 2 * pad)

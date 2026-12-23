@@ -9,9 +9,9 @@ your terminal. It understands how a book comes together, from parts and
 chapters down to scenes and word goals, and it keeps every word you write in
 plain files you can open with anything, even `cat`.
 
-<p align="center"><img src="assets/readme/demo.webp" alt="Twenty seconds with Grimoire: a sentence being written, Esc opening a short menu where each row explains itself, the themes changing live, and the Progress page's weekly bars" width="100%"></p>
+<p align="center"><img src="assets/readme/demo.webp" alt="Half a minute with Grimoire: the welcome page, an example book opening, a sentence being written, the Esc menu where each row explains itself, the corkboard, the themes changing live, and the Progress page's weekly bars" width="100%"></p>
 
-<p align="center"><img src="assets/screenshots/themes.webp" alt="Grimoire's desk (the outline under a spellbook, a scene being written, the Pomodoro and the music pane) changing through all nineteen themes, from Rainbow to GitHub Dark" width="100%"></p>
+<p align="center"><img src="assets/screenshots/themes.webp" alt="Grimoire's desk (the outline, a scene of Alice in Wonderland, the timer's little world and the music pane) changing through all nineteen themes, from Rainbow to GitHub Dark" width="100%"></p>
 
 <p align="center"><b>Nineteen themes. Press <code>F9</code> on the desk to choose one.</b><br>
 <a href="#themes">See every one below</a> · or <a href="https://grimoiretui.com/#themes">try them on the website</a>, which switches too.</p>
@@ -132,6 +132,16 @@ grimoire help                     the commands and flags, in short
 grimoire music-setup              install + connect YouTube Music
 ```
 
+With no arguments it opens the current directory if it's a manuscript,
+otherwise the last one you had open. The very first time on a computer it
+opens the newest book in `~/Documents/Grimoire Books` (so books copied over
+from another machine are found). When there's no book yet, a welcome page asks
+how you'd like to begin: a new book, a draft you bring in, an example to look
+around in (*Alice in Wonderland*, all of it), or a book you already have.
+Nothing is made until you choose.
+
+<p align="center"><img src="assets/screenshots/welcome.png" alt="The welcome page: a tower on night hills over the word GRIMOIRE, and four ways to begin: start a new book, bring in a draft, look at an example book, or open a book you already have" width="100%"></p>
+
 Already inside Grimoire? *Esc › Books › Start a new book…* asks for a name, draws
 the outline you'll start with, and opens it on its first scene, ready to type.
 A new book is a **novel** (three acts of nine chapters), a **short story** (three
@@ -139,6 +149,8 @@ chapters: a beginning, a middle and an end) or **blank**, and a novel can be spl
 into acts, parts or books. *Esc › Books › Open another book…* lists your recent
 books first, then the others it finds on this computer. Each title shows its
 folder, so you can tell two copies apart.
+
+<p align="center"><img src="assets/screenshots/new-book.png" alt="Start a new book, in One Dark: a name, a shape and what the big pieces are called, beside a small drawing of the outline it makes" width="100%"></p>
 
 **Got a draft already?** Grimoire brings in a Word file (`.docx`), Markdown or
 plain text and splits it into chapters and scenes for you: chapters at its
@@ -150,13 +162,7 @@ Desktop, Downloads and your synced folders, so pick yours, or drop the file on
 the window. From a terminal it's `grimoire import <file>`, with a second path to
 put the book somewhere else than your books folder.
 
-With no arguments it opens the current directory if it's a manuscript,
-otherwise the last one you had open. The very first time on a computer it
-opens the newest book in `~/Documents/Grimoire Books` (so books copied over
-from another machine are found). When there's no book yet, a welcome page asks
-how you'd like to begin: a new book, a draft you bring in, an example to look
-around in (*Alice in Wonderland*, all of it), or a book you already have.
-Nothing is made until you choose.
+<p align="center"><img src="assets/screenshots/files.png" alt="Bring in a draft, in Nord: the drafts Grimoire found in Documents, Desktop and Downloads, the newest first, with the folder and the day beside each" width="100%"></p>
 
 ## On disk
 
@@ -205,10 +211,10 @@ the-archive/
 │  └─ 01-Sample-Output/
 ├─ template-sheets/              Character Sketch, Setting Sketch (f copies one)
 └─ .grimoire/                    session state, gitignored
-   └─ trash/                     what you delete, still shown in the tree
+   └─ trash/                     what you delete, still shown in the outline
 ```
 
-The tree shows each of those as a section (How this book works, Manuscript,
+The outline shows each of those as a section (How this book works, Manuscript,
 Characters, Places, Front Matter, Notes, Research, Template Sheets, Trash),
 and every section and folder folds. A symbol beside each row is off to begin
 with; *Esc › Settings › Outline icons* turns them on. The pane is headed
@@ -261,10 +267,10 @@ the menu looks for whatever comes to mind.
 
 And every feature is explained inside: `F1` (or `?` outside the page) opens the
 help on the topic for where you are, whether that's the outline, the page, the
-Pomodoro or the export box. Type to search every topic. *The menu, row by
+timer or the export box. Type to search every topic. *The menu, row by
 row* goes through every row, and *Every key* lists every key. *About Grimoire…*
 (in *Help*) says which version you're running, and who made it
-(`grimoire --version` from a terminal). On the desk, `F10` opens the full status message.
+(`grimoire --version` from a terminal). On the desk, `F10` shows you the last message again, whole.
 
 <p align="center"><img src="assets/screenshots/help.png" alt="The help in Catppuccin Mocha, opened with F1 from the page: the topics on the left, Writing open on the right" width="100%"></p>
 
@@ -273,8 +279,8 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `Esc` | **the menu**, from anywhere: everything Grimoire can do, in eight groups, with *Find anything…* at the top and *Quit Grimoire* at the bottom. `Esc` again closes it; with a note or a scene open beside, the first `Esc` closes that |
 | `F1` · `?` | **the help**: every feature explained, opened on the topic for where you are. `?` works wherever you aren't typing; on the page it's a question mark |
 | `Ctrl-K` | **find anything**: every action, scene, note and theme by name, with its key |
-| `Tab` / `Shift-Tab` | cycle panes: tree, editor, the open note, Pomodoro, music |
-| `↑ ↓` · `j k` | move in the tree |
+| `Tab` / `Shift-Tab` | the next pane, or the one before: the outline, the page, the note beside it, the timer, music |
+| `↑ ↓` · `j k` | move in the outline; `PgUp` `PgDn` a screenful, `Home` `End` to the first and last row |
 | `Enter` · `Space` | fold or unfold a section or folder · open a scene |
 | `→` `l` / `←` `h` | expand / collapse, or jump to parent |
 | `n` | new scene: at the end of the selected chapter (a selected part's last chapter); in another section, a character, place, note, document or sheet there |
@@ -284,8 +290,8 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `r` | rename what's selected: the file is renamed to match and keeps its place |
 | `d` · `Delete` | delete what's selected: asks first, then moves it to `.grimoire/trash`. On the Trash itself, `d` empties it for good, after one question |
 | `u` *(in the Trash)* | restore the selected item and show its destination. A top-level item gets its old folder back if needed. A single scene from a deleted chapter goes to the top of its section if its old folder is gone |
-| `i` *(in the tree)* | details: a scene's status, POV, synopsis and word target, and whether it goes in exports; on a note, the other names it's known by (*Esc › Outline › Scene details…* too) |
-| `Ctrl-Z` `Ctrl-Y` *(in the tree and on the corkboard)* | undo · redo a delete, rename, move, new item or changed details: a delete comes back from the trash to where it was |
+| `i` *(in the outline)* | details: a scene's status, POV, synopsis and word target, and whether it goes in exports; on a note, the other names it's known by (*Esc › Outline › Scene details…* too) |
+| `Ctrl-Z` `Ctrl-Y` *(in the outline and on the corkboard)* | undo · redo a delete, rename, move, new item or changed details: a delete comes back from the trash to where it was |
 | `Alt-↑` `Alt-↓` · `K` `J` | move what's selected up or down: a scene or folder crosses chapters and parts at the ends, a section changes places with its neighbour. With the mouse, drag a row and it lands where you drop it |
 | `H` | the scene's history: every kept version, what changed, restore any |
 | `b` | the corkboard |
@@ -303,15 +309,15 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `Ctrl-Backspace` `Ctrl-Delete` | delete the word before · after the cursor |
 | `←` `→` `Home` `End` `Delete` *(in a text field)* | edit names, the synopsis, POV, author details, book paths, the header keyword or a search in Find anything or Find and replace |
 | `Ctrl-O` | open the link or name under the cursor beside the scene. Use a path from the book folder when two notes share a name. Press again to put the note away |
-| `v` *(in the tree)* | show the selected scene beside, read-only: `Esc` closes it, `Enter` writes in it |
+| `v` *(in the outline)* | show the selected scene beside, read-only: `Esc` closes it, `Enter` writes in it |
 | `Ctrl-D` | focus mode: just the prose; again to leave |
 | `Ctrl-T` | notes & TKs: every `%% note %%` and TK in the book; type to filter, `Enter` to go there |
 | `F8` | spelling suggestions for this word, or the next misspelling |
 | `Ctrl-S` | save now: autosave already does, two seconds after you stop typing |
-| `Ctrl-Q` · `q` in the tree | quit, saving everything first |
+| `Ctrl-Q` · `q` in the outline | quit, saving everything first |
 | `F2` `F3` | start or pause the timer · reset |
-| `F9` *(on the desk)* · `t` *(in the tree)* | themes |
-| `←` `→` | in the Pomodoro pane: switch between the Pomodoro and the Visualizer |
+| `F9` *(on the desk)* · `t` *(in the outline)* | themes |
+| `←` `→` | in the timer's pane: switch between the timer and the visualizer |
 | `F4` `F5` `F6` | previous · play-pause · next (with music on) |
 | *(music pane)* | the player's keys: `[` `]` track · `space` pause · `←` `→` seek · `r` repeat · `s` shuffle · `+` `-` volume · `l` like · `Enter` the player |
 | `F7` | the music player: queue, your playlists, search, and every control (also in the menu, or `Enter` on the music pane) |
@@ -322,8 +328,9 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   frame, one quiet row at the bottom. `Esc` still opens the menu.
 - **A readable line.** Prose wraps at 72 columns, centred in the pane.
   *Line width* in the menu's Settings cycles 60 / 72 / 80 / 100 / full. In
-  focus mode the line you're writing stays mid-screen (*Typewriter scrolling*);
-  elsewhere you're never drafting on the bottom row.
+  focus mode the line you're writing stays mid-screen (*Keep the line in the
+  middle*, or typewriter scrolling); elsewhere you're never drafting on the
+  bottom row.
 - **Notes that never reach the book.** `%% like this %%` (Obsidian's comment
   syntax, across lines if you like) and `TK` are dimmed as you write, left out
   of every word count, compile and export, and kept on disk exactly as typed.
@@ -358,8 +365,10 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   italics and bold.
 - **Edit a search in place.** In Find anything or Find and replace, use
   `←` and `→` to fix a word. Long searches scroll to keep the caret in view.
-- **A scene beside** (`v` in the tree): another scene, read-only, next to the
+- **A scene beside** (`v` in the outline): another scene, read-only, next to the
   one you're writing, for continuity.
+
+<p align="center"><img src="assets/screenshots/progress.png" alt="The Progress page in Dracula: words today and this week, the pace lately, the day it all adds up to, each week as a bar and how long each chapter is" width="100%"></p>
 
 <p align="center"><img src="assets/screenshots/focus.png" alt="Focus mode in Kanagawa: just the prose, centred" width="100%"></p>
 
@@ -396,6 +405,8 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   drastic), in `.grimoire/history/`, as plain Markdown. `H` lists them with a
   word diff against now and restores any version (itself undoable).
 
+<p align="center"><img src="assets/screenshots/history.png" alt="A scene and its history in Night Owl: the kept versions with their times at the left, and at the right what is new since the picked one" width="100%"></p>
+
 ## Finding and shaping
 
 - **Find and replace** in a scene or across the book, grouped by part and
@@ -406,7 +417,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   moves on, and `Ctrl-R` replaces all of them, after asking. Going to a match
   keeps the search: `Ctrl-F` twice (or `/` in the outline) comes back to the
   same list and row.
-- **Name drift** (palette: *Check names*): spellings one or two letters away
+- **Name drift** (*Esc › Revise › Check names…*): spellings one or two letters away
   from a name in your notebook (*Kaelan* where the Characters note says
   *Kaelen*), with where they are, fixed in one go.
 - **Spellcheck** underlines misspellings from a bundled dictionary in
@@ -416,7 +427,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   it, for suggestions right there, or to ignore it: until you close Grimoire,
   always in this book, or always in every book
   (`~/.config/grimoire/dictionary.txt`). Words you add go in `dictionary.txt` at
-  the book's root. On unless turned off (palette). Taught it a word by
+  the book's root. *Esc › Settings › Check spelling* turns it off. Taught it a word by
   mistake? *Esc › Settings › Words spellcheck was taught…* lists them all,
   and `d` takes one back.
 - **Moving** a scene or folder renames only the files whose number changes,
@@ -435,6 +446,8 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   a chapter and its first scene without leaving the board. `Ctrl-Z` takes any
   of it back, one step at a time.
 
+<p align="center"><img src="assets/screenshots/board.png" alt="The corkboard in Everforest: the scenes of an act as cards, chapter by chapter, each with what happens in it, how far along it is and who sees it" width="100%"></p>
+
 <p align="center"><img src="assets/screenshots/spelling.png" alt="Clicking a misspelt word in Rosé Pine: fixes under the word, and three ways to ignore it" width="100%"></p>
 
 ## The notebook and the prose
@@ -446,7 +459,7 @@ mentions it. Nothing extra is stored; it's all read from the files.
 
 ## Readers, and other computers
 
-- **Export** (`Esc` › *Export…*): a Word document in standard manuscript
+- **Export** (*Esc › Export › Export for readers…*): a Word document in standard manuscript
   format, the same pages as a PDF, a print-ready paperback, an EPUB for
   phones and e-readers, and Markdown: the whole book, chosen parts, or the
   sample an agent asked for (the first N chapters, chapters X–Y, or the first
@@ -466,7 +479,7 @@ manuscript format by default:
 
 - **The title page**: your contact block top left, single-spaced (legal name,
   address, phone, email, and an agent if you have one: *Author details…* in
-  the export box or `Esc` › Settings), "about 82,000 words" top right
+  the export box, or in *Esc › Export*), "about 82,000 words" top right
   (rounded to the nearest 100 for a story, 500 for a novella, 1,000 for a
   novel), the title halfway down as you typed it, and your byline under it.
 - **Every page after it**: Times New Roman 12, double-spaced, one-inch
@@ -530,9 +543,10 @@ its own name) and laid out for its readers:
   left out until they're written (`i` on a page puts it in).
 - **Resume.** `.grimoire/resume.md` remembers the scene and paragraph you were
   at, so opening the book on any computer the folder reaches lands you there.
-- **Writing sessions** (palette): turn on history for the book and each
-  session is kept as a snapshot labelled like a diary line: *Tuesday evening ·
-  Act Two · 1,240 words*, with what changed that session. It's Git, kept on
+- **Writing sessions** (*Esc › Goals & progress › Writing sessions…*): turn on
+  history for the book and each session is kept as a snapshot labelled like a diary line: *Tuesday evening ·
+  Act Two · 1,240 words*, with what changed that session, and any scene can be
+  brought back the way it was then. It's Git, kept on
   this machine outside the book folder (so a sync service can't damage it);
   connect a remote and sessions back themselves up in the background. Needs
   Git installed.
@@ -593,7 +607,7 @@ What each service calls its conflict copies (Grimoire recognises them all):
 
 ## Themes
 
-`F9` with the desk in focus, or `t` from the tree. Nineteen presets: Grimoire, Gruvbox
+`F9` with the desk in focus, or `t` from the outline. Nineteen presets: Grimoire, Gruvbox
 Dark, Nord, Dracula, Solarized Dark, Catppuccin Mocha, Tokyo Night,
 Everforest, **Lost Forest**, Rosé Pine, One Dark, Monokai, Kanagawa, Ayu
 Mirage, Night Owl, Material Palenight, Synthwave '84, GitHub Dark and
@@ -664,12 +678,12 @@ on a white window as well as a black one.
 <p><img src="site/public/shots/themes/rainbow.webp" alt="The desk in Rainbow" width="100%"></p>
 </details>
 
-<p align="center"><img src="assets/screenshots/rainbow.png" alt="The Rainbow theme: every accent a drifting spectrum, and a rainbow over the Pomodoro" width="100%"></p>
+<p align="center"><img src="assets/screenshots/rainbow.png" alt="The Rainbow theme: every accent a drifting spectrum, and a rainbow over the timer's hills" width="100%"></p>
 
 **Rainbow** isn't a flat palette. Everything the others draw in their accent
 (the focused border, titles, the progress bar, the word count) is painted as a
 diagonal sweep of the spectrum that flows round the wheel once every
-twelve seconds; the Visualizer's bars climb from red to violet; and its Pomodoro is a
+twelve seconds; the visualizer's bars climb from red to violet; and its timer is a
 rainbow over the hills.
 
 Lost Forest is the one written for this app rather than borrowed. It is
@@ -685,12 +699,12 @@ each showing its colour block and hex. Type six hex digits and it applies the
 moment the sixth lands. It starts from whichever theme you were previewing, so
 you can pick the closest preset and adjust from there.
 
-Below the swatches, **Custom mixes and matches**: `pomodoro` and `visualizer`
+Below the swatches, **Custom mixes and matches**: *timer scene* and *visualizer*
 each borrow any preset's: Kanagawa's great wave with Synthwave '84's neon
-grid, say, cycled with `←` `→` and previewed in the pane under the tree as
-you go. Entering Custom from a preset starts from that preset's world and look.
+grid, say, cycled with `←` `→` and previewed in the pane under the outline
+as you go. Entering Custom from a preset starts from that preset's world and look.
 
-<p align="center"><img src="assets/screenshots/custom.png" alt="The custom theme editor: twelve swatches, then Kanagawa's Pomodoro and Synthwave '84's Visualizer" width="100%"></p>
+<p align="center"><img src="assets/screenshots/custom.png" alt="Your own theme: twelve colours, each with what it is for, then Kanagawa's timer scene and Synthwave '84's visualizer" width="100%"></p>
 
 Saved to `~/.config/grimoire/theme.toml`. Presets store only their name, so
 they follow any future refinements; Custom stores every swatch.
@@ -698,11 +712,12 @@ they follow any future refinements; Custom stores every swatch.
 ## Mouse
 
 It's a TUI, but the mouse works. Click a chapter to fold it, a scene to open
-it, anywhere in the prose to put the caret there. Click the Pomodoro to start
-the timer, or the music pane to play and pause. The wheel scrolls whichever
+it, anywhere in the prose to put the caret there. Click the little world under
+the outline to start the timer, or the music pane to play and pause. The wheel scrolls whichever
 pane is under the pointer without stealing focus. Double-click picks a word,
-a third click the paragraph. The `Esc` menu takes clicks too, and a right-click
-on a row in the outline opens the menu's *Outline* group for that row.
+a third click the paragraph. Every box takes clicks: its rows, the keys named
+along its bottom edge, and the `×` in its corner. A right-click on a row in the
+outline opens the menu's *Outline* group for that row.
 
 **Drag to select.** Click and drag in the prose to select across lines;
 `Ctrl-C` copies it (via `pbcopy`, `wl-copy`, `xclip` or `xsel`, whichever the
@@ -713,11 +728,12 @@ Mouse capture does suppress the terminal's *own* drag-to-select. Grimoire's is
 the replacement inside the prose pane; hold `Shift` while dragging if you want
 the terminal's version anywhere else.
 
-## The Pomodoro
+## The timer
 
-Below the manuscript tree is a small world, and the world is the timer.
+Below the outline is a small world, and the world is the timer: a Pomodoro
+timer, twenty-five minutes of writing and then five of rest.
 
-<p align="center"><img src="assets/screenshots/pomodoros.png" alt="Every theme's Pomodoro world, mid-session" width="100%"></p>
+<p align="center"><img src="assets/screenshots/pomodoros.png" alt="Every theme's timer, in the middle of a session" width="100%"></p>
 
 The sun's **position is the clock**. `F2` starts it; it crosses the sky over a
 twenty-five minute writing session, so you read the time remaining off the
@@ -738,7 +754,7 @@ Synthwave '84, where the striped sun itself is the clock; a campsite for GitHub
 Dark; and a rainbow of fine ribbons standing in two clouds for Rainbow. All of them move slowly, if at
 all. This sits beside someone writing.
 
-`←`/`→` switches the pane to the **Visualizer**, which listens to whatever the
+`←`/`→` switches the pane to the **visualizer**, which listens to whatever the
 computer is playing: on a Mac (macOS 14.6+, once your terminal is allowed
 under *Privacy & Security › Screen & System Audio Recording › System Audio
 Recording Only*), and on Linux through PipeWire's `pw-record` or PulseAudio's
@@ -749,7 +765,7 @@ neon skyline for Tokyo Night, a rolling wave for Kanagawa, a synthwave grid, a
 mirrored prism for Rainbow, and it always names the song that's playing, in
 its title or written along the bottom, cut to fit.
 
-<p align="center"><img src="assets/screenshots/visualizers.png" alt="Every theme's Visualizer, playing" width="100%"></p>
+<p align="center"><img src="assets/screenshots/visualizers.png" alt="Every theme's visualizer, playing" width="100%"></p>
 
 ## Music
 
@@ -844,21 +860,26 @@ apps/mobile/           the Android app (Tauri)
 src/main.rs            entry, event loop, key and mouse routing
 src/app.rs             state, focus, per-pane input; src/app/overlays/ one file per dialog
 src/ui.rs              rendering
-src/scene.rs           the Pomodoro timer; src/scenery.rs every theme's world
+src/scene.rs           the timer; src/scenery.rs every theme's world
 src/visualizer.rs      audio capture and the analyser; src/viz_view.rs every theme's look
 src/theme.rs           presets, custom palette, load/save
 src/music/             one file per music source, plus setup
 site/                  the landing page
 ```
 
-The screenshots in this README are drawn by Grimoire itself, from a sample
-book, then painted to PNG:
+The pictures and the film in this README, and on the site, are drawn by
+Grimoire itself, from its example book, then painted:
 
 ```sh
-GRIMOIRE_SHOTS=/tmp/frames.json GRIMOIRE_SHOTS_BOOK=~/shots-book \
-  cargo test --locked shots -- --ignored
-(cd ~/shots-book && grimoire export --docx --pdf --paperback)   # PDFs need LibreOffice
-python3 tools/screenshots.py /tmp/frames.json assets/screenshots ~/shots-book/exports
+# The frames, and ~/shots-book: a copy of the example with a contact block.
+GRIMOIRE_SHOTS=/tmp/frames.json GRIMOIRE_DEMO=/tmp/demo.json \
+  GRIMOIRE_SHOTS_BOOK=~/shots-book cargo test --locked shots -- --ignored
+grimoire export ~/shots-book --docx --pdf --paperback   # PDFs need LibreOffice
+# Painted into a folder of their own, then put in their places.
+python3 tools/screenshots.py /tmp/frames.json /tmp/painted ~/shots-book/exports
+python3 tools/themes_film.py /tmp/painted /tmp/painted/themes.webp
+python3 tools/demo.py /tmp/demo.json /tmp/painted/demo
+python3 tools/place_pictures.py /tmp/painted
 ```
 
 Pillow and fontTools paint the frames; `pdftoppm` renders the manuscript and
@@ -880,13 +901,6 @@ Linux and runs it. Nothing is published unless every build succeeds.
 **packages** builds the `.deb` and `.rpm` for x86-64 and ARM, attaches them to
 the release, and installs each on a clean Debian, Ubuntu and Fedora to run it.
 Then `tools/winget.py <version>` sends the release to winget.
-
-The moving demo at the top is drawn by Grimoire itself, frame by frame:
-
-```sh
-GRIMOIRE_DEMO=/tmp/demo.json cargo test --locked demo -- --ignored
-python3 tools/demo.py /tmp/demo.json assets/readme/demo
-```
 
 Issues and pull requests welcome.
 
@@ -920,7 +934,7 @@ though, and it all goes toward Grimoire's development.
 The same is in the app: *Esc › Help › Donate…*, or `d` in *About Grimoire…*.
 
 Another way to help: Grimoire comes from [Catfinity Studios](https://catfinity.com),
-and we also make **[Catfinity](https://catfinity.com/catfinity/)**, a cozy idle
+which also makes **[Catfinity](https://catfinity.com/catfinity/)**, a cozy idle
 cat RPG. It's free on [iPhone](https://apps.apple.com/us/app/catfinity-idle-cat-rpg/id6793207198)
 and [Android](https://play.google.com/store/apps/details?id=com.catfinity.game),
 coming soon to [Steam](https://store.steampowered.com/app/5203940/),

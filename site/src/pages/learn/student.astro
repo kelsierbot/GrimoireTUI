@@ -73,7 +73,7 @@ const toc = [
             <li>Make your book. Type this and press <kbd>Enter</kbd> (if you share a computer, add your name, like <code>my-story-sam</code>):
               <pre class="cmd"><code>grimoire new --short-story ~/Documents/my-story</code></pre>
               On Windows, type <code>grimoire new --short-story $HOME\Documents\my-story</code> instead.
-              Already in Grimoire? <kbd>Esc</kbd> › <em>Books</em> › <em>Start a new book…</em>, type a name, press <kbd>Tab</kbd>, and pick <em>Short story</em> with <kbd>→</kbd>.</li>
+              Already in Grimoire? <kbd>Esc</kbd> › <em>Books</em> › <em>Start a new book…</em>, type a name, press <kbd>Tab</kbd>, pick <em>Short story</em> with <kbd>→</kbd>, and press <kbd>Enter</kbd>.</li>
             <li>Open it with the command Grimoire shows you, like <code>grimoire ~/Documents/my-story</code>. It opens on <em>Chapter One › Scene One</em>, with the caret on the page.</li>
             <li>Type a sentence. Stop for a moment and watch the bottom of the screen: <em>saved</em>. You never have to save.</li>
             <li>Press <kbd>Esc</kbd> to open the menu, and <kbd>Esc</kbd> again to close it. Press <kbd>Shift-Tab</kbd> to go to the outline, and <kbd>Tab</kbd> to come back to the page.</li>
@@ -126,7 +126,8 @@ const toc = [
             <li>Your story starts with three chapters, one for each movement: <em>Chapter One</em>, <em>Chapter Two</em> and <em>Chapter Three</em>. To give one a name, select it and press <kbd>r</kbd>.</li>
             <li>Need another scene? Press <kbd>n</kbd> in the outline. One you don't need? Select it, press <kbd>d</kbd>, then <kbd>y</kbd>, and it goes to the Trash.</li>
             <li>Changed your mind? <kbd>Ctrl-Z</kbd> in the outline brings back whatever you deleted.</li>
-            <li>Press <kbd>Ctrl-Q</kbd>. Open your book's folder and open <code>novel.toml</code> in a plain text editor. Change the <code>title</code>, and set <code>target_words</code> and <code>daily_target</code> to the numbers your teacher gives you. Save, then open Grimoire again.</li>
+            <li>Set your goals: <kbd>Esc</kbd> › <em>Goals &amp; progress</em> › <em>Goals…</em>. Type your teacher's number for <em>The whole book</em>, press <kbd>↓</kbd> to get to <em>Each day</em>, and type that one too. <kbd>Enter</kbd> keeps them, and the bottom row shows how far along you are.</li>
+            <li>Got a title? <kbd>Esc</kbd> › <em>Books</em> › <em>Rename this book…</em>. You can change it again any time.</li>
           </ol>
 
           <h3>Fill in the corkboard</h3>
@@ -219,7 +220,7 @@ const toc = [
             <li>Press <kbd>Ctrl-D</kbd> for focus mode: just your words. <kbd>Ctrl-D</kbd> again brings everything back.</li>
             <li>Don't know a detail? Type <code>TK</code> and keep going: <em>she caught the TK train north.</em></li>
             <li>Want to remember something? Put it between two pairs of percent signs: <code>%% check the date %%</code>. Notes never reach your story and don't count as words.</li>
-            <li>Watch the sun cross the sky in the Pomodoro, and the sprint count in the status bar.</li>
+            <li>Watch the sun cross the sky in the timer, under the outline. The bottom row counts your sprint.</li>
             <li>When you finish a scene, open the next one in the outline and keep going.</li>
             <li>At the end, press <kbd>Ctrl-T</kbd> to see every note and TK you left.</li>
             <li>Click the word count at the bottom left to see your <em>Progress</em>: your words this week, and when you'll reach your goal.</li>
@@ -269,7 +270,7 @@ const toc = [
           <ol class="steps">
             <li>Finish your draft. An ending with a TK or two still counts.</li>
             <li>Press <kbd>Ctrl-T</kbd> and go through every note and TK. Fill in each TK, and fix or delete each note.</li>
-            <li>Spelling: click an underlined word for suggestions, or press <kbd>F8</kbd>. For a made-up name, choose <em>Always ignore: this book</em>.</li>
+            <li>Spelling: click an underlined word for suggestions, or press <kbd>F8</kbd>. For a made-up name, choose <em>Always ignore (this book)</em>.</li>
             <li>Your main character: in the outline, find <em>Characters</em>, press <kbd>n</kbd> and name the note after them. Now their name lights up in your story. Put the cursor on it and press <kbd>Ctrl-O</kbd> to see every scene they're in.</li>
             <li>Press <kbd>Ctrl-K</kbd>, type <em>names</em>, and choose <em>Check names…</em>.</li>
             <li>Press <kbd>Ctrl-K</kbd>, type <em>repeated</em>, and choose <em>Show repeated words</em>. Words you've used again too soon light up. Change a few.</li>
@@ -322,10 +323,10 @@ const toc = [
 
           <h3>Follow along</h3>
           <ol class="steps">
-            <li>Last check: <kbd>Ctrl-T</kbd> should show nothing left to do. Look at your word count in the status bar.</li>
-            <li>Press <kbd>Esc</kbd>, choose <em>Settings</em>, then <em>Author details…</em>. Type the name you want on your story. <kbd>↑</kbd> <kbd>↓</kbd> move between the boxes, and <kbd>Esc</kbd> saves.</li>
+            <li>Last check: <kbd>Ctrl-T</kbd> should show nothing left to do. Look at your word count at the bottom left.</li>
+            <li>Press <kbd>Esc</kbd>, choose <em>Export</em>, then <em>Author details…</em>. Type the name you want on your story. <kbd>↑</kbd> <kbd>↓</kbd> move between the boxes, and <kbd>Esc</kbd> saves.</li>
             <li>Keep it private: leave your home address and phone number blank. Your name and class are plenty.</li>
-            <li>Press <kbd>Esc</kbd> and choose <em>Export…</em>. Make sure <em>Word manuscript</em> is ticked (<kbd>Space</kbd> ticks and unticks), and <em>PDF</em> too if your teacher says so.</li>
+            <li>Press <kbd>Esc</kbd>, choose <em>Export</em>, then <em>Export for readers…</em>. Make sure <em>Word document</em> is ticked (<kbd>Space</kbd> ticks and unticks), and <em>PDF</em> too if your teacher says so.</li>
             <li>Press <kbd>x</kbd> to export. If Grimoire lists TKs you missed, fill them in, or export again to go ahead.</li>
             <li>Open your book's folder, then <code>exports</code>. There's your manuscript.</li>
             <li>Open it and find: the title page with your word count, your name and title at the top of each page, a <code>#</code> between scenes, and END.</li>
