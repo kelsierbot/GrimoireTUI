@@ -149,4 +149,4 @@ In filter lists such as help and Notes & TKs, type to extend the filter. Backspa
 
 On the moved-book recovery screen, O opens the folder, Enter retries opening the book, and Q closes the desk.
 
-In the music search, type the search words and use Backspace to shorten them. Sprint and goal fields accept digits. In a hex colour field, type hex digits. In the export sample row, type the number you want.
+In the music search, type the search words and use Backspace to shorten them. Sprint and goal fields accept digits. In a hex colour field, type hex digits. On *How much* in the export box, type the number you want.

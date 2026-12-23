@@ -201,15 +201,6 @@ impl App {
     }
 }
 
-/// "416 KB", "2.1 MB".
-fn size(bytes: u64) -> String {
-    match bytes {
-        b if b >= 1_048_576 => format!("{:.1} MB", b as f64 / 1_048_576.0),
-        b if b >= 1024 => format!("{} KB", b / 1024),
-        b => format!("{b} bytes"),
-    }
-}
-
 pub(super) fn draw_kept(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::Kept { sel, files, bytes } = &app.overlay else {
         return;
@@ -243,7 +234,7 @@ pub(super) fn draw_kept(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         "A folder of plain text files: {} file{}, {}. Every scene is its own file, so any editor can read it.",
         thousands(*files),
         if *files == 1 { "" } else { "s" },
-        size(*bytes)
+        crate::text::size(*bytes)
     );
     for l in wrap_to(&what, iw.saturating_sub(2)) {
         lines.push(Line::from(Span::styled(format!(" {l}"), dim)));

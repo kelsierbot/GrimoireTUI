@@ -71,6 +71,16 @@ impl Trim {
         }
     }
 
+    /// How novel.toml writes it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Trim::T5x8 => "5x8",
+            Trim::T525x8 => "5.25x8",
+            Trim::T55x85 => "5.5x8.5",
+            Trim::T6x9 => "6x9",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Trim::T5x8 => "5 × 8 in",

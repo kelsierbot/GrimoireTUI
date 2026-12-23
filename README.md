@@ -253,7 +253,7 @@ step down in a few small groups: *This book*, *Writing tools*, *Settings* and
 
 And every feature is explained inside: `F1` (or `?` outside the page) opens the
 help on the topic for where you are, whether that's the outline, the page, the
-Pomodoro or the export dialog. Type to search every topic. *The menu, row by
+Pomodoro or the export box. Type to search every topic. *The menu, row by
 row* goes through every row, and *Every key* lists every key. *About Grimoire…*
 (in *Help & about*) says which version you're running, and who made it
 (`grimoire --version` from a terminal). On the desk, `F10` opens the full status message.
@@ -445,7 +445,7 @@ mentions it. Nothing extra is stored; it's all read from the files.
   [--chapters 1-3 | --words 10000]`. When an export finishes, `o` opens its
   folder. Sample files have their own names. An unreadable chapter stops the export.
 
-<p align="center"><img src="assets/screenshots/export.png" alt="The export dialog: Word manuscript, PDF, paperback, EPUB and Markdown, with parts, a sample scope, the manuscript's look and the author's details" width="100%"></p>
+<p align="center"><img src="assets/screenshots/export.png" alt="The export box: what to make (a Word document, a PDF, a paperback, an ebook, Markdown), what goes in, and how it looks" width="100%"></p>
 
 ### Compiling for submission
 
@@ -456,7 +456,7 @@ manuscript format by default:
 
 - **The title page**: your contact block top left, single-spaced (legal name,
   address, phone, email, and an agent if you have one: *Author details…* in
-  the export dialog or `Esc` › Settings), "about 82,000 words" top right
+  the export box or `Esc` › Settings), "about 82,000 words" top right
   (rounded to the nearest 100 for a story, 500 for a novella, 1,000 for a
   novel), the title halfway down as you typed it, and your byline under it.
 - **Every page after it**: Times New Roman 12, double-spaced, one-inch
@@ -488,7 +488,7 @@ dash (UK). Always follow an agent's own guidelines where they differ.
 **PDF** comes from LibreOffice (free), which converts the Word file page for
 page. Grimoire finds it on your PATH, in the usual install places, or as the
 Flatpak (`flatpak install flathub org.libreoffice.LibreOffice`). Without it,
-the export dialog says so and writes everything else. If you request a PDF on the command line, a failed conversion returns an error status and keeps the Word file.
+the export box says so and writes everything else. If you request a PDF on the command line, a failed conversion returns an error status and keeps the Word file.
 
 ### The reader editions
 
@@ -496,21 +496,23 @@ Every edition is compiled the same way as the manuscript (empty chapters
 left out, the same typography, TKs kept and warned about, a Prologue under
 its own name) and laid out for its readers:
 
-- **Paperback** (*Paperback* in the export dialog, `←` `→` for the trim, or
+- **Paperback** (*Paperback* in the export box, `←` `→` for the page size, or
   `grimoire export --paperback --trim 6x9`): a print-ready interior, a DOCX
   for Word plus a PDF when LibreOffice is installed. Trim 5×8, 5.25×8,
   5.5×8.5 or 6×9, mirrored margins with KDP's gutter for the page count,
   running heads (author on the left page, title on the right, none on chapter
   openers), each chapter on a right-hand page a third of the way down with a
   small-caps lead-in or a drop cap, justified and hyphenated text, a centred
-  ornament between scenes. `[paperback]` in `novel.toml` sets the font, size,
-  ornament and drop caps; its front matter comes from `front-matter/Paperback`
+  ornament between scenes. *Paperback look…* sets the page size, font, text
+  size, ornament and drop caps, kept in `[paperback]` in `novel.toml`; its
+  front matter comes from `front-matter/Paperback`
   (or a title and copyright page are made for it).
-- **EPUB**: add `cover.jpg` (or `.png`) to the book, or name one in
-  `[ebook] cover`, and it's the cover; a contents page follows the front
-  matter, as the Kindle store asks; `[ebook]` fills in the language,
-  publisher, ISBN, description, subjects, rights, publication date, and series
-  and number. It passes EPUBCheck.
+- **EPUB**: *Ebook details…* takes the cover (type where the picture is, or drop
+  it on the window; a `cover.jpg` in the book's folder does too) and what a shop
+  asks about the book: description, subjects, series and number, publisher,
+  ISBN, publication date, rights and language, kept in `[ebook]` in
+  `novel.toml`. A contents page follows the front matter, as the Kindle store
+  asks. It passes EPUBCheck.
 - **Back matter** (Acknowledgements, About the Author, Also By) lives in its
   own section and goes after the story, by edition like the front matter:
   pages in `back-matter/Paperback` only in the paperback, in `back-matter/Ebook`

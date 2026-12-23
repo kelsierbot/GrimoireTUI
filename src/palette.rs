@@ -30,7 +30,11 @@ pub enum Action {
     Export,
     /// The submission manuscript's look (format, paper, headings…).
     ManuscriptLook,
-    /// The byline and the title page's contact block.
+    /// The paperback's pages (size, font, what stands between scenes).
+    PaperbackLook,
+    /// What a shop asks about the ebook (cover, description, ISBN…).
+    EbookDetails,
+    /// The byline, and what the title page says about reaching them.
     AuthorDetails,
     Sessions,
     SaveSession,
@@ -319,7 +323,17 @@ pub fn entries(app: &crate::app::App) -> Vec<Entry> {
             Action::ManuscriptLook,
         ),
         Entry::new(
-            "Author details (title page contact block)",
+            "Paperback look (page size, font, text size)",
+            "",
+            Action::PaperbackLook,
+        ),
+        Entry::new(
+            "Ebook details (cover, description, ISBN)",
+            "",
+            Action::EbookDetails,
+        ),
+        Entry::new(
+            "Author details (your name and how to reach you)",
             "",
             Action::AuthorDetails,
         ),

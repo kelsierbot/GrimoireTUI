@@ -12,6 +12,7 @@ use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+pub(in crate::app) use readers::HowMuch;
 
 mod about;
 mod cards;
@@ -27,6 +28,7 @@ mod looks;
 mod marks;
 mod menu;
 mod naming;
+mod pages;
 mod player;
 mod progress;
 mod readers;
@@ -89,6 +91,8 @@ impl Overlay {
             | Overlay::Sessions { sel, .. }
             | Overlay::Export { sel, .. }
             | Overlay::Look { sel, .. }
+            | Overlay::Paperback { sel, .. }
+            | Overlay::Ebook { sel, .. }
             | Overlay::Author { sel, .. }
             | Overlay::Kept { sel, .. }
             | Overlay::Taught { sel, .. }
@@ -102,6 +106,19 @@ impl Overlay {
 }
 
 impl App {
+    /// Paste into the box that's up. Its rows are one line each, so a line
+    /// break in the middle becomes a space, and so does a tab: words that
+    /// were apart stay apart.
+    pub fn paste_in_box(&mut self, text: &str) {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        for c in text.trim_end_matches('\n').chars() {
+            let c = if matches!(c, '\n' | '\t') { ' ' } else { c };
+            if !c.is_control() {
+                self.on_overlay_key(Key::Char(c));
+            }
+        }
+    }
+
     /// Whether the box that's up has somewhere for typed words to go. A
     /// paste only ever goes into one of those: pasted over a list, every
     /// letter would run as a key ("Tuesday" on the corkboard sends a scene
@@ -120,9 +137,11 @@ impl App {
             | Overlay::Sprint { .. }
             | Overlay::Palette { .. }
             | Overlay::Find { .. }
+            | Overlay::Ebook { .. }
             | Overlay::Author { .. } => true,
             Overlay::FindBook { confirm, .. } => !confirm,
-            Overlay::Look { sel, .. } => *sel == readers::KEYWORD_ROW,
+            Overlay::Look { sel, .. } => *sel == pages::KEYWORD,
+            Overlay::Paperback { sel, .. } => pages::typed_on_paper(*sel),
             Overlay::Help { reading, .. } => !reading,
             Overlay::Cork { typing, .. } => typing.is_some(),
             Overlay::Player { typing, .. } => *typing,
@@ -168,6 +187,8 @@ impl App {
             Overlay::SessionDiff { .. } => self.on_session_diff_key(key),
             Overlay::Export { .. } => self.on_export_key(key),
             Overlay::Look { .. } => self.on_look_key(key),
+            Overlay::Paperback { .. } => self.on_paperback_key(key),
+            Overlay::Ebook { .. } => self.on_ebook_key(key),
             Overlay::Author { .. } => self.on_author_key(key),
             Overlay::Spelling { .. } => self.on_spelling_key(key),
             Overlay::Names { .. } => self.on_names_key(key),
@@ -304,8 +325,10 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         Overlay::Sessions { .. } => session_list::draw_sessions(f, app, area, t),
         Overlay::SessionDiff { .. } => session_list::draw_session_diff(f, app, area, t),
         Overlay::Export { .. } => readers::draw_export(f, app, area, t),
-        Overlay::Look { .. } => readers::draw_look(f, app, area, t),
-        Overlay::Author { .. } => readers::draw_author(f, app, area, t),
+        Overlay::Look { .. } => pages::draw_look(f, app, area, t),
+        Overlay::Paperback { .. } => pages::draw_paperback(f, app, area, t),
+        Overlay::Ebook { .. } => pages::draw_ebook(f, app, area, t),
+        Overlay::Author { .. } => pages::draw_author(f, app, area, t),
         Overlay::Spelling { .. } => spelling::draw_spelling(f, app, area, t),
         Overlay::Cork {
             scope,

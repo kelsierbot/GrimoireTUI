@@ -164,7 +164,7 @@ fn fields(
             caret: app.caret,
             ghost,
             active,
-            picked: false,
+            ..Default::default()
         }
         .draw(f, field, t);
         if !active {

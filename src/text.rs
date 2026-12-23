@@ -98,6 +98,15 @@ pub(crate) fn thousands(n: usize) -> String {
     out
 }
 
+/// "84 KB", "1.2 MB".
+pub(crate) fn size(bytes: u64) -> String {
+    match bytes {
+        b if b >= 1_048_576 => format!("{:.1} MB", b as f64 / 1_048_576.0),
+        b if b >= 1024 => format!("{} KB", b / 1024),
+        b => format!("{b} bytes"),
+    }
+}
+
 /// "1 word", "2,345 words", "no scenes" is up to the caller.
 pub(crate) fn count(n: usize, one: &str) -> String {
     let s = if n == 1 {

@@ -70,7 +70,9 @@ Some of these want a scene open, so they show up once you're in one.
 - **Line width**: how long a line of prose can run. Each press tries the next: 60, 72, 80 or 100 columns, or the whole pane.
 - **Turn typewriter scrolling off / on**: in focus mode, the line you're writing stays near the middle of the screen.
 - **Reading voice…**: who reads aloud. A natural Piper voice if you have one, or your computer's own. See *Revision*.
-- **Manuscript look…** and **Author details…**: how the exported manuscript looks, and the name and contact details on its title page.
+- **Manuscript look…** and **Paperback look…**: how the pages look that you export.
+- **Ebook details…**: the cover, the description and the rest a shop asks about.
+- **Author details…**: your name and how to reach you, for the title page.
 
 Switches stay on screen after you press them, so you can see the change.
 

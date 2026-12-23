@@ -848,14 +848,7 @@ fn run(
             if matches!(app.overlay, Overlay::None) {
                 app.paste(text);
             } else if app.overlay_takes_text() {
-                // A tab is a space in a one-line box, as it is on the page.
-                for c in text
-                    .chars()
-                    .map(|c| if c == '\t' { ' ' } else { c })
-                    .filter(|c| !c.is_control())
-                {
-                    app.on_overlay_key(Key::Char(c));
-                }
+                app.paste_in_box(text);
             }
             continue;
         }
@@ -1014,14 +1007,8 @@ fn on_key(app: &mut App, k: KeyEvent, confirm_quit: &mut bool) -> bool {
             // Paste: into the page, or into whatever box is being typed in.
             KeyCode::Char('v') if matches!(app.overlay, Overlay::None) => app.paste_clipboard(),
             KeyCode::Char('v') if app.overlay_takes_text() => {
-                for c in app
-                    .clipboard_text()
-                    .chars()
-                    .map(|c| if c == '\t' { ' ' } else { c })
-                    .filter(|c| !c.is_control())
-                {
-                    app.on_overlay_key(Key::Char(c));
-                }
+                let text = app.clipboard_text();
+                app.paste_in_box(&text);
             }
             KeyCode::Char('a') if matches!(app.overlay, Overlay::None) => app.select_all(),
             // Bold and italics. Ctrl-I reaches Grimoire only where the

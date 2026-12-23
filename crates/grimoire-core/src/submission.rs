@@ -147,15 +147,13 @@ impl Manuscript {
         self.format == Format::Modern
     }
 
-    /// One line for a dialog: "Modern · Letter · double · Chapter One".
+    /// One line for a box: "Times New Roman · US Letter · double-spaced".
     pub fn summary(&self) -> String {
-        format!(
-            "{} · {} · {} · {}",
-            self.format.label(),
-            self.paper.label(),
-            self.spacing.label(),
-            self.chapter_heading.label()
-        )
+        let font = match self.format {
+            Format::Modern => "Times New Roman",
+            Format::Classic => "Courier",
+        };
+        format!("{font} · {} · {}", self.paper.label(), self.spacing.label())
     }
 }
 

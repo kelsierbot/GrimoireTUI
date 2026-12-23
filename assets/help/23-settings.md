@@ -13,6 +13,8 @@
 - **Turn typewriter scrolling on / off**: in focus mode, keep the line you're writing mid-screen (see *Focus mode*).
 - **Reading voice…**: the voice for *Read aloud* (see *Revision*). Its speed is set while it reads, with `-` and `+`.
 - **Manuscript look…**: the submission manuscript's format (see *Compile*).
-- **Author details…**: your name and contact block for the title page.
+- **Paperback look…**: the page size, the font and the size of the text (see *Paperback & EPUB*).
+- **Ebook details…**: the cover, the description, the ISBN and whatever else a shop asks for (see *Paperback & EPUB*).
+- **Author details…**: your name and how to reach you, for the title page.
 
 Settings are remembered in `~/.config/grimoire/`, and the manuscript's look and your author details are kept in the book's `novel.toml`, so they travel with it.

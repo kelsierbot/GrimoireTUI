@@ -11,22 +11,28 @@ When the book is ready to send, *Export…* in the menu (*Export for readers* in
 - **Typography**: curly quotes and apostrophes, real dashes and ellipses. Your own files stay exactly as you typed them.
 - **Nothing half-finished goes out quietly**: empty scenes and chapters are left out, `%% notes %%` are removed, and every TK is listed before anything is written.
 
-## The export dialog
+## The export box
 
-- `↑` `↓` move between rows. `Space` or `Enter` ticks a format or a part.
-- **Formats**: Word manuscript, PDF, Paperback, EPUB and Markdown.
-- **Include**: which parts go in.
-- **How much**: `←` `→` choose the whole book, the first chapters, chapters X–Y, or the first N words (the samples agents ask for), and type the number or range. The title page still gives the whole book's word count.
-- **Look…** and **Author details…** (below).
-- `x` (or `Enter` on the Export button) exports into the book's `exports/` folder. Files are named the way agents ask: `Surname_Title_Manuscript.docx`. When it's done, `o` opens that folder in your file manager.
+`↑` `↓` move, a click picks, and `Space` ticks. It reads from top to bottom:
 
-## Look…
+- **What to make**: a Word document, a PDF, a paperback, an ebook or Markdown. Tick as many as you like.
+- **What goes in**: each part can stay in or out. On **How much**, `←` `→` choose the whole book, the first chapters, chapters 1-3 or the first 10,000 words (the samples agents ask for). Type a number to change it. The title page still gives the whole book's word count.
+- **How it looks**: four boxes, and what you pick in them is kept with the book. *Manuscript look…* and *Author details…* are below; *Paperback look…* and *Ebook details…* are in *Paperback & EPUB*.
+- `x` exports from any row. So does `Enter` on the **Export** button, which says what it's about to make.
 
-The manuscript's format, also in *Esc › Settings › Manuscript look…*: **Modern** (Times) or **Classic** (Courier, underlined italics, straight quotes), US Letter or A4, double or 1.5 spacing, the chapter heading style (Chapter One, CHAPTER ONE, Chapter 1, 1, or the chapter's title), first paragraphs indented or flush, END / THE END / nothing, how a spaced hyphen is set, and the header keyword. `↑` `↓` choose, `←` `→` change, `Esc` saves.
+If there's still a TK in the text, you see it before anything is written: `x` exports anyway, and `t` takes you to the list of them.
+
+The files go in the book's `exports/` folder, named the way agents ask: `Surname_Title_Manuscript.docx`. When it's done, `o` opens that folder, and so does a click on a file.
+
+## Manuscript look…
+
+Also in *Esc › Settings*. **Modern** (Times) or **Classic** (Courier, underlined italics, straight quotes), US Letter or A4, double or 1.5 spacing, the chapter headings (Chapter One, CHAPTER ONE, Chapter 1, 1, or the chapter's title), first paragraphs indented or flush, END / THE END / nothing, what a spaced hyphen turns into, and the word at the top of each page. `↑` `↓` go from row to row, `←` `→` change one, and each row says what it's for. `Esc` saves.
+
+The header keyword is typed or pasted. Leave it empty and it's the title's first real word.
 
 ## Author details…
 
-Your byline (pen name), legal name, address, phone, email and an agent's details if you have one, for the title page. Saved in the book's `novel.toml`. Until they're filled in, the export dialog says so.
+Also in *Esc › Settings*: your byline (a pen name is fine), your legal name, address, phone, email, and your agent if you have one. They go on the title page. `Enter` goes to the next row, and `Esc` saves. Until there's a name and an email, the export box says so.
 
 ## PDF
 
@@ -35,5 +41,3 @@ A PDF is made with **LibreOffice** (free, from libreoffice.org). Without it, exp
 From the command line: `grimoire export --docx --pdf --chapters 1-3` (or `--words 10000`, `--parts 1,3`, `--epub`, `--md`).
 
 Compile and export stop if a required chapter, scene or edition page cannot be read. The message names its path. Convert an older text file to UTF-8 first. If a requested PDF fails, the terminal command reports failure and keeps the Word file.
-
-On the Header keyword row, type or paste your text. Use the arrows, Home or End to edit it.

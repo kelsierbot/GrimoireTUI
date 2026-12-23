@@ -494,7 +494,7 @@ fn shots() {
     s.draw();
     frames.push(s.json("spelling", None));
 
-    // The export dialog, author details filled in.
+    // The export box, author details filled in.
     let mut s = Shot::new("export", "Grimoire", w, h, false);
     s.key(KeyCode::Tab, none);
     s.key(KeyCode::Esc, none);

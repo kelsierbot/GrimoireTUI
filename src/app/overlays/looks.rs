@@ -259,10 +259,9 @@ pub(super) fn draw_custom(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
                 } else {
                     format!("#{buf}")
                 },
-                caret: None,
                 ghost: &now,
                 active: true,
-                picked: false,
+                ..Default::default()
             }
             .draw(f, Rect::new(x, at.y, 10, 1).intersection(at), t);
         }
@@ -285,7 +284,7 @@ pub(super) fn draw_custom(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         f.render_widget(line, at);
         let x = (at.x + 2 + name_w as u16).min(at.right());
         let place = Rect::new(x, at.y, at.right() - x, 1);
-        kit::Value::Pick(name.to_string()).draw(f, app, place, (row, on), t);
+        kit::Value::Pick(name.to_string()).draw(f, app, place, (row, on), false, t);
     }
 }
 

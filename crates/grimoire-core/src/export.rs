@@ -33,7 +33,7 @@ use anyhow::{Context, Result, bail};
 use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::manuscript::{Section, commas, numbered, rounded_words, section_of, spell};
 use crate::notes;
@@ -471,12 +471,35 @@ pub(crate) fn back_pages(p: &Project, edition: Edition) -> Vec<Cow<'_, str>> {
         .collect()
 }
 
-/// The ebook's cover: `[ebook] cover` in novel.toml, or a `cover.jpg` /
-/// `cover.png` in the book's folder or its Ebook front matter. Only a real
-/// JPEG or PNG counts — anything else would make an EPUB readers reject.
-pub(crate) fn find_cover(p: &Project) -> Option<(&'static str, Vec<u8>)> {
+/// What kind of picture a file is, by how it starts. An EPUB may hold a JPEG
+/// or a PNG as its cover; e-readers reject one with anything else in it.
+fn picture_kind(start: &[u8]) -> Option<&'static str> {
+    if start.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpeg")
+    } else if start.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else {
+        None
+    }
+}
+
+/// The first bytes of a file, without reading all of a large one.
+fn start_of(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut start = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(16)
+        .read_to_end(&mut start)
+        .ok()?;
+    Some(start)
+}
+
+/// Where an ebook's cover may be: the file `named` in novel.toml, then a
+/// `cover.jpg` / `cover.png` in the book's folder or its Ebook front matter.
+fn cover_places(p: &Project, named: &str) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    let named = p.meta.ebook.cover.trim();
+    let named = named.trim();
     if !named.is_empty() {
         candidates.push(p.root.join(named));
     }
@@ -501,17 +524,79 @@ pub(crate) fn find_cover(p: &Project) -> Option<(&'static str, Vec<u8>)> {
             candidates.push(d.join(name));
         }
     }
-    candidates.into_iter().find_map(|path| {
-        let bytes = std::fs::read(&path).ok()?;
-        let kind = if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-            "jpeg"
-        } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            "png"
-        } else {
-            return None;
+    candidates
+}
+
+/// The ebook's cover. Only a real JPEG or PNG counts.
+pub(crate) fn find_cover(p: &Project) -> Option<(&'static str, Vec<u8>)> {
+    cover_places(p, &p.meta.ebook.cover)
+        .into_iter()
+        .find_map(|path| {
+            let bytes = std::fs::read(&path).ok()?;
+            Some((picture_kind(&bytes)?, bytes))
+        })
+}
+
+/// Which file would be the cover, with `named` as `[ebook] cover`.
+pub fn cover_file(p: &Project, named: &str) -> Option<PathBuf> {
+    cover_places(p, named)
+        .into_iter()
+        .find(|path| is_cover(path))
+}
+
+/// Whether a file is a picture an ebook can have as its cover.
+pub fn is_cover(path: &Path) -> bool {
+    start_of(path).is_some_and(|s| picture_kind(&s).is_some())
+}
+
+/// What `[ebook] cover` should say for the picture at `from`. One that's
+/// outside the book is copied in beside the scenes, so the book keeps its
+/// cover when it's moved, synced or backed up. Nothing is ever overwritten:
+/// with another cover there already, the new one gets a name of its own.
+pub fn bring_cover(root: &Path, from: &Path) -> Result<String> {
+    use std::path::Component;
+    let within = |from: &Path, root: &Path| -> Option<PathBuf> {
+        let inside = from.strip_prefix(root).ok()?;
+        let plain = inside
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)));
+        plain.then(|| inside.to_path_buf())
+    };
+    let inside = within(from, root)
+        .or_else(|| within(&from.canonicalize().ok()?, &root.canonicalize().ok()?));
+    if let Some(inside) = inside {
+        let parts: Vec<_> = inside
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect();
+        return Ok(parts.join("/"));
+    }
+    let bytes = std::fs::read(from).with_context(|| format!("couldn't read {}", from.display()))?;
+    let ext = match picture_kind(&bytes) {
+        Some("jpeg") => "jpg",
+        Some(kind) => kind,
+        None => anyhow::bail!(
+            "{} isn't a JPEG or a PNG",
+            from.file_name().unwrap_or_default().to_string_lossy()
+        ),
+    };
+    for n in 1.. {
+        let name = match n {
+            1 => format!("cover.{ext}"),
+            n => format!("cover-{n}.{ext}"),
         };
-        Some((kind, bytes))
-    })
+        let to = root.join(&name);
+        match std::fs::read(&to) {
+            Ok(there) if there == bytes => return Ok(name),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                crate::atomic::write(&to, &bytes)?;
+                return Ok(name);
+            }
+            // Taken, by another picture or by something that can't be read.
+            _ => {}
+        }
+    }
+    unreachable!("there's always a next number")
 }
 
 /// A scene's text as it goes into the book: `%% notes %%` out, TKs kept
@@ -2139,13 +2224,47 @@ fn page_label(body: &str) -> Option<String> {
     })
 }
 
+/// An ISBN's digits (and a final X), without the hyphens.
+fn isbn_digits(isbn: &str) -> String {
+    isbn.chars()
+        .filter(|c| c.is_ascii_digit() || matches!(c, 'X' | 'x'))
+        .collect::<String>()
+        .to_uppercase()
+}
+
 /// An ISBN as a URN: digits (and a final X) only.
 fn isbn_urn(isbn: &str) -> Option<String> {
-    let digits: String = isbn
+    let digits = isbn_digits(isbn);
+    matches!(digits.len(), 10 | 13).then(|| format!("urn:isbn:{digits}"))
+}
+
+/// What's wrong with an ISBN, if something is: too few digits, or a slip
+/// that its last digit, which is worked out from the others, gives away.
+pub fn isbn_trouble(isbn: &str) -> Option<String> {
+    if isbn.trim().is_empty() {
+        return None;
+    }
+    let digits = isbn_digits(isbn);
+    let n = digits.len();
+    if !matches!(n, 10 | 13) {
+        return Some(format!(
+            "An ISBN has 13 digits, or 10 in an old one. This has {n}."
+        ));
+    }
+    let worth = |c: char| c.to_digit(10).unwrap_or(10);
+    let sum: u32 = digits
         .chars()
-        .filter(|c| c.is_ascii_digit() || *c == 'X' || *c == 'x')
-        .collect();
-    matches!(digits.len(), 10 | 13).then(|| format!("urn:isbn:{}", digits.to_uppercase()))
+        .enumerate()
+        .map(|(i, c)| match n {
+            10 => (10 - i as u32) * worth(c),
+            _ => [1, 3][i % 2] * worth(c),
+        })
+        .sum();
+    // An X is worth ten, and only ever comes last in a short one.
+    let x = digits.find('X').is_some_and(|i| n == 13 || i < 9);
+    let of = if n == 10 { 11 } else { 10 };
+    (x || !sum.is_multiple_of(of))
+        .then(|| "Those digits don't add up. One of them is probably a slip.".into())
 }
 
 #[cfg(test)]
@@ -3703,6 +3822,63 @@ mod tests {
         assert!(back_text.contains("epub:type=\"backmatter\""));
         assert!(page.contains(">About the Author</a>"));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_cover_from_outside_the_book_is_copied_in_and_nothing_is_overwritten() {
+        let dir = std::env::temp_dir().join(format!("grimoire-cover-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (root, elsewhere) = (dir.join("book"), dir.join("Pictures"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let jpeg = |n: u8| vec![0xFF, 0xD8, 0xFF, 0xE0, n];
+        let from = elsewhere.join("Front v3.JPG");
+        std::fs::write(&from, jpeg(1)).unwrap();
+        assert_eq!(bring_cover(&root, &from).unwrap(), "cover.jpg");
+        assert_eq!(std::fs::read(root.join("cover.jpg")).unwrap(), jpeg(1));
+        // The same picture again is the one that's there.
+        assert_eq!(bring_cover(&root, &from).unwrap(), "cover.jpg");
+        // Another one leaves the first alone.
+        std::fs::write(&from, jpeg(2)).unwrap();
+        assert_eq!(bring_cover(&root, &from).unwrap(), "cover-2.jpg");
+        assert_eq!(std::fs::read(root.join("cover.jpg")).unwrap(), jpeg(1));
+        assert_eq!(std::fs::read(root.join("cover-2.jpg")).unwrap(), jpeg(2));
+        // One that's in the book already stays where it is.
+        std::fs::create_dir_all(root.join("art")).unwrap();
+        std::fs::write(root.join("art/front.png"), b"\x89PNG\r\n\x1a\nx").unwrap();
+        assert_eq!(
+            bring_cover(&root, &root.join("art").join("front.png")).unwrap(),
+            "art/front.png"
+        );
+        // A way round through the book's folder is still outside it.
+        let round = root.join("..").join("Pictures").join("Front v3.JPG");
+        assert_eq!(bring_cover(&root, &round).unwrap(), "cover-2.jpg");
+        // And what an e-reader can't show isn't brought in at all.
+        let gif = elsewhere.join("front.gif");
+        std::fs::write(&gif, b"GIF89a").unwrap();
+        let why = bring_cover(&root, &gif).unwrap_err().to_string();
+        assert_eq!(why, "front.gif isn't a JPEG or a PNG");
+        assert!(bring_cover(&root, &elsewhere.join("gone.jpg")).is_err());
+        assert!(!is_cover(&gif) && is_cover(&from) && !is_cover(&elsewhere));
+    }
+
+    #[test]
+    fn a_slip_in_an_isbn_is_noticed() {
+        for good in [
+            "",
+            "978-0-306-40615-7",
+            "9780306406157",
+            "0-306-40615-2",
+            "0-8044-2957-X",
+        ] {
+            assert_eq!(isbn_trouble(good), None, "{good}");
+        }
+        let few = isbn_trouble("978-0-306").unwrap();
+        assert!(few.ends_with("This has 7."), "{few}");
+        for slip in ["978-0-306-40651-7", "0-306-40615-3", "0-8044-X957-2"] {
+            let why = isbn_trouble(slip).unwrap_or_else(|| panic!("{slip} passed"));
+            assert!(why.contains("don't add up"), "{why}");
+        }
     }
 
     #[test]

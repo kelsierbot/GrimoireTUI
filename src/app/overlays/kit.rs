@@ -11,6 +11,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// The columns a box spends on its border and the air inside it.
 pub(super) const EDGES: u16 = 4;
+/// The rows a box takes around its body: its border, its foot and the line
+/// above that.
+const FRAME: u16 = 4;
 
 /// A box, before it's drawn.
 #[derive(Default)]
@@ -231,6 +234,60 @@ pub(super) fn list<'a>(
     thumb(f, body, first, len, t);
 }
 
+/// What a group of rows is about, over the group.
+pub(super) fn heading(words: &str, t: &Theme) -> Line<'static> {
+    Line::styled(words.to_string(), Style::default().fg(t.accent))
+}
+
+/// Rows under headings: a line with a number can be picked, one without is
+/// a heading or the air before it. Short of room, the air goes first, and
+/// then the list scrolls. Gives back where the rows in view came out, for
+/// whatever more a row has on it.
+pub(super) fn groups(
+    f: &mut Frame,
+    app: &App,
+    body: Rect,
+    sel: usize,
+    mut rows: Vec<(Option<usize>, Line)>,
+    click: impl Fn(usize) -> Hit,
+    t: &Theme,
+) -> Vec<(usize, Rect)> {
+    let room = body.height as usize;
+    while rows.len() > room {
+        let air = |(i, l): &(Option<usize>, Line)| i.is_none() && l.width() == 0;
+        let Some(at) = rows.iter().rposition(air) else {
+            break;
+        };
+        rows.remove(at);
+    }
+    let len = rows.len();
+    let at = rows.iter().position(|(i, _)| *i == Some(sel)).unwrap_or(0);
+    let first = first_shown(at, len, room);
+    let mut places = Vec::new();
+    for (n, (i, line)) in rows.into_iter().enumerate().skip(first).take(room) {
+        let place = line_of(body, (n - first) as u16);
+        f.render_widget(line, place);
+        if let Some(i) = i {
+            app.lands(place, click(i));
+            places.push((i, place));
+        }
+    }
+    thumb(f, body, first, len, t);
+    places
+}
+
+/// ↑↓ and Tab through a form's rows, round from the last to the first. The
+/// caret goes to the end of whatever the new row holds.
+pub(super) fn next_row(key: Key, sel: &mut usize, rows: usize, caret: &mut Option<usize>) -> bool {
+    *sel = match key {
+        Key::Up | Key::BackTab => (*sel + rows - 1) % rows,
+        Key::Down | Key::Tab => (*sel + 1) % rows,
+        _ => return false,
+    };
+    *caret = None;
+    true
+}
+
 /// A place to type, standing out from the words around it whether or not
 /// it's the one being typed in.
 #[derive(Default)]
@@ -243,6 +300,9 @@ pub(super) struct Field<'a> {
     pub active: bool,
     /// All of it is picked: typing replaces it.
     pub picked: bool,
+    /// No ground of its own until it's the one being typed in, for rows that
+    /// lie close together: a stack of fields runs into one block.
+    pub quiet: bool,
 }
 
 impl Field<'_> {
@@ -251,7 +311,11 @@ impl Field<'_> {
         if at.width < 4 || at.height == 0 {
             return;
         }
-        let ground = Style::default().bg(t.sel);
+        let ground = if self.quiet && !self.active {
+            Style::default()
+        } else {
+            Style::default().bg(t.sel)
+        };
         f.render_widget(Block::default().style(ground), at);
         let room = at.width as usize - 2;
         let words = if self.picked && self.active {
@@ -287,7 +351,7 @@ pub(super) fn search(
         caret: app.caret,
         ghost,
         active: true,
-        picked: false,
+        ..Default::default()
     }
     .draw(f, line_of(body, 0), t);
     let y = (body.y + 2).min(body.bottom());
@@ -380,7 +444,8 @@ pub(super) struct Form<'a> {
     pub says: &'a str,
     pub rows: Vec<Row<'a>>,
     pub sel: usize,
-    /// What Enter and Esc do, in a word or two.
+    /// What Enter and Esc do, in a word or two. An Enter that does the same
+    /// as Esc needn't be said.
     pub enter: &'a str,
     pub esc: &'a str,
     pub width: u16,
@@ -397,24 +462,29 @@ impl Form<'_> {
             Some(Value::Typed { .. }) => "type to change it",
             _ => "←→ change it",
         };
+        let enter = match self.enter {
+            "" => String::new(),
+            does => format!("Enter {does}   "),
+        };
+        // Air between the rows only when the box's own sentence has its room
+        // too, and what's said about a row before the rows run out of view.
+        let tall = |step: u16| (step * len as u16).saturating_sub(step - 1) + 1 + Self::ABOUT;
+        let room = self.width.min(area.width).saturating_sub(EDGES) as usize;
+        let says = match wrap_words(self.says, room).len() as u16 {
+            0 => 0,
+            n => n + 1,
+        };
+        let most = area.height.saturating_sub(FRAME + says);
         let body = Sheet {
             title: self.title,
             says: self.says,
-            foot: &format!(
-                "{change}   ↑↓ choose   Enter {}   Esc {}",
-                self.enter, self.esc
-            ),
+            foot: &format!("{change}   ↑↓ choose   {enter}Esc {}", self.esc),
             width: self.width,
-            rows: (2 * len as u16).saturating_sub(1) + 1 + Self::ABOUT,
+            rows: tall(if tall(2) > most { 1 } else { 2 }),
         }
         .open(f, app, area, t);
-        // Air between the rows when there's room for it, and what's said
-        // about a row before the rows themselves run out of view.
-        let mut step = 2;
+        let step = if tall(2) > body.height { 1 } else { 2 };
         let mut under = 1 + Self::ABOUT;
-        if (2 * len as u16).saturating_sub(1) + under > body.height {
-            step = 1;
-        }
         if (len as u16) + under > body.height {
             under = body.height.saturating_sub(len as u16);
         }
@@ -436,7 +506,7 @@ impl Form<'_> {
             f.render_widget(name, at);
             let x = (at.x + 2 + label_w).min(at.right());
             let place = Rect::new(x, at.y, at.right() - x, 1);
-            row.value.draw(f, app, place, (i, on), t);
+            row.value.draw(f, app, place, (i, on), step == 1, t);
         }
         if under > 1 {
             let words = self.rows.get(sel).map_or("", |r| r.about);
@@ -472,7 +542,16 @@ pub(super) fn arrows(f: &mut Frame, app: &App, at: Rect, words: &str, t: &Theme)
 }
 
 impl Value<'_> {
-    pub fn draw(&self, f: &mut Frame, app: &App, at: Rect, (i, on): (usize, bool), t: &Theme) {
+    /// `tight`: the rows above and below touch this one.
+    pub fn draw(
+        &self,
+        f: &mut Frame,
+        app: &App,
+        at: Rect,
+        (i, on): (usize, bool),
+        tight: bool,
+        t: &Theme,
+    ) {
         let dim = Style::default().fg(t.dim);
         let mut put = |x: u16, words: &str, style: Style, hit: Option<Hit>| -> u16 {
             let w = (width(words) as u16).min(at.right().saturating_sub(x));
@@ -509,7 +588,7 @@ impl Value<'_> {
             }
             Value::OneOf(all, chosen) => {
                 let words = chosen.map_or("none", |c| all[c]);
-                Value::Pick(words.to_string()).draw(f, app, at, (i, on), t);
+                Value::Pick(words.to_string()).draw(f, app, at, (i, on), tight, t);
             }
             Value::Pick(words) => {
                 let arrow = Style::default().fg(if on { t.accent } else { t.dim });
@@ -536,6 +615,7 @@ impl Value<'_> {
                     ghost,
                     active: on,
                     picked: *picked,
+                    quiet: tight,
                 }
                 .draw(f, place, t);
             }
@@ -576,6 +656,7 @@ impl Ask<'_> {
             ghost: self.ghost,
             active: true,
             picked: self.picked,
+            ..Default::default()
         }
         .draw(f, body.intersection(Rect { height: 1, ..body }), t);
         for (i, l) in self.below.into_iter().enumerate() {
