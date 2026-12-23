@@ -190,6 +190,11 @@ pub fn spell(n: usize) -> String {
 /// Regenerate the managed block, leaving everything the author wrote alone.
 pub fn write_project_file(p: &Project) -> Result<PathBuf> {
     let path = project_file(&p.root);
+    if crate::project::icloud_stub(&path).exists() {
+        anyhow::bail!(
+            "project.md is still in iCloud, so the map wasn't updated (your notes in it are safe)"
+        );
+    }
     // Only a file that isn't there starts fresh. One that can't be read (not
     // UTF-8, or online-only and offline) is the author's, so nothing is written.
     let existing = match std::fs::read_to_string(&path) {
@@ -205,15 +210,23 @@ pub fn write_project_file(p: &Project) -> Result<PathBuf> {
 
     let out = if existing.is_empty() {
         format!("{}\n{body}\n", scaffold_head(p))
-    } else if let (Some(a), Some(b)) = (existing.find(BEGIN), existing.find(END)) {
+    } else if let Some((from, to)) = own_block(&existing) {
         // Splice: keep the author's prose above and below untouched.
-        format!("{}{body}{}", &existing[..a], &existing[b + END.len()..])
+        format!("{}{body}{}", &existing[..from], &existing[to..])
     } else {
         format!("{}\n\n{body}\n", existing.trim_end())
     };
 
     crate::atomic::write_text(&path, &out)?;
     Ok(path)
+}
+
+/// Where Grimoire's own block is in the project file: from its first mark to
+/// the end of its last. The closest two that belong together, because what
+/// stands after a block that lost its end is the author's.
+fn own_block(text: &str) -> Option<(usize, usize)> {
+    text.match_indices(END)
+        .find_map(|(b, _)| Some((text[..b].rfind(BEGIN)?, b + END.len())))
 }
 
 fn scaffold_head(p: &Project) -> String {
@@ -420,11 +433,45 @@ mod tests {
         let p = Project::load(&d).unwrap();
         assert!(write_project_file(&p).is_err());
         assert_eq!(fs::read(&map).unwrap(), bytes, "nothing written");
-        // Missing is fine: it starts fresh.
+        // Not downloaded: a hidden file stands in its place.
         fs::remove_file(&map).unwrap();
+        let stub = d.join(".project.md.icloud");
+        fs::write(&stub, "stub").unwrap();
+        assert!(write_project_file(&p).is_err());
+        assert!(!map.exists(), "nothing written beside it");
+        // Missing is fine: it starts fresh.
+        fs::remove_file(&stub).unwrap();
         write_project_file(&p).unwrap();
         assert!(fs::read_to_string(&map).unwrap().contains(BEGIN));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn notes_beside_a_broken_mark_in_the_map_stay() {
+        let root = book("map-marks");
+        let p = Project::load(&root).unwrap();
+        let map = project_file(&root);
+        write_project_file(&p).unwrap();
+        // The line that ends the map went away in another editor, and the
+        // writer goes on below it.
+        let cut = fs::read_to_string(&map).unwrap().replace(END, "");
+        fs::write(&map, format!("{cut}\nThe lamp must be blue.\n")).unwrap();
+        for _ in 0..3 {
+            write_project_file(&p).unwrap();
+            let now = fs::read_to_string(&map).unwrap();
+            assert_eq!(now.matches("The lamp must be blue.").count(), 1, "{now}");
+        }
+        // The two marks in the wrong order.
+        fs::write(&map, format!("One.\n{END}\nTwo.\n{BEGIN}\nThree.\n")).unwrap();
+        for _ in 0..3 {
+            write_project_file(&p).unwrap();
+            let now = fs::read_to_string(&map).unwrap();
+            for word in ["One.", "Two.", "Three."] {
+                assert_eq!(now.matches(word).count(), 1, "{now}");
+            }
+            assert_eq!(now.matches("## Manuscript").count(), 1, "{now}");
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
