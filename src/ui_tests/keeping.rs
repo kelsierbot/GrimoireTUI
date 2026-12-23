@@ -529,6 +529,63 @@ fn emptying_the_trash_of_a_book_thats_away_deletes_nothing() {
     assert!(named.exists());
 }
 
+/// A new book's first scenes are all alike, and none is another one moved: when
+/// the open one is deleted elsewhere, its words don't land in the next chapter.
+#[test]
+fn a_scene_deleted_elsewhere_is_not_taken_for_another_empty_one() {
+    let root = book("alike", true);
+    let scene = first_scene(&root);
+    let old = scene.with_file_name("09-Old.md");
+    fs::write(&old, "old").unwrap();
+    project::trash(&root, &old).unwrap();
+    let mut d = Desk::open(root.clone(), 120, 35);
+    d.key(KeyCode::Tab);
+    d.typed("words nobody else has ");
+    let before = everything(&root);
+    fs::remove_file(&scene).unwrap();
+    // Anything that reads the outline again: here, emptying the Trash.
+    d.app.start_empty_trash();
+    d.key(KeyCode::Char('y'));
+    assert_eq!(d.app.editor.text(), "", "it closed");
+    let said = "isn't in the book any more · its unsaved words are kept";
+    assert!(d.app.msg.contains(said), "{}", d.app.msg);
+    d.app.commit_saves();
+    let after = everything(&root);
+    let left = before.into_iter().filter(|(p, _)| *p != scene);
+    assert_eq!(after, left.collect::<Vec<_>>(), "no other scene changed");
+    let e = Desk::open(root.clone(), 120, 35);
+    let Overlay::Recover { items, .. } = &e.app.overlay else {
+        panic!("nothing is offered: {}", e.screen());
+    };
+    assert!(items[0].text.contains("words nobody else has"));
+}
+
+/// An act renamed elsewhere takes all its chapters along, and in a new book
+/// their first scenes are all alike: the open one is the one in its place.
+#[test]
+fn a_scene_that_moved_with_others_like_it_is_followed_by_its_place() {
+    let root = book("moved-alike", true);
+    let act = root.join("manuscript/01-Act-One");
+    let scene = act.join("02-Chapter-Two/01-Scene-One.md");
+    let mut d = Desk::open(root.clone(), 120, 35);
+    let i = d.app.project.nodes.iter().position(|n| n.path == scene);
+    d.app.reveal(i.unwrap());
+    d.app.focus = Focus::Tree;
+    d.key(KeyCode::Enter);
+    d.typed("thunder ");
+    let renamed = act.with_file_name("01-The-Coast");
+    fs::rename(&act, &renamed).unwrap();
+    d.app.look_at_the_disk();
+    assert!(d.app.msg.contains("followed it"), "{}", d.app.msg);
+    d.app.commit_saves();
+    let holds: Vec<PathBuf> = everything(&root)
+        .into_iter()
+        .filter(|(_, text)| text.contains("thunder"))
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(holds, [renamed.join("02-Chapter-Two/01-Scene-One.md")]);
+}
+
 /// A copy made while a scene waits to be saved has its words too, and the
 /// book that's opened from it offers them.
 #[test]

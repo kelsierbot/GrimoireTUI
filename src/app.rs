@@ -1702,15 +1702,23 @@ impl App {
         self.reload_failed = None;
     }
 
-    /// The open scene isn't at `path` any more. If the same words turn up
-    /// somewhere else, it was moved or renamed there: follow it. Otherwise it
+    /// The open scene isn't where it `was` any more. If the same words turn up
+    /// somewhere else, it was moved or renamed there: follow it. Not to one
+    /// that was `alike` all along, as a new book's empty scenes are; and where
+    /// a whole part moved, to the one in the same place in it. Otherwise it
     /// closes, or the next words would be typed into nothing.
-    fn follow_or_close(&mut self, path: &Path, seen: Option<sync::Fingerprint>) {
-        let moved = seen.and_then(|fp| {
-            self.project
-                .nodes
-                .iter()
-                .position(|n| n.kind == Kind::Scene && !n.parked && n.seen == Some(fp))
+    fn follow_or_close(&mut self, was: &project::Node, alike: &[PathBuf]) {
+        let same_place = |p: &Path| {
+            let parts = p.components().rev().zip(was.path.components().rev());
+            parts.take_while(|(a, b)| a == b).count()
+        };
+        let moved = was.seen.and_then(|fp| {
+            let nodes = self.project.nodes.iter().enumerate();
+            nodes
+                .filter(|(_, n)| n.kind == Kind::Scene && !n.parked && n.seen == Some(fp))
+                .filter(|(_, n)| !alike.contains(&n.path))
+                .min_by_key(|(_, n)| std::cmp::Reverse(same_place(&n.path)))
+                .map(|(j, _)| j)
         });
         match moved {
             Some(j) => {
@@ -1722,7 +1730,7 @@ impl App {
                 );
             }
             None => {
-                self.undo_stash.remove(path);
+                self.undo_stash.remove(&was.path);
                 self.editor = Editor::from_text("");
                 if self.focus == Focus::Editor {
                     self.focus = Focus::Tree;
@@ -3844,10 +3852,16 @@ impl App {
             .filter(|n| n.kind != Kind::Scene)
             .map(|n| (n.path.clone(), n.expanded))
             .collect();
-        let open_was = self.open.map(|i| {
-            let n = &self.project.nodes[i];
-            (n.path.clone(), n.seen)
-        });
+        let open_was = self.open.map(|i| self.project.nodes[i].clone());
+        // The other scenes with the same words on disk (none yet, often): if
+        // the open one is gone, it isn't one of them.
+        let alike: Vec<PathBuf> = match &open_was {
+            Some(open) => (self.project.nodes.iter())
+                .filter(|n| n.seen == open.seen && n.path != open.path)
+                .map(|n| n.path.clone())
+                .collect(),
+            None => Vec::new(),
+        };
         let held = self
             .tree_drag
             .and_then(|(from, _)| self.visible.get(from))
@@ -3882,7 +3896,7 @@ impl App {
         self.parents = self.project.parents();
         self.open = open_was
             .as_ref()
-            .and_then(|(p, _)| self.project.nodes.iter().position(|n| n.path == *p));
+            .and_then(|open| self.project.nodes.iter().position(|n| n.path == open.path));
         for old in unsaved {
             if let Some(i) = self.project.nodes.iter().position(|n| n.path == old.path) {
                 let n = &mut self.project.nodes[i];
@@ -3906,10 +3920,10 @@ impl App {
         self.refresh_visible();
         self.hold_row(held.and_then(|p| self.project.nodes.iter().position(|n| n.path == p)));
         self.refresh_names();
-        if let Some((path, seen)) = open_was
+        if let Some(was) = open_was
             && self.open.is_none()
         {
-            self.follow_or_close(&path, seen);
+            self.follow_or_close(&was, &alike);
         }
         Ok(())
     }

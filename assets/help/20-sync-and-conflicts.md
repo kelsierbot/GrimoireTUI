@@ -34,6 +34,8 @@ A scene's file can also turn up empty where there were words. Grimoire takes tha
 
 Some services replace a file by removing it for a moment. A scene that vanishes briefly isn't treated as deleted, and a file still being written isn't read until it settles.
 
+If the scene you have open is renamed or moved on another computer, the desk follows it there. If it's deleted there, the page closes. Words you hadn't saved yet are kept, and the desk tells you where.
+
 ## Names
 
 Everything Grimoire names is safe on every service and computer: no characters Windows forbids, nothing too long, and never two names that differ only by capitals or accents (on a Mac, on Windows and in Box, `Wren.md` and `wren.md` are the same file). If two such files are already in a folder, both are shown marked *name clash* for you to rename.
