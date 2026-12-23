@@ -29,6 +29,7 @@ pub mod novel_toml;
 pub mod paths;
 pub mod pdf;
 pub mod project;
+pub mod prose;
 pub mod recovery;
 mod rename;
 pub mod resume;

@@ -35,9 +35,11 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use crate::codex;
 use crate::manuscript::{Section, commas, numbered, rounded_words, section_of, spell};
 use crate::notes;
 use crate::project::{Kind, Node, Project};
+use crate::prose::{inline, is_scene_break, plain, without_links};
 use crate::submission::{
     ChapterHeading, Contact, FirstParagraph, Format, Manuscript, Paper, Spacing,
 };
@@ -451,7 +453,7 @@ pub(crate) fn front_pages(p: &Project, edition: Edition) -> Vec<Cow<'_, str>> {
         .iter()
         .filter(|n| n.kind == Kind::Scene && n.front_matter && n.compile)
         .filter(|n| edition_of(p, n).is_none_or(|e| e == edition))
-        .map(|n| prose(&n.body, hyphen))
+        .map(|n| prose(p, &n.body, hyphen))
         .filter(|body| !body.is_empty())
         .collect()
 }
@@ -466,7 +468,7 @@ pub(crate) fn back_pages(p: &Project, edition: Edition) -> Vec<Cow<'_, str>> {
             n.kind == Kind::Scene && n.area == crate::project::Area::BackMatter && n.compile
         })
         .filter(|n| edition_of(p, n).is_none_or(|e| e == edition))
-        .map(|n| prose(&n.body, hyphen))
+        .map(|n| prose(p, &n.body, hyphen))
         .filter(|body| !body.is_empty())
         .collect()
 }
@@ -600,14 +602,21 @@ pub fn bring_cover(root: &Path, from: &Path) -> Result<String> {
 }
 
 /// A scene's text as it goes into the book: `%% notes %%` out, TKs kept
-/// (see [`Book::tks`]), trimmed, and book typography done.
-pub(crate) fn prose(body: &str, hyphen: typeset::SpacedHyphen) -> Cow<'_, str> {
+/// (see [`Book::tks`]), links as the words a reader sees, trimmed, and book
+/// typography done.
+pub(crate) fn prose<'t>(p: &Project, body: &'t str, hyphen: typeset::SpacedHyphen) -> Cow<'t, str> {
     let noted = notes::strip_notes(body);
     let trimmed: Cow<'_, str> = match noted {
-        Cow::Borrowed(b) => Cow::Borrowed(b.trim()),
-        Cow::Owned(o) => Cow::Owned(o.trim().to_string()),
+        Cow::Borrowed(b) => match without_links(b, |target| codex::link_name(p, target)) {
+            Cow::Borrowed(b) => Cow::Borrowed(b.trim()),
+            Cow::Owned(o) => Cow::Owned(o.trim().to_string()),
+        },
+        Cow::Owned(o) => {
+            let linked = without_links(&o, |target| codex::link_name(p, target));
+            Cow::Owned(linked.trim().to_string())
+        }
     };
-    let typeset = match typeset::body(&trimmed, hyphen, is_break) {
+    let typeset = match typeset::body(&trimmed, hyphen, is_scene_break) {
         Cow::Owned(o) => Some(o),
         Cow::Borrowed(_) => None,
     };
@@ -779,7 +788,7 @@ fn gather<'a>(
                     }
                     continue;
                 }
-                let text = prose(&s.body, hyphen);
+                let text = prose(p, &s.body, hyphen);
                 if text.is_empty() {
                     if keep {
                         b.empty += 1;
@@ -820,7 +829,7 @@ fn gather<'a>(
                 }
                 return;
             }
-            let text = prose(&n.body, hyphen);
+            let text = prose(p, &n.body, hyphen);
             if text.is_empty() {
                 if keep {
                     b.empty += 1;
@@ -1181,126 +1190,6 @@ fn header_text(b: &Book) -> String {
 
 // ── Markdown, the text inside every format ───────────────────────────
 
-/// One styled stretch of a paragraph.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Run {
-    pub text: String,
-    pub italic: bool,
-    pub bold: bool,
-}
-
-/// Inline Markdown to runs: `*x*` and `_x_` italic, `**x**` and `__x__` bold,
-/// backslash escapes. A marker with nothing to pair with stays as typed, and
-/// an underscore inside a word is just an underscore.
-pub(crate) fn inline(s: &str) -> Vec<Run> {
-    let chars: Vec<char> = s.chars().collect();
-    let mut runs: Vec<Run> = Vec::new();
-    let mut buf = String::new();
-    let (mut italic, mut bold) = (None::<char>, None::<char>);
-
-    let flush = |buf: &mut String, runs: &mut Vec<Run>, italic: bool, bold: bool| {
-        if buf.is_empty() {
-            return;
-        }
-        match runs.last_mut() {
-            Some(r) if r.italic == italic && r.bold == bold => r.text.push_str(buf),
-            _ => runs.push(Run {
-                text: buf.clone(),
-                italic,
-                bold,
-            }),
-        }
-        buf.clear();
-    };
-
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\\' && chars.get(i + 1).is_some_and(|n| n.is_ascii_punctuation()) {
-            buf.push(chars[i + 1]);
-            i += 2;
-            continue;
-        }
-        if c != '*' && c != '_' {
-            buf.push(c);
-            i += 1;
-            continue;
-        }
-
-        let end = i + chars[i..].iter().take_while(|&&d| d == c).count();
-        let before = i.checked_sub(1).map(|k| chars[k]);
-        let after = chars.get(end).copied();
-        let mut left = end - i;
-
-        if can_close(c, before, after) {
-            if left >= 2 && bold == Some(c) {
-                flush(&mut buf, &mut runs, italic.is_some(), true);
-                bold = None;
-                left -= 2;
-            }
-            if left >= 1 && italic == Some(c) {
-                flush(&mut buf, &mut runs, true, bold.is_some());
-                italic = None;
-                left -= 1;
-            }
-        }
-        if left > 0 && can_open(c, before, after) {
-            if left >= 2 && bold.is_none() && has_closer(&chars, end, c, 2) {
-                flush(&mut buf, &mut runs, italic.is_some(), false);
-                bold = Some(c);
-                left -= 2;
-            }
-            if left >= 1 && italic.is_none() && has_closer(&chars, end, c, 1) {
-                flush(&mut buf, &mut runs, false, bold.is_some());
-                italic = Some(c);
-                left -= 1;
-            }
-        }
-        for _ in 0..left {
-            buf.push(c);
-        }
-        i = end;
-    }
-    flush(&mut buf, &mut runs, italic.is_some(), bold.is_some());
-    runs
-}
-
-fn can_open(c: char, before: Option<char>, after: Option<char>) -> bool {
-    after.is_some_and(|a| !a.is_whitespace())
-        && (c == '*' || !before.is_some_and(char::is_alphanumeric))
-}
-
-fn can_close(c: char, before: Option<char>, after: Option<char>) -> bool {
-    before.is_some_and(|b| !b.is_whitespace())
-        && (c == '*' || !after.is_some_and(char::is_alphanumeric))
-}
-
-/// Is there a run of at least `need` markers later in the line that could close?
-fn has_closer(chars: &[char], from: usize, c: char, need: usize) -> bool {
-    let mut k = from;
-    while k < chars.len() {
-        if chars[k] == '\\' {
-            k += 2;
-            continue;
-        }
-        if chars[k] != c {
-            k += 1;
-            continue;
-        }
-        let end = k + chars[k..].iter().take_while(|&&d| d == c).count();
-        let before = k.checked_sub(1).map(|j| chars[j]);
-        if end - k >= need && can_close(c, before, chars.get(end).copied()) {
-            return true;
-        }
-        k = end;
-    }
-    false
-}
-
-pub(crate) fn plain(s: &str) -> String {
-    inline(s).into_iter().map(|r| r.text).collect()
-}
-
 /// A scene body, line by line. The editor keeps one paragraph to a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Block<'a> {
@@ -1315,7 +1204,7 @@ pub(crate) fn blocks(body: &str) -> Vec<Block<'_>> {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .filter_map(|l| {
-            if is_break(l) {
+            if is_scene_break(l) {
                 return Some(Block::Break);
             }
             let hashes = l.bytes().take_while(|&b| b == b'#').count();
@@ -1332,20 +1221,6 @@ pub(crate) fn blocks(body: &str) -> Vec<Block<'_>> {
         .collect()
 }
 
-/// `#` alone (Shunn's scene break), or a Markdown rule: `***`, `* * *`, `---`.
-fn is_break(line: &str) -> bool {
-    if line == "#" || line == "\\#" {
-        return true;
-    }
-    let marks: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
-    marks.len() >= 3
-        && ['*', '-', '_']
-            .iter()
-            .any(|&m| marks.iter().all(|&c| c == m))
-}
-
-/// Escape text for XML. Also drops the control characters XML 1.0 forbids
-/// outright, so one stray byte in a scene can't make a file unreadable.
 pub(crate) fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -1355,6 +1230,8 @@ pub(crate) fn xml_escape(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\t' | '\n' | '\r' => out.push(c),
+            // Old text files have these between words, for a new line or page.
+            '\u{b}' | '\u{c}' => out.push(' '),
             c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => {}
             c => out.push(c),
         }
@@ -1366,11 +1243,13 @@ pub(crate) fn xml_escape(s: &str) -> String {
 
 /// A scene's text with a blank line between its paragraphs. In a scene one
 /// line is one paragraph; Markdown needs a blank line to see that, and joins
-/// lines without one. Blank lines already there count as that one.
+/// lines without one. Blank lines already there count as that one. A scene
+/// break inside it is the same `#` as the one between two scenes.
 fn md_paragraphs(s: &str) -> String {
     s.lines()
         .map(str::trim_end)
         .filter(|l| !l.trim().is_empty())
+        .map(|l| if is_scene_break(l) { "\\#" } else { l })
         .collect::<Vec<_>>()
         .join("\n\n")
 }
@@ -2684,6 +2563,7 @@ fn epub_with(b: &Book, x: &Extras) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dice::{Dice, many};
     use std::fs;
     use std::io::Read as _;
     use std::path::Path;
@@ -2806,7 +2686,7 @@ mod tests {
 
     #[test]
     fn inline_markdown_becomes_runs() {
-        let run = |text: &str, italic, bold| Run {
+        let run = |text: &str, italic, bold| crate::prose::Run {
             text: text.into(),
             italic,
             bold,
@@ -2885,8 +2765,8 @@ mod tests {
         );
         assert_eq!(
             xml_escape("bell\u{7} form\u{c}feed"),
-            "bell formfeed",
-            "XML 1.0 forbids these"
+            "bell form feed",
+            "XML 1.0 forbids these, and the words stay apart"
         );
         let look = Look::of(&Manuscript::default());
         assert!(docx_runs("<w:p> & *it*", &look).contains("&lt;w:p&gt; &amp; </w:t>"));
@@ -4095,6 +3975,283 @@ mod tests {
         assert!(fodt.contains("\u{201c}archive\u{201d}"));
         assert!(pdf.to_string_lossy().ends_with("_Paperback.pdf"));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// What a reader sees in each file an export makes: the name of the file
+    /// and its text, a paragraph to a line.
+    fn as_read(d: &Path) -> Vec<(String, String)> {
+        let p = Project::load(d).unwrap();
+        let _ = fs::remove_dir_all(d.join("exports"));
+        let made = export(
+            &p,
+            &ExportOptions {
+                paperback: true,
+                paperback_pdf: false,
+                ..all_options()
+            },
+        )
+        .unwrap();
+        let mut out = vec![(
+            "compile".to_string(),
+            markdown(&book(&p, None, Scope::Whole).unwrap()),
+        )];
+        // The paperback, as it goes to the program that makes its PDF.
+        let (print, _) = made.paperback_document.as_ref().unwrap();
+        out.push((
+            "paperback".to_string(),
+            xml_doc(print)
+                .unwrap()
+                .descendants()
+                .filter(|x| matches!(x.tag_name().name(), "p" | "h"))
+                .map(|x| {
+                    x.descendants()
+                        .filter_map(|x| match x.tag_name().name() {
+                            "tab" => Some("\t"),
+                            _ => x.text().filter(|_| x.is_text()),
+                        })
+                        .collect::<String>()
+                        + "\n"
+                })
+                .collect(),
+        ));
+        for file in &made.files {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let bytes = fs::read(file).unwrap();
+            let text = if name.ends_with(".docx") {
+                let doc = unzip(&bytes);
+                docx_paragraphs(entry(&doc, "word/document.xml"))
+                    .into_iter()
+                    .map(|(_, t)| t + "\n")
+                    .collect()
+            } else if name.ends_with(".epub") {
+                unzip(&bytes)
+                    .iter()
+                    .filter(|(n, _, _)| {
+                        n.ends_with(".xhtml")
+                            && !["nav", "title", "contents"].iter().any(|x| n.contains(x))
+                    })
+                    .map(|(n, _, t)| {
+                        let doc = xml_doc(t).unwrap_or_else(|e| panic!("{n}: {e}"));
+                        doc.descendants()
+                            .filter(|x| matches!(x.tag_name().name(), "p" | "h1" | "h2" | "h3"))
+                            .map(|x| {
+                                x.descendants()
+                                    .filter(roxmltree::Node::is_text)
+                                    .filter_map(|x| x.text())
+                                    .collect::<String>()
+                                    + "\n"
+                            })
+                            .collect::<String>()
+                    })
+                    .collect()
+            } else {
+                String::from_utf8_lossy(&bytes).into_owned()
+            };
+            out.push((name, text));
+        }
+        out
+    }
+
+    /// A link to a note is there for the writer. In the book it's only the
+    /// words that stand in it.
+    #[test]
+    fn a_link_in_a_scene_is_only_its_words_in_the_book() {
+        let d = flat_book(
+            "links",
+            &[(
+                "Chapter One",
+                "[[characters/01-Finch|Vess]] waited for [[Kaelen]].\n\n\
+                 *[[characters/02-Mr-Ash]]* did not. Nor did [[Kaelen#Early years]].\n\n\
+                 \"[[characters/03-Gone-Away.md]],\" he said, and left [[ open.\n",
+            )],
+        );
+        put(
+            &d,
+            "characters/01-Finch.md",
+            "---\ntitle: \"Finch\"\n---\n\n",
+        );
+        put(
+            &d,
+            "characters/02-Mr-Ash.md",
+            "---\ntitle: \"Mr. Ash\"\n---\n\n",
+        );
+        for (file, text) in as_read(&d) {
+            for want in [
+                "Vess waited for Kaelen.",
+                "Mr. Ash",
+                "did not. Nor did Kaelen.",
+                "“Gone Away,” he said, and left [[ open.",
+            ] {
+                assert!(text.contains(want), "{file} has no {want:?}:\n{text}");
+            }
+            assert!(!text.contains("]]"), "{file}:\n{text}");
+            assert!(!text.contains("characters/"), "{file}:\n{text}");
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The stars in a word that a writer doesn't spell out are the word's own,
+    /// and however they mark the end of a scene inside a file, it's a break.
+    #[test]
+    fn stars_in_a_word_and_scene_breaks_are_what_the_writer_meant() {
+        let d = flat_book(
+            "stars",
+            &[(
+                "Chapter One",
+                "\"What the f**k,\" they said.\n\n# # #\n\n*You f**king idiot.*\n\n###\n\n\
+                 It was un*real*.\n\n§\n\nThe end.\n",
+            )],
+        );
+        for (file, text) in as_read(&d) {
+            for want in ["“What the f**k,” they said.", "You f**king idiot."] {
+                assert!(text.contains(want), "{file} has no {want:?}: {text}");
+            }
+            let unreal = if file == "compile" || file.ends_with(".md") {
+                "It was un*real*."
+            } else {
+                "It was unreal."
+            };
+            assert!(text.contains(unreal), "{file}: {text}");
+            for mark in ["# # #", "###", "§"] {
+                assert!(!text.contains(mark), "{file} still has {mark}: {text}");
+            }
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Every word a writer wrote for the reader is in every file an export
+    /// makes, once and in order, whatever stands around it; and no word that
+    /// was only for them.
+    #[test]
+    fn any_words_come_out_as_they_went_in() {
+        const SOUNDS: [&str; 16] = [
+            "ba", "de", "fi", "go", "hu", "ka", "le", "mi", "no", "pu", "ra", "se", "ti", "vo",
+            "wu", "za",
+        ];
+        // Each word is there once: "zz" and its number.
+        fn word(n: &mut usize) -> String {
+            *n += 1;
+            let mut w = String::from("zz");
+            let mut left = *n;
+            while left > 0 {
+                w.push_str(SOUNDS[left % 16]);
+                left /= 16;
+            }
+            w
+        }
+        fn words(text: &str) -> Vec<&str> {
+            text.split(|c: char| !c.is_ascii_lowercase())
+                .filter(|w| w.starts_with("zz"))
+                .collect()
+        }
+        fn paragraph(d: &mut Dice, n: &mut usize, want: &mut Vec<String>) -> String {
+            let mut out = String::new();
+            for _ in 0..1 + d.below(12) {
+                let mut kept = |n: &mut usize| {
+                    let w = word(n);
+                    want.push(w.clone());
+                    w
+                };
+                let piece = match d.below(40) {
+                    0 => format!("*{}*", kept(n)),
+                    1 => format!("**{} {}**,", kept(n), kept(n)),
+                    2 => format!("_{}_.", kept(n)),
+                    3 => format!("\"{}\"", kept(n)),
+                    4 => format!("\"*{}*,\"", kept(n)),
+                    5 => format!("'{}'", kept(n)),
+                    6 => format!("{}--{}", kept(n), kept(n)),
+                    7 => format!("{} - {}", kept(n), kept(n)),
+                    8 => format!("{}...", kept(n)),
+                    9 => format!("%% {} %%", word(n)),
+                    10 => format!("{}%% {}%% ", kept(n), word(n)),
+                    11 => format!("[[{}]]", kept(n)),
+                    12 => format!("[[{}|{}]]", word(n), kept(n)),
+                    13 => format!("[[{}#{}]]", kept(n), word(n)),
+                    14 => format!("[[{}\n{}", kept(n), kept(n)),
+                    15 => format!("*{}", kept(n)),
+                    16 => format!("{}*", kept(n)),
+                    17 => format!("**{}*", kept(n)),
+                    18 => format!("<{}> & {}", kept(n), kept(n)),
+                    19 => format!("]]>{}<!--{}-->", kept(n), kept(n)),
+                    20 => format!("\\*{}\\* \\{}", kept(n), kept(n)),
+                    21 => format!("{}\u{a0}{}\t{}", kept(n), kept(n), kept(n)),
+                    22 => format!("é{}ß 他{}", kept(n), kept(n)),
+                    23 => format!("\u{0}{}\u{b}{}\u{1b}", kept(n), kept(n)),
+                    24 => format!("`{}`", kept(n)),
+                    25 => format!("[{}](http://x.org/a_b_c)", kept(n)),
+                    26 => format!("***{}***", kept(n)),
+                    27 => format!("*{} **{}** {}*", kept(n), kept(n), kept(n)),
+                    28 => format!("“*{}*” ‘{}’", kept(n), kept(n)),
+                    29 => format!("{} TK {}", kept(n), kept(n)),
+                    30 => format!("~~{}~~ =={}==", kept(n), kept(n)),
+                    31 => format!("&amp;{};", kept(n)),
+                    _ => kept(n),
+                };
+                out.push_str(&piece);
+                out.push_str(d.pick(&[" ", " ", " ", "  ", "\u{2009}"]));
+            }
+            out
+        }
+        many(300, |seed, d| {
+            let root = flat_book(&format!("any-{seed}"), &[]);
+            let (mut n, mut want) = (0, Vec::new());
+            for part in 1..=1 + d.below(3) {
+                for chapter in 1..=1 + d.below(3) {
+                    let folder = match (part, d.below(6)) {
+                        (1, 0) => format!("manuscript/{chapter:02}-Prologue"),
+                        (1, _) => format!("manuscript/{chapter:02}-Chapter"),
+                        (_, _) => format!("manuscript/{:02}-Act/{chapter:02}-Chapter", part + 3),
+                    };
+                    for scene in 1..=d.below(4) {
+                        let out_of_book = d.often(10);
+                        let mut own = Vec::new();
+                        let mut text = String::new();
+                        if out_of_book || d.often(2) {
+                            text.push_str("---\ntitle: \"A scene\"\n");
+                            if out_of_book {
+                                text.push_str("compile: false\n");
+                            }
+                            text.push_str("---\n");
+                        }
+                        for _ in 0..d.below(7) {
+                            text.push_str(d.pick(&["\n", "\n", "\r\n", "", " \n"]));
+                            match d.below(12) {
+                                0 => text.push_str(d.pick(&["#", "***", "# # #", "~", "---", "§"])),
+                                1 => {
+                                    text.push_str(d.pick(&["> ", "# ", "### ", "#", "- ", "1. "]));
+                                    text.push_str(&paragraph(d, &mut n, &mut own));
+                                }
+                                2 => {
+                                    let note = word(&mut n);
+                                    text.push_str(&format!("%% {note}\n{note} %%"));
+                                }
+                                _ => text.push_str(&paragraph(d, &mut n, &mut own)),
+                            }
+                            text.push('\n');
+                        }
+                        put(&root, &format!("{folder}/{scene:02}-Scene.md"), &text);
+                        if !out_of_book {
+                            want.extend(own);
+                        }
+                    }
+                }
+            }
+            if !want.is_empty() {
+                for (file, text) in as_read(&root) {
+                    let got = words(&text);
+                    let at = (0..got.len().max(want.len()))
+                        .find(|&i| got.get(i).copied() != want.get(i).map(String::as_str));
+                    assert!(
+                        at.is_none(),
+                        "{file} in {}: word {at:?} is {:?} and not {:?}",
+                        root.display(),
+                        at.and_then(|i| got.get(i)),
+                        at.and_then(|i| want.get(i)),
+                    );
+                }
+            }
+            fs::remove_dir_all(&root).unwrap();
+        });
     }
 
     /// A small flat book, no parts: each (folder, scene text) is one chapter.

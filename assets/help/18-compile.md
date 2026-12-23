@@ -7,8 +7,10 @@ When the book is ready to send, *Export…* in the menu (*Export for readers* in
 - **A title page**: your contact block top left, "about 82,000 words" top right (rounded the way publishers expect), the title halfway down, and your byline under it.
 - **Every page after it**: Times New Roman 12, double-spaced, one-inch margins, half-inch indents, and `Surname / KEYWORD / page` in the top right corner.
 - **Chapters** start a third of the way down a new page; a part shares its first chapter's page. A Prologue or Epilogue keeps its own heading.
-- **Scene breaks** are a centred `#`, and the manuscript ends with END.
+- **Scene breaks** are a centred `#`, and the manuscript ends with END. A break you typed inside a scene counts too: `***`, `* * *`, `---`, `#`, `~` or `⁂`, alone on its line.
 - **Typography**: curly quotes and apostrophes, real dashes and ellipses. Your own files stay exactly as you typed them.
+- **Links** to your notebook come out as their words: `[[Vess]]` is Vess in the book.
+- **Stars inside a word** that you'd rather not spell out (`d**n`) stay stars.
 - **Nothing half-finished goes out quietly**: empty scenes and chapters are left out, `%% notes %%` are removed, and every TK is listed before anything is written.
 
 ## The export box

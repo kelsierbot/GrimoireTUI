@@ -26,7 +26,7 @@ Open a scene from the outline and press `Tab` (or click the page) to write in it
 - `Ctrl-B` does the same with **bold**.
 - Both are in *Esc › Writing tools* too, and in `Ctrl-K` (*Italic*, *Bold*). Some terminals send `Ctrl-I` as `Tab`; the menu always works.
 
-In the file, italics are `*stars*` and bold is `**double stars**`, the way Markdown writes them, and every export turns them into real italics and bold.
+In the file, italics are `*stars*` and bold is `**double stars**`, the way Markdown writes them, and every export turns them into real italics and bold. Stars inside a word (`d**n`) stay as you typed them.
 
 ## Undo
 
