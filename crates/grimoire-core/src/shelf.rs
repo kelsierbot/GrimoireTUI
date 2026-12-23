@@ -393,10 +393,17 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
     }
     // The book is the folder that has `manuscript` in it: the copy's one
     // top folder (as Grimoire makes them), or the copy itself if someone
-    // zipped up the inside of a book.
-    let top = entries
-        .iter()
-        .find_map(|(_, p)| {
+    // zipped up the inside of a book. The book's own folder can be called
+    // `manuscript` too: then its settings are in that one.
+    let has = |inside: &str| entries.iter().any(|(_, p)| p.starts_with(inside));
+    let named_so = has("manuscript/manuscript")
+        && ["novel.toml", ".grimoire"]
+            .iter()
+            .any(|own| has(&format!("manuscript/{own}")) && !has(own));
+    let top = if named_so {
+        Some(PathBuf::from("manuscript"))
+    } else {
+        entries.iter().find_map(|(_, p)| {
             let parts: Vec<_> = p.components().collect();
             parts
                 .iter()
@@ -404,7 +411,8 @@ pub fn open_copy(copy: &Path, home: &Path) -> Result<PathBuf> {
                 .filter(|&at| at <= 1 && (parts.len() > at + 1 || p.ends_with("manuscript")))
                 .map(|at| parts[..at].iter().collect::<PathBuf>())
         })
-        .with_context(not_ours)?;
+    }
+    .with_context(not_ours)?;
     let name = match top.file_name() {
         Some(n) => n.to_string_lossy().to_string(),
         None => copy
@@ -789,6 +797,48 @@ mod tests {
         let opened = open_copy(&hand, &home).unwrap();
         assert_eq!(opened, home.join("My Novel"));
         assert!(opened.join("manuscript/01-One/01-Scene.md").is_file());
+    }
+
+    /// A book's folder can have the same name as the folder in it that holds
+    /// the scenes. The copy still opens as the book it was.
+    #[test]
+    fn a_book_in_a_folder_called_manuscript_opens_as_it_was() {
+        let d = tmp("called-manuscript");
+        let root = book(&d, "manuscript");
+        let copy = save_copy(&root, "Ash", &d.join("copies"), day()).unwrap();
+        let home = d.join("Grimoire Books");
+        let opened = open_copy(&copy, &home).unwrap();
+        assert_eq!(
+            files_of(&opened).unwrap().len(),
+            files_of(&root).unwrap().len()
+        );
+        assert_eq!(opened, home.join("manuscript"));
+        for (was, inside) in files_of(&root).unwrap() {
+            let now = opened.join(&inside);
+            assert_eq!(now.is_dir(), was.is_dir(), "{inside}");
+            assert_eq!(fs::read(&now).ok(), fs::read(&was).ok(), "{inside}");
+        }
+    }
+
+    /// The inside of a book zipped by hand can have an act called
+    /// `manuscript`. That one isn't the book.
+    #[test]
+    fn an_act_called_manuscript_is_not_taken_for_the_book() {
+        let d = tmp("act-manuscript");
+        let hand = d.join("My Novel.zip");
+        let mut z = zip::ZipWriter::new(fs::File::create(&hand).unwrap());
+        for (name, text) in [
+            ("manuscript/manuscript/01-Scene.md", "Once."),
+            ("novel.toml", "title = \"My Novel\"\n"),
+        ] {
+            z.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        let opened = open_copy(&hand, &d.join("home")).unwrap();
+        assert!(opened.join("manuscript/manuscript/01-Scene.md").is_file());
+        assert!(opened.join("novel.toml").is_file());
     }
 
     #[test]
