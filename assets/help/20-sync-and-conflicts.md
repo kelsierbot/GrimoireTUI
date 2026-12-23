@@ -28,6 +28,8 @@ One `Ctrl-Z` takes it back. Nothing is ever deleted.
 
 A file your sync service hasn't downloaded (online-only, still arriving, or offline) is shown in the outline as *offline* and is never saved over. Grimoire reads it once it arrives. Export waits until every scene can be read.
 
+A scene's file can also turn up empty where there were words. Grimoire takes that for a file that hasn't arrived yet: the words stay on the page and in the scene's history, and nothing is saved over them. If the file is still empty when you leave, Grimoire offers the words back the next time you open the book.
+
 ## Files that blink
 
 Some services replace a file by removing it for a moment. A scene that vanishes briefly isn't treated as deleted, and a file still being written isn't read until it settles.

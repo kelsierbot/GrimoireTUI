@@ -10,7 +10,7 @@ If the power goes out in the middle of a save, open the book again. Words that d
 
 ## History
 
-Every scene keeps dated copies of itself as you work: at most one every five minutes, plus how it was before today's first change and before anything drastic (a replace across the book, restoring an old version).
+Every scene keeps dated copies of itself as you work: at most one every five minutes, plus how it was before today's first change and before anything drastic (a replace across the book, restoring an old version, another program taking words out of the file).
 
 - `H` in the outline (or *Scene history* in `Ctrl-K`) shows the scene's history, newest first. `↑` `↓` or a click choose a version, and the page beside it shows what's different: words that are **gone since** are struck through, words that are **new since** are underlined.
 - `PgUp` `PgDn` or `Space` read on in a long one. It opens at the first change, and `PgUp` goes back from there to the beginning.
@@ -20,7 +20,7 @@ The copies live in `.grimoire/history/`, as plain Markdown.
 
 ## Recovery
 
-If a save fails (a full disk, a file another program has locked) or Grimoire stops unexpectedly, Grimoire tries to keep your words in `.grimoire/recovery/`. Next time the book opens, Grimoire offers them back:
+If a save fails (a full disk, a file another program has locked), another program empties a scene's file, or Grimoire stops unexpectedly, Grimoire tries to keep your words in `.grimoire/recovery/`. Next time the book opens, Grimoire offers them back:
 
 - **Put them back**: they go into their scenes. What the scenes say now is kept in their history first.
 - **Keep the saved versions**: your scenes stay as they are, and the recovered words go to the Trash, not away.

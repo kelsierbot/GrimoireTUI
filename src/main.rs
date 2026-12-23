@@ -73,6 +73,9 @@ fn main() -> Result<()> {
         } else {
             let c = manuscript::compile(&project)?;
             println!("Compiled {}", pretty(&c.path));
+            if let Some(old) = &c.kept {
+                println!("{}", grimoire_core::made::kept_line(old));
+            }
             println!(
                 "  {} chapters · {} scenes · {} words{}",
                 c.chapters,
@@ -528,6 +531,9 @@ fn export_command(mut args: impl Iterator<Item = String>) -> Result<()> {
     )?;
     for f in &out.files {
         println!("Wrote {}", pretty(f));
+    }
+    for old in &out.kept {
+        println!("{}", grimoire_core::made::kept_line(old));
     }
 
     for n in &out.notes {

@@ -32,7 +32,7 @@ A date or a year at the start of a name isn't a place in the order. `2024-12-24 
 Both are in *Esc › Export*, and in `Ctrl-K`:
 
 - *One-page map of the book* writes `project.md`: every part, chapter and scene, with word counts and a link to each file, in a marked block Grimoire rewrites each time. Anything you write above or below the block is left alone. From a terminal: `grimoire index`.
-- *One Markdown file* writes the whole book as `title-manuscript.md`, beside `novel.toml`, with the same care as Export. From a terminal: `grimoire compile`.
+- *One Markdown file* writes the whole book as `title-manuscript.md`, beside `novel.toml`, with the same care as Export. If you wrote in the last one, it stays beside the new one, with the day in its name. From a terminal: `grimoire compile`.
 
 ## A scene's frontmatter
 

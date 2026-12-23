@@ -28,6 +28,8 @@ If there's still a TK in the text, you see it before anything is written: `x` ex
 
 The files go in the book's `exports/` folder, named the way agents ask: `Surname_Title_Manuscript.docx`. When it's done, `o` opens that folder, and so does a click on a file.
 
+Each export makes its files new. If you or an editor wrote in the last one (comments in the Word file, say), that one stays too: it gets the day it was changed in its name, and the new one goes beside it.
+
 ## Manuscript look…
 
 Also in *Esc › Export*. **Modern** (Times) or **Classic** (Courier, underlined italics, straight quotes), US Letter or A4, double or 1.5 spacing, the chapter headings (Chapter One, CHAPTER ONE, Chapter 1, 1, or the chapter's title), first paragraphs indented or flush, END / THE END / nothing, what a spaced hyphen turns into, and the word at the top of each page. `↑` `↓` go from row to row, `←` `→` change one, and each row says what it's for. `Esc` saves.

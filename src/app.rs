@@ -1630,14 +1630,26 @@ impl App {
                 self.tree_stale = true;
             }
             DiskChange::Unavailable(why) => {
+                // An empty file may stay empty: the next start offers these.
+                let emptied = why == project::Unavailable::empty();
+                let kept = emptied && self.recovery.keep(&self.project, i).is_ok();
                 if open || self.project.nodes[i].dirty {
-                    self.msg = format!(
-                        "{title}: {} · what's here is kept, and nothing is saved over it until it can be read",
-                        why.why
-                    );
+                    self.msg = match kept {
+                        true => format!(
+                            "{title}: {} · the words here are kept, and offered next time if they aren't back by then",
+                            why.why
+                        ),
+                        false => format!(
+                            "{title}: {} · what's here is kept, and nothing is saved over it until it can be read",
+                            why.why
+                        ),
+                    };
                 }
             }
             DiskChange::Available => {
+                if !self.project.nodes[i].dirty {
+                    self.recovery.clear(&self.project.nodes[i].path);
+                }
                 if open {
                     let body = self.project.nodes[i].body.clone();
                     self.editor.set_text(&body);
@@ -3788,7 +3800,8 @@ impl App {
         if !stranded.is_empty() {
             self.msg = Self::stranded_note(&stranded);
         }
-        let next = Project::load(&root)?;
+        let mut next = Project::load(&root)?;
+        self.project.hand_over(&mut next);
         for old in &unsaved {
             if next.nodes.iter().any(|n| n.path == old.path) {
                 continue;
@@ -4919,6 +4932,9 @@ impl App {
                     c.words,
                     c.path.file_name().unwrap_or_default().to_string_lossy()
                 );
+                if let Some(old) = &c.kept {
+                    self.msg = format!("{} · {}", self.msg, grimoire_core::made::kept_line(old));
+                }
             }
             Err(e) => self.msg = format!("compile failed: {e}"),
         }
