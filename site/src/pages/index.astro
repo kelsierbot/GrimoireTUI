@@ -26,7 +26,7 @@ const nav = [
   ]},
   { group: 'writing', items: [
     { id: 'desk',    label: 'the desk',     title: 'the desk' },
-    { id: 'compile', label: 'compile',      title: 'compile' },
+    { id: 'compile', label: 'export',       title: 'export' },
     { id: 'sync',    label: 'sync',         title: 'sync' },
   ]},
   { group: 'around it', items: [
@@ -57,7 +57,7 @@ const DEFAULT_THEME = 'Rainbow';
     <title>grimoire: a terminal writing desk for novels</title>
     <meta
       name="description"
-      content="A terminal writing desk for novels. Your manuscript is a folder of plain Markdown. It compiles to a standard-format manuscript, a paperback and an EPUB, and stays safe in any sync service. Rust and Ratatui."
+      content="A terminal writing desk for novels. Your manuscript is a folder of plain Markdown. It exports a standard-format manuscript, a paperback and an EPUB, and stays safe in any sync service. Rust and Ratatui."
     />
     <link rel="canonical" href="https://grimoiretui.com/" />
     <meta name="theme-color" content="#15121f" />
@@ -189,7 +189,7 @@ const DEFAULT_THEME = 'Rainbow';
               splits it into chapters and scenes for you, italics and all. Every word comes across.
             </p>
             <p>
-              When the book is done it compiles a submission manuscript in standard format, a
+              When the book is done it makes a submission manuscript in standard format, a
               print-ready paperback and an EPUB. While you write, it keeps the
               book safe in whatever syncs it: Dropbox, Google Drive, pCloud, Box.
             </p>
@@ -338,7 +338,7 @@ const DEFAULT_THEME = 'Rainbow';
           </section>
 
           <section id="compile" role="tabpanel" aria-labelledby="tab-compile">
-            <h2>compile</h2>
+            <h2>export</h2>
             <p>
               One box makes them all: tick a Word document, a PDF, a paperback, an ebook or
               Markdown, choose what goes in, and press <kbd>x</kbd>.
@@ -354,7 +354,7 @@ const DEFAULT_THEME = 'Rainbow';
             </p>
             <figure class="shot">
               <img src={shot('manuscript')} width="3005" height="1330" loading="lazy"
-                alt="The first three pages of a compiled manuscript: a title page with contact block and word count, Act One and Chapter One on the opening page, a page with a centred # scene break" />
+                alt="The first three pages of an exported manuscript: a title page with contact block and word count, Act One and Chapter One on the opening page, a page with a centred # scene break" />
               <figcaption>10: a manuscript for agents and editors</figcaption>
             </figure>
             <ul>
@@ -371,9 +371,9 @@ const DEFAULT_THEME = 'Rainbow';
               <figcaption>11: a print-ready paperback, 5×8 to 6×9</figcaption>
             </figure>
             <p>
-              The same book compiles as a <strong>paperback</strong>, with mirrored margins and the
+              The same book comes out as a <strong>paperback</strong> too, with mirrored margins and the
               gutter KDP asks for, running heads, chapters on the right-hand page, justified and
-              hyphenated. It also compiles as an <strong>EPUB</strong> with a cover, contents and metadata.
+              hyphenated, and as an <strong>EPUB</strong> with a cover, contents and metadata.
             </p>
             <p class="mute">
               Empty scenes and chapters are left out, and every TK is listed before anything is

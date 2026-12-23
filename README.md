@@ -333,7 +333,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   bottom row.
 - **Notes that never reach the book.** `%% like this %%` (Obsidian's comment
   syntax, across lines if you like) and `TK` are dimmed as you write, left out
-  of every word count, compile and export, and kept on disk exactly as typed.
+  of every word count and every export, and kept on disk exactly as typed.
   `Ctrl-T` lists them all.
 - **Sprints and targets.** *Start a sprint…* sets a word goal and minutes and
   starts the timer; the bottom row counts `sprint 212/500 · 14:32`. A scene's
@@ -470,12 +470,12 @@ mentions it. Nothing extra is stored; it's all read from the files.
 
 <p align="center"><img src="assets/screenshots/export.png" alt="The export box: what to make (a Word document, a PDF, a paperback, an ebook, Markdown), what goes in, and how it looks" width="100%"></p>
 
-### Compiling for submission
+### Exporting for submission
 
-Export compiles a submission manuscript in William Shunn's modern standard
+Export makes a submission manuscript in William Shunn's modern standard
 manuscript format by default:
 
-<p align="center"><img src="assets/screenshots/manuscript.png" alt="The first three pages of a compiled manuscript: a title page with the contact block and word count, Part One and Chapter One on the opening page, and a page with a centred # scene break" width="100%"></p>
+<p align="center"><img src="assets/screenshots/manuscript.png" alt="The first three pages of an exported manuscript: a title page with the contact block and word count, Act One and Chapter One on the opening page, and a page with a centred # scene break" width="100%"></p>
 
 - **The title page**: your contact block top left, single-spaced (legal name,
   address, phone, email, and an agent if you have one: *Author details…* in
@@ -515,7 +515,7 @@ the export box says so and writes everything else. If you request a PDF on the c
 
 ### The reader editions
 
-Every edition is compiled the same way as the manuscript (empty chapters
+Every edition is made the same way as the manuscript (empty chapters
 left out, the same typography, TKs kept and warned about, a Prologue under
 its own name) and laid out for its readers:
 
