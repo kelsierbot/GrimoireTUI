@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.1 · Only what you threw away
+
+Four small repairs, for books that live on more than one computer and for
+copies you open again. Thank you to the person who found the first two and
+wrote them down so well.
+
+- **Emptying the Trash** takes only what was in it when you were asked. If
+  something landed there while the question was still open, from your other
+  computer for example, it used to go too. Now it stays, and the desk tells
+  you.
+- **A copy of a book** whose folder is called *manuscript* opened one folder
+  too high, with its notes and settings out of place. Now it opens as the
+  book it was.
+- **If your other computer deletes the scene you have open**, the desk could
+  take the next empty scene for it and put the words you hadn't saved there.
+  Now the page closes, and your words are kept and offered the next time you
+  open the book.
+- **If your other computer renames an act**, the desk stays with the scene you
+  have open, also in a new book where many scenes are still empty.
+
 ## 0.10.0 · The easy one
 
 Every screen was tried as three people: somebody who has never opened a
