@@ -2,7 +2,7 @@
 
 *Esc › Settings* opens a menu of its own. Switches stay open to show their new state; `←` or `Esc` goes back to the main menu. Each row says what it does while it's highlighted.
 
-- **Themes…**: the nineteen themes and your own (see *Themes*). Also `F9`.
+- **Themes…**: the nineteen themes and your own, and whether your window is dark or light (see *Themes*). Also `F9`.
 - **Music source…**: YouTube Music, Spotify, Jellyfin or Plex.
 - **Turn music on / off**: music is off until you turn it on.
 - **Turn spellcheck on / off**.

@@ -20,7 +20,8 @@ use crate::app::App;
 use crate::music::State as MusicState;
 use crate::scene::{Cell, H, Ink, W};
 use crate::theme::Theme;
-use crate::ui::{bar_colour, blend, truncate};
+use crate::theme::mix;
+use crate::ui::{bar_colour, truncate};
 use crate::visualizer::Analyzer;
 use ratatui::style::Color;
 
@@ -618,7 +619,7 @@ pub(crate) fn render(
                         Ink::Paint(if on {
                             t.warn
                         } else {
-                            blend(t.warn, t.border, 0.6)
+                            mix(t.warn, t.border, 0.6)
                         }),
                     );
                 }
@@ -643,7 +644,7 @@ fn paint(look: &Look, t: &Theme, i: usize, n: usize, h: f32) -> Color {
     match look.paint {
         Paint::Height => bar_colour(t, (h.clamp(0.0, 1.0) * 255.0) as u8),
         Paint::Ramp(stops) => ramp(t, stops, h),
-        Paint::Column(stops) => blend(ramp(t, stops, across), t.text, h * 0.12),
+        Paint::Column(stops) => mix(ramp(t, stops, across), t.text, h * 0.12),
         Paint::Heat => {
             if h < 0.55 {
                 t.foliage
@@ -655,14 +656,14 @@ fn paint(look: &Look, t: &Theme, i: usize, n: usize, h: f32) -> Color {
         }
         Paint::Stripes => {
             let hues = [t.bloom, t.sun, t.foliage, t.moon, t.accent, t.warn];
-            blend(hues[i % hues.len()], t.border, (1.0 - h) * 0.35)
+            mix(hues[i % hues.len()], t.border, (1.0 - h) * 0.35)
         }
         Paint::Duo(body, _) => body.of(t),
         Paint::Contribution => {
             let q = (h * 4.0).floor().min(3.0) / 3.0;
-            blend(blend(t.turf, t.border, 0.3), t.foliage, q)
+            mix(mix(t.turf, t.border, 0.3), t.foliage, q)
         }
-        Paint::Skyline => blend(t.border, t.accent, 0.35),
+        Paint::Skyline => mix(t.border, t.accent, 0.35),
     }
 }
 
@@ -670,9 +671,9 @@ fn paint(look: &Look, t: &Theme, i: usize, n: usize, h: f32) -> Color {
 fn ramp(t: &Theme, stops: [Role; 3], x: f32) -> Color {
     let x = x.clamp(0.0, 1.0) * 2.0;
     if x <= 1.0 {
-        blend(stops[0].of(t), stops[1].of(t), x)
+        mix(stops[0].of(t), stops[1].of(t), x)
     } else {
-        blend(stops[1].of(t), stops[2].of(t), x - 1.0)
+        mix(stops[1].of(t), stops[2].of(t), x - 1.0)
     }
 }
 
@@ -741,18 +742,18 @@ fn draw_bar(
                 // roofline, each building keeping its own colour. Which
                 // windows are lit is fixed to building and floor, so the
                 // city holds still while the buildings rise and fall.
-                let wall = blend(t.border, t.accent, 0.22);
+                let wall = mix(t.border, t.accent, 0.22);
                 let neon = [t.accent, t.bloom, t.moon][hash(i, 7) % 3];
                 for (c, x) in columns(i).enumerate() {
                     g[y][x] = if tip {
-                        ('▔', Ink::Lit(blend(neon, t.text, beat * 0.3), wall))
+                        ('▔', Ink::Lit(mix(neon, t.text, beat * 0.3), wall))
                     } else if hash(i * 4 + c, k) % 5 < 2 {
                         let glass = if hash(i + c, k * 3).is_multiple_of(3) {
                             t.moon
                         } else {
                             t.sun
                         };
-                        ('▪', Ink::Lit(blend(glass, t.text, beat * 0.35), wall))
+                        ('▪', Ink::Lit(mix(glass, t.text, beat * 0.35), wall))
                     } else {
                         ('█', Ink::Paint(wall))
                     };
@@ -761,7 +762,7 @@ fn draw_bar(
             }
             // The beat lifts every bar a little, the tips a little more.
             let glow = beat * 0.3 + if tip { 0.15 } else { 0.0 };
-            colour = blend(colour, t.text, glow);
+            colour = mix(colour, t.text, glow);
             for x in columns(i) {
                 g[y][x] = (ch, Ink::Paint(colour));
             }
@@ -775,7 +776,7 @@ fn draw_bar(
             let y = rows - 1 - (peak / res).min(rows - 1);
             let holding =
                 !a.hold.is_empty() && a.hold[(i * a.hold.len() / n).min(a.hold.len() - 1)] > 0.0;
-            let colour = blend(t.dim, t.moon, if holding { 1.0 } else { 0.45 });
+            let colour = mix(t.dim, t.moon, if holding { 1.0 } else { 0.45 });
             for x in columns(i) {
                 if g[y][x].0 == ' ' {
                     g[y][x] = (cap, Ink::Paint(colour));
@@ -804,11 +805,11 @@ fn draw_sparks(g: &mut [Vec<Cell>], look: &Look, t: &Theme, a: &Analyzer, rows: 
             look.sparks[2]
         };
         let bright = if t.is_rainbow() {
-            crate::theme::hue(x as f32 * 12.0)
+            t.hue(x as f32 * 12.0)
         } else {
-            blend(t.sun, t.text, 0.35)
+            mix(t.sun, t.text, 0.35)
         };
-        g[y][x] = (ch, Ink::Paint(blend(t.dim, bright, life)));
+        g[y][x] = (ch, Ink::Paint(mix(t.dim, bright, life)));
     }
 }
 
@@ -849,7 +850,7 @@ fn draw_floor(
                         continue;
                     };
                     let h = (d as f32 + 0.5) / 2.0;
-                    let colour = blend(paint(look, t, 0, 1, h), t.border, 0.45 + 0.2 * d as f32);
+                    let colour = mix(paint(look, t, 0, 1, h), t.border, 0.45 + 0.2 * d as f32);
                     g[rows + d][x] = (ch, Ink::Paint(colour));
                 }
             }
@@ -858,7 +859,7 @@ fn draw_floor(
             for x in 0..W {
                 let level = level_at(x);
                 let i = (0..n).find(|&i| columns(i).contains(&x)).unwrap_or(0);
-                let base = blend(paint(look, t, i, n, 0.2), t.border, 0.65);
+                let base = mix(paint(look, t, i, n, 0.2), t.border, 0.65);
                 let (near, far) = match look.fill {
                     Fill::Braille => ('⠛', '⠉'),
                     _ => ('▀', '░'),
@@ -867,7 +868,7 @@ fn draw_floor(
                     g[rows][x] = (near, Ink::Paint(base));
                 }
                 if level > 0.5 {
-                    g[rows + 1][x] = (far, Ink::Paint(blend(base, t.border, 0.4)));
+                    g[rows + 1][x] = (far, Ink::Paint(mix(base, t.border, 0.4)));
                 }
             }
         }
@@ -879,7 +880,7 @@ fn draw_floor(
         Floor::Snow => {
             for x in 0..W {
                 let ch = ['▁', '▁', '▂', '▁', '▃', '▂'][hash(x, 7) % 6];
-                g[rows][x] = (ch, Ink::Paint(blend(t.text, t.moon, 0.3)));
+                g[rows][x] = (ch, Ink::Paint(mix(t.text, t.moon, 0.3)));
             }
         }
         Floor::Grid => {
@@ -901,7 +902,7 @@ fn draw_floor(
                 } else {
                     ' '
                 };
-                g[rows + 1][x] = (ch, Ink::Paint(blend(t.turf, t.moon, 0.35)));
+                g[rows + 1][x] = (ch, Ink::Paint(mix(t.turf, t.moon, 0.35)));
             }
         }
         Floor::Waves => {
@@ -913,7 +914,7 @@ fn draw_floor(
                 let colour = if crest {
                     t.text
                 } else {
-                    blend(t.moon, t.border, 0.3)
+                    mix(t.moon, t.border, 0.3)
                 };
                 g[rows][x] = (ch, Ink::Paint(colour));
             }
@@ -929,9 +930,9 @@ fn draw_floor(
                 // Neon and windows smeared on the wet road.
                 let lit = level_at(x) > 0.3 && hash(x, 11).is_multiple_of(2);
                 let colour = if lit {
-                    blend([t.moon, t.bloom, t.sun][hash(x, 3) % 3], t.border, 0.45)
+                    mix([t.moon, t.bloom, t.sun][hash(x, 3) % 3], t.border, 0.45)
                 } else {
-                    blend(t.border, t.moon, 0.2)
+                    mix(t.border, t.moon, 0.2)
                 };
                 g[rows][x] = ('▔', Ink::Paint(colour));
             }
@@ -959,7 +960,7 @@ fn draw_progress(
     song: Option<&str>,
 ) {
     let head = (frac.clamp(0.0, 1.0) * W as f64).round() as usize;
-    let played = blend(t.accent, t.bloom, beat * 0.5);
+    let played = mix(t.accent, t.bloom, beat * 0.5);
     let ahead = t.turf;
     let y = H - 1;
     match (look.progress, song) {
@@ -1024,7 +1025,7 @@ fn draw_note(g: &mut [Vec<Cell>], look: &Look, t: &Theme, rows: usize, text: &st
     let line = resting_row(look, rows);
     if resting && rows > 2 {
         for x in 0..W {
-            g[line][x] = (rest, Ink::Paint(blend(t.border, t.dim, 0.35)));
+            g[line][x] = (rest, Ink::Paint(mix(t.border, t.dim, 0.35)));
         }
     }
     let lines = wrap(text, W - 2);
@@ -1034,7 +1035,7 @@ fn draw_note(g: &mut [Vec<Cell>], look: &Look, t: &Theme, rows: usize, text: &st
     for (k, line) in lines.iter().enumerate().take(space) {
         let x0 = W.saturating_sub(line.chars().count()) / 2;
         let colour = if k == 0 {
-            blend(t.dim, t.text, 0.45)
+            mix(t.dim, t.text, 0.45)
         } else {
             t.dim
         };

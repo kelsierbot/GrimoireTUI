@@ -584,8 +584,9 @@ Everforest, **Lost Forest**, Rosé Pine, One Dark, Monokai, Kanagawa, Ayu
 Mirage, Night Owl, Material Palenight, Synthwave '84, GitHub Dark and
 **Rainbow**, each row showing a strip of its colours, and `j`/`k` **previews
 each one live** as you move, so you pick by looking rather than by name.
-`Enter` keeps it, `Esc` puts back what you had. All of them are dark themes:
-Grimoire draws on your terminal's own background.
+`Enter` keeps it, `Esc` puts back what you had. Grimoire draws on your
+terminal's own background and asks what colour that is, so every theme reads
+on a white window as well as a black one.
 
 **Pick one to see the whole desk in it**, or switch
 [the website](https://grimoiretui.com/#themes) itself, with `t`:

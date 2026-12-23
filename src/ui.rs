@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
 use crate::app::{App, Focus, Overlay};
 use crate::music::State as MusicState;
 use crate::scene::{self, Ink, Mode, Phase};
-use crate::theme::Theme;
+use crate::theme::{Theme, mix, nearest_256};
 use grimoire_core::create::{self, New};
 use grimoire_core::project::{Area, Kind};
 
@@ -23,7 +23,7 @@ const MIN_TREE: u16 = 6;
 pub fn draw(f: &mut Frame, app: &mut App) {
     // Cloned once per frame so sub-renderers can read the theme while `app`
     // stays mutably borrowed for scroll and rect bookkeeping.
-    let t = app.theme.clone();
+    let t = app.colours();
     app.screen = (f.area().width, f.area().height);
     app.check_focus_mode();
 
@@ -73,6 +73,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
 
     keep_highlights_legible(f.buffer_mut(), &t, t.is_rainbow().then(rainbow_phase));
+    if app.window.few_colours {
+        for cell in &mut f.buffer_mut().content {
+            cell.fg = nearest_256(cell.fg);
+            cell.bg = nearest_256(cell.bg);
+            cell.underline_color = nearest_256(cell.underline_color);
+        }
+    }
 }
 
 /// How far apart two colours must be for words to read on a highlight.
@@ -100,7 +107,7 @@ pub(crate) fn keep_highlights_legible(
             if let Some(phase) = phase
                 && (cell.fg == t.accent || cell.bg == t.accent)
             {
-                let hue = crate::theme::hue(x as f32 * 3.0 + y as f32 * 7.0 + phase);
+                let hue = t.hue(x as f32 * 3.0 + y as f32 * 7.0 + phase);
                 if cell.fg == t.accent {
                     cell.fg = hue;
                 }
@@ -305,11 +312,11 @@ pub(crate) fn draw_book_art(f: &mut Frame, area: Rect, t: &Theme, frame: u64) {
                         let beat = (frame / (4 + spark % 3) + spark) % 4;
                         match beat {
                             0 => ('✦', t.sun),
-                            1 | 3 => ('✧', blend(t.sun, t.dim, 0.35)),
+                            1 | 3 => ('✧', mix(t.sun, t.dim, 0.35)),
                             _ => ('·', t.dim),
                         }
                     }
-                    '╲' | '╱' => (c, blend(t.sun, t.dim, 0.5)),
+                    '╲' | '╱' => (c, mix(t.sun, t.dim, 0.5)),
                     '☾' => (c, t.moon),
                     '✧' => (c, t.bloom),
                     '≈' => (c, t.dim),
@@ -560,7 +567,7 @@ fn draw_scene(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
     // On a beat the frame flashes bloom, and fades back as the beat does.
     if app.pane_mode == Mode::Visualizer && app.viz.beat > 0.0 {
         let base = if focused { t.accent } else { t.border };
-        block = block.border_style(Style::default().fg(blend(base, t.bloom, app.viz.beat * 0.5)));
+        block = block.border_style(Style::default().fg(mix(base, t.bloom, app.viz.beat * 0.5)));
     }
     let inner = block.inner(area);
     app.rect_scene = inner;
@@ -608,29 +615,29 @@ pub(crate) fn scene_colour(ink: Ink, t: &Theme, night: bool) -> ratatui::style::
         Ink::Creature => t.text,
         Ink::Flower => t.bloom,
         Ink::Ground => t.turf,
-        Ink::Water => blend(t.moon, t.border, 0.45),
-        Ink::Foam => blend(t.text, t.moon, 0.35),
-        Ink::Stone => blend(t.dim, t.border, 0.25),
+        Ink::Water => mix(t.moon, t.border, 0.45),
+        Ink::Foam => mix(t.text, t.moon, 0.35),
+        Ink::Stone => mix(t.dim, t.border, 0.25),
         Ink::Snow => t.text,
         Ink::Light => t.sun,
-        Ink::Glow(v) => blend(t.foliage, t.bloom, lit(v)),
+        Ink::Glow(v) => mix(t.foliage, t.bloom, lit(v)),
         // Red outside to violet in, from whatever the theme calls warm,
         // sun, green, sky and flower — so any palette makes a rainbow.
         Ink::Band { n, faint, glint } => {
             let c = match n {
                 0 => t.warn,
-                1 => blend(t.warn, t.sun, 0.5),
+                1 => mix(t.warn, t.sun, 0.5),
                 2 => t.sun,
                 3 => t.foliage,
-                _ => blend(t.moon, t.bloom, 0.4),
+                _ => mix(t.moon, t.bloom, 0.4),
             };
-            let c = if glint { blend(c, t.text, 0.55) } else { c };
-            if faint { blend(c, t.border, 0.6) } else { c }
+            let c = if glint { mix(c, t.text, 0.55) } else { c };
+            if faint { mix(c, t.border, 0.6) } else { c }
         }
         Ink::Accent => t.accent,
         Ink::Warn => t.warn,
-        Ink::Cloud => blend(t.text, t.border, 0.55),
-        Ink::Sand => blend(t.sun, t.bark, 0.5),
+        Ink::Cloud => mix(t.text, t.border, 0.55),
+        Ink::Sand => mix(t.sun, t.bark, 0.5),
         Ink::Trail => t.accent,
         Ink::Dim => t.dim,
         // The Visualizer picks its colours itself (crate::viz_view).
@@ -749,25 +756,6 @@ fn area_colour(t: &Theme, a: Area) -> ratatui::style::Color {
     }
 }
 
-/// Mix two truecolour colours, `f` of the way from `a` to `b`. Anything that
-/// isn't RGB just switches over halfway.
-pub(crate) fn blend(
-    a: ratatui::style::Color,
-    b: ratatui::style::Color,
-    f: f32,
-) -> ratatui::style::Color {
-    use ratatui::style::Color;
-    let f = f.clamp(0.0, 1.0);
-    match (a, b) {
-        (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => {
-            let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
-            Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
-        }
-        _ if f < 0.5 => a,
-        _ => b,
-    }
-}
-
 /// A spectrum bar's colour at height `h`, 0 at the roots to 255 at the tip:
 /// the theme's foliage, up through its accent and sun, to bloom at the very
 /// top. Drawn from the theme, so every palette gets its own.
@@ -776,7 +764,7 @@ pub(crate) fn bar_colour(t: &Theme, h: u8) -> ratatui::style::Color {
     // The rainbow's bars climb the spectrum itself: red at the roots, violet
     // at the tips.
     if t.is_rainbow() {
-        return crate::theme::hue(x * 280.0);
+        return t.hue(x * 280.0);
     }
     let stops = [
         (0.0, t.foliage),
@@ -787,7 +775,7 @@ pub(crate) fn bar_colour(t: &Theme, h: u8) -> ratatui::style::Color {
     for w in stops.windows(2) {
         let ((a, from), (b, to)) = (w[0], w[1]);
         if x <= b {
-            return blend(from, to, (x - a) / (b - a));
+            return mix(from, to, (x - a) / (b - a));
         }
     }
     t.bloom
@@ -937,7 +925,7 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
         Overlay::Find { query, .. } if !query.is_empty() => Some(query.as_str()),
         _ => None,
     };
-    let match_bg = blend(t.border, t.sun, 0.45);
+    let match_bg = mix(t.border, t.sun, 0.45);
     let mut line_matches: std::collections::HashMap<usize, Vec<(usize, usize)>> =
         std::collections::HashMap::new();
     let mut line_spelling: std::collections::HashMap<usize, Vec<(usize, usize)>> =
@@ -951,7 +939,7 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
     } else {
         Vec::new()
     };
-    let echo_bg = blend(t.border, t.moon, 0.35);
+    let echo_bg = mix(t.border, t.moon, 0.35);
     let visible: Vec<Line> = rows
         .iter()
         .skip(app.editor.scroll)

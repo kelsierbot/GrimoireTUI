@@ -335,6 +335,7 @@ impl App {
                 line_width: self.line_width,
                 typewriter: self.typewriter,
                 spelling: self.spell_lang.key().into(),
+                window: self.window.said,
                 ..Settings::default()
             },
             background: self.background,
@@ -349,6 +350,7 @@ impl App {
         next.scene_visible = self.scene_visible;
         next.music_visible = self.music_visible;
         next.super_keys = self.super_keys;
+        next.window = self.window;
         next.screen = self.screen;
         next.frame = self.frame;
         next.state_file = self.state_file.take();

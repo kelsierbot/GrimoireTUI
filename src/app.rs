@@ -13,6 +13,7 @@ use crate::palette::{self, Action, Sub};
 use crate::scene::{Mode, Pomodoro};
 use crate::theme::{self, Theme};
 use crate::visualizer::Visualizer;
+use crate::window::Window;
 use grimoire_core::codex;
 use grimoire_core::cork;
 use grimoire_core::create::{self, New, Plan};
@@ -25,7 +26,7 @@ use grimoire_core::recovery;
 use grimoire_core::resume;
 use grimoire_core::search;
 use grimoire_core::sessions;
-use grimoire_core::settings::Settings;
+use grimoire_core::settings::{self, Settings};
 use grimoire_core::spell;
 use grimoire_core::sync::{self, Fingerprint, SaveOutcome};
 
@@ -218,6 +219,8 @@ pub struct App {
     /// each view's name, and the arrows either side.
     pub view_hits: Vec<(Rect, Mode)>,
     pub theme: Theme,
+    /// The terminal's window: its background, which the colours are fitted to.
+    pub window: Window,
     pub overlay: Overlay,
     /// Autosave bookkeeping: the last keystroke that changed text, when the
     /// oldest unsaved change was made, and how the last save went.
@@ -494,10 +497,12 @@ pub enum Overlay {
         buf: String,
         draft: bool,
     },
-    /// Browsing presets. `restore` is put back if you press Esc.
+    /// Browsing presets. `restore` and `said` (whether the window is dark or
+    /// light) are put back if you press Esc.
     Themes {
         sel: usize,
         restore: Theme,
+        said: settings::Window,
     },
     /// Choosing where music comes from.
     Sources {
@@ -849,6 +854,10 @@ impl App {
             create_hits: Vec::new(),
             view_hits: Vec::new(),
             theme: setup.theme,
+            window: Window {
+                said: setup.settings.window,
+                ..Window::default()
+            },
             overlay: Overlay::None,
             last_edit: None,
             unsaved_since: None,
@@ -5527,6 +5536,12 @@ impl App {
         };
     }
 
+    /// The theme as this window needs it, which is what everything is drawn
+    /// in. `theme` stays the one that was picked, and that's what's saved.
+    pub fn colours(&self) -> Theme {
+        self.theme.on(self.window.ground())
+    }
+
     pub fn open_theme_picker(&mut self) {
         let names = self.theme_names();
         let sel = names
@@ -5536,6 +5551,7 @@ impl App {
         self.overlay = Overlay::Themes {
             sel,
             restore: self.theme.clone(),
+            said: self.window.said,
         };
     }
 

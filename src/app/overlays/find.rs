@@ -296,7 +296,7 @@ pub(super) fn draw_find_book(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let mut rows: Vec<(Option<usize>, Line)> = Vec::new();
     let mut last: Option<&std::path::Path> = None;
     let counts = |p: &std::path::Path| hits.iter().filter(|h| h.path == p).count();
-    let match_bg = blend(t.border, t.sun, 0.45);
+    let match_bg = theme::mix(t.border, t.sun, 0.45);
     for (i, h) in hits.iter().enumerate() {
         if last != Some(h.path.as_path()) {
             last = Some(&h.path);

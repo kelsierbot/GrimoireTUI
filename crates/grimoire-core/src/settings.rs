@@ -23,6 +23,38 @@ pub struct Settings {
     /// How fast *Read aloud* reads: 1.0 is the voice's own pace, from half
     /// that to twice it.
     pub voice_speed: f32,
+    /// Whether the terminal's window is dark or light, so the theme's
+    /// colours can be made to read on it. Asked of the terminal unless said.
+    pub window: Window,
+}
+
+/// What the writer says their terminal window looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Window {
+    /// Whatever the terminal answers.
+    #[default]
+    Auto,
+    Dark,
+    Light,
+}
+
+impl Window {
+    /// How settings.toml keeps it, and what the theme box calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Window::Auto => "auto",
+            Window::Dark => "dark",
+            Window::Light => "light",
+        }
+    }
+
+    pub fn next(self) -> Window {
+        match self {
+            Window::Auto => Window::Dark,
+            Window::Dark => Window::Light,
+            Window::Light => Window::Auto,
+        }
+    }
 }
 
 /// The slowest and fastest *Read aloud* goes.
@@ -41,6 +73,7 @@ impl Default for Settings {
             voice: String::new(),
             spelling: "en_US".into(),
             voice_speed: 1.0,
+            window: Window::Auto,
         }
     }
 }
@@ -83,6 +116,13 @@ impl Settings {
                         out.voice_speed = n.clamp(VOICE_SPEEDS.0, VOICE_SPEEDS.1);
                     }
                 }
+                "window" => {
+                    out.window = match v.trim().trim_matches('"') {
+                        "dark" => Window::Dark,
+                        "light" => Window::Light,
+                        _ => Window::Auto,
+                    }
+                }
                 _ => {}
             }
         }
@@ -107,14 +147,17 @@ impl Settings {
              # Which English spellcheck knows: en_US, en_GB, en_CA or en_AU.\n\
              spelling = {}\n\
              # How fast Read aloud reads: 1.0 is the voice's own pace (0.5 to 2.0).\n\
-             voice_speed = {:.1}\n",
+             voice_speed = {:.1}\n\
+             # The terminal's window: auto asks it, or say dark or light.\n\
+             window = {}\n",
             self.spellcheck,
             self.icons,
             self.line_width,
             self.typewriter,
             self.voice.replace('"', ""),
             self.spelling,
-            self.voice_speed
+            self.voice_speed,
+            self.window.name()
         )
     }
 }
@@ -167,10 +210,15 @@ mod tests {
             voice: "/home/me/voices/en_US-lessac-high.onnx".into(),
             spelling: "en_GB".into(),
             voice_speed: 1.3,
+            window: Window::Light,
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // A pace outside what a voice can do is brought back inside it.
         assert_eq!(Settings::parse("voice_speed = 9").voice_speed, 2.0);
         assert_eq!(Settings::parse("voice_speed = nonsense").voice_speed, 1.0);
+        // The window asks the terminal, unless it's plainly one or the other.
+        assert_eq!(Settings::parse("").window, Window::Auto);
+        assert_eq!(Settings::parse("window = \"dark\"").window, Window::Dark);
+        assert_eq!(Settings::parse("window = beige").window, Window::Auto);
     }
 }

@@ -5,7 +5,7 @@
 use super::*;
 use crate::music::State as MusicState;
 use crate::ui::{
-    blend, centred, hint_line, hint_spans, key_style, pane_block, thousands, truncate, wrap_words,
+    centred, hint_line, hint_spans, key_style, pane_block, thousands, truncate, wrap_words,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};

@@ -30,7 +30,17 @@ pub struct Theme {
     pub pomodoro: Option<String>,
     /// The Visualizer look, the same way ([`Theme::look`]).
     pub visualizer: Option<String>,
+    /// What it's drawn on: the terminal's own background, since Grimoire
+    /// paints none. The palettes were all chosen on a dark window; see
+    /// [`Theme::on`] for the rest.
+    pub ground: Color,
 }
+
+/// The window to pick colours for when the terminal hasn't said: near enough
+/// to every dark one. And a light one, for a writer who says that's what
+/// they have.
+pub const DARK: Color = rgb(0x1a1b20);
+pub const LIGHT: Color = rgb(0xffffff);
 
 /// What Custom draws when it hasn't chosen: the glade the house theme has,
 /// and the Visualizer as it first was.
@@ -152,11 +162,171 @@ impl Theme {
     pub fn is_rainbow(&self) -> bool {
         self.name == RAINBOW
     }
+
+    /// This theme as it's drawn on `ground`. The hues stay the theme's own;
+    /// a colour that wouldn't be seen there is made darker (on a light
+    /// window) or lighter (on a dark one) until it is. One that already
+    /// stands out enough isn't touched, so on the window a palette was made
+    /// for it looks the way its maker meant it.
+    pub fn on(&self, ground: Color) -> Theme {
+        let day = is_light(ground);
+        let mut t = self.clone();
+        t.ground = ground;
+        t.text = seen(self.text, ground, if day { 10.0 } else { 7.0 });
+        t.accent = seen(self.accent, ground, 4.5);
+        t.dim = seen(self.dim, ground, 4.5);
+        t.border = seen(self.border, ground, 1.7);
+        t.warn = seen(self.warn, ground, 4.5);
+        t.sun = seen(self.sun, ground, 4.5);
+        t.moon = seen(self.moon, ground, 4.5);
+        t.bloom = seen(self.bloom, ground, 4.0);
+        t.foliage = seen(self.foliage, ground, 3.0);
+        t.bark = seen(self.bark, ground, 2.6);
+        t.turf = seen(self.turf, ground, 1.8);
+        // The selection is a wash behind words, not a colour to read: it has
+        // to differ from the window without drowning what's on it.
+        if day || contrast(self.sel, ground).is_some_and(|c| c < 1.25) {
+            t.sel = mix(ground, t.accent, 0.2);
+        }
+        t
+    }
+
+    /// A colour on the wheel (`deg` in degrees) that shows on this theme's
+    /// window.
+    pub fn hue(&self, deg: f32) -> Color {
+        let c = hue(deg);
+        if is_light(self.ground) {
+            seen(c, self.ground, 4.5)
+        } else {
+            c
+        }
+    }
+}
+
+/// Is this a window that dark words read better on than light ones?
+pub fn is_light(ground: Color) -> bool {
+    let (black, white) = (rgb(0x000000), rgb(0xffffff));
+    match (contrast(ground, black), contrast(ground, white)) {
+        (Some(b), Some(w)) => b > w,
+        _ => false,
+    }
+}
+
+/// `c`, moved as far from `ground` as it takes for the two to stand `least`
+/// apart, or as near to that as there is. On a light window the white in a
+/// colour is taken out first and only then is it darkened, so a pastel turns
+/// into the strong colour it's a tint of instead of into mud.
+fn seen(c: Color, ground: Color, least: f32) -> Color {
+    let (Some(is), Some(g)) = (light_in(c), light_in(ground)) else {
+        return c;
+    };
+    if contrast(c, ground).is_some_and(|n| n >= least) {
+        return c;
+    }
+    let mut rgb = linear(c);
+    // A shade past the mark, so rounding back to whole numbers doesn't land
+    // just short of it.
+    let least = least * 1.02;
+    if is_light(ground) {
+        let want = ((g + 0.05) / least - 0.05).max(0.0);
+        let white = rgb.iter().copied().fold(f32::MAX, f32::min);
+        let off = (is - want).max(0.0).min(white * 0.8);
+        let left = (is - off).max(f32::EPSILON);
+        for v in &mut rgb {
+            *v = (*v - off) * (want / left).min(1.0);
+        }
+    } else {
+        let want = ((g + 0.05) * least - 0.05).min(1.0);
+        let up = ((want - is) / (1.0 - is).max(f32::EPSILON)).clamp(0.0, 1.0);
+        for v in &mut rgb {
+            *v += (1.0 - *v) * up;
+        }
+    }
+    encoded(rgb)
+}
+
+/// Part of the way from one colour to another, `f` of it.
+pub fn mix(a: Color, b: Color, f: f32) -> Color {
+    let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) else {
+        return if f < 0.5 { a } else { b };
+    };
+    let f = f.clamp(0.0, 1.0);
+    let to = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
+    Color::Rgb(to(r1, r2), to(g1, g2), to(b1, b2))
+}
+
+/// A colour's channels as amounts of light (nothing where it isn't a true
+/// colour), and back again.
+fn linear(c: Color) -> [f32; 3] {
+    let Color::Rgb(r, g, b) = c else {
+        return [0.0; 3];
+    };
+    [r, g, b].map(|v| {
+        let v = v as f32 / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+}
+
+fn encoded(light: [f32; 3]) -> Color {
+    let [r, g, b] = light.map(|v| {
+        let v = v.clamp(0.0, 1.0);
+        let v = if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (v * 255.0).round() as u8
+    });
+    Color::Rgb(r, g, b)
+}
+
+/// How much light a colour gives off, as the eye weighs it, from 0 to 1.
+fn light_in(c: Color) -> Option<f32> {
+    matches!(c, Color::Rgb(..)).then(|| {
+        let [r, g, b] = linear(c);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    })
+}
+
+/// The nearest of the 256 colours older terminals have. A Mac's Terminal
+/// before macOS 26 takes a full colour for a string of other orders (dim
+/// this, blink that), so there it's given one of these.
+pub fn nearest_256(c: Color) -> Color {
+    let Color::Rgb(r, g, b) = c else {
+        return c;
+    };
+    const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let apart = |a: [u8; 3], b: [u8; 3]| -> i32 {
+        a.iter()
+            .zip(b)
+            .zip([3, 6, 1])
+            .map(|((x, y), w)| w * (*x as i32 - y as i32).pow(2))
+            .sum()
+    };
+    let step = |v: u8| {
+        (0..6)
+            .min_by_key(|&i| (STEPS[i] as i32 - v as i32).abs())
+            .unwrap_or(0)
+    };
+    let (ri, gi, bi) = (step(r), step(g), step(b));
+    let cube = [STEPS[ri], STEPS[gi], STEPS[bi]];
+    // Twenty-four greys fill in between the cube's.
+    let grey = ((r as i32 + g as i32 + b as i32) / 3 - 8).clamp(0, 230) as u8 / 10;
+    let level = 8 + 10 * grey;
+    if apart([r, g, b], [level; 3]) < apart([r, g, b], cube) {
+        Color::Indexed(232 + grey)
+    } else {
+        Color::Indexed((16 + 36 * ri + 6 * gi + bi) as u8)
+    }
 }
 
 /// A colour on the wheel (`hue` in degrees), bright enough to read on a dark
 /// terminal without shouting.
-pub fn hue(hue: f32) -> Color {
+fn hue(hue: f32) -> Color {
     let (s, l) = (0.9_f32, 0.68_f32);
     let h = hue.rem_euclid(360.0) / 60.0;
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
@@ -217,6 +387,7 @@ macro_rules! theme {
             turf: rgb($turf),
             pomodoro: None,
             visualizer: None,
+            ground: DARK,
         }
     };
 }
@@ -459,21 +630,7 @@ pub fn save_to(path: &std::path::Path, t: &Theme) -> std::io::Result<()> {
 /// How strongly two colours stand apart, from 1 (the same) to 21 (black on
 /// white): the usual contrast ratio. `None` unless both are true colours.
 pub fn contrast(a: Color, b: Color) -> Option<f32> {
-    let lum = |c: Color| -> Option<f32> {
-        let Color::Rgb(r, g, b) = c else {
-            return None;
-        };
-        let lin = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.03928 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        Some(0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b))
-    };
-    let (a, b) = (lum(a)?, lum(b)?);
+    let (a, b) = (light_in(a)?, light_in(b)?);
     Some((a.max(b) + 0.05) / (a.min(b) + 0.05))
 }
 
@@ -706,5 +863,93 @@ mod tests {
             t.set_role(i, c);
             assert_eq!(t.role(i), c, "role {} ({}) did not round-trip", i, ROLES[i]);
         }
+    }
+
+    /// The windows a theme can find itself on: the one it was made for, near
+    /// black, white, paper, and the greys between that suit nobody.
+    fn windows() -> Vec<Color> {
+        [
+            "#0d0d10", "#1a1b20", "#282828", "#2e3440", "#002b36", "#2d353b", "#121a15", "#292d3e",
+            "#000000", "#ffffff", "#fdf6e3", "#f2f2f2", "#d8d8d8",
+        ]
+        .iter()
+        .map(|h| parse_hex(h).unwrap())
+        .collect()
+    }
+
+    /// Somebody opens Grimoire in the terminal they happen to have. Whatever
+    /// its colour, every word in every theme can be read, and a border and a
+    /// highlighted row can be seen.
+    #[test]
+    fn every_theme_reads_on_every_window() {
+        for ground in windows() {
+            let day = is_light(ground);
+            for p in presets() {
+                let t = p.on(ground);
+                let on = |what: &str, c: Color, least: f32| {
+                    let got = contrast(c, ground).unwrap();
+                    assert!(
+                        got >= least,
+                        "{} on {}: {what} {} is only {got:.2}, wants {least}",
+                        p.name,
+                        hex_of(ground),
+                        hex_of(c)
+                    );
+                };
+                on("text", t.text, if day { 10.0 } else { 7.0 });
+                for (what, c) in [
+                    ("accent", t.accent),
+                    ("dim", t.dim),
+                    ("warn", t.warn),
+                    ("sun", t.sun),
+                    ("moon", t.moon),
+                ] {
+                    on(what, c, 4.5);
+                }
+                on("bloom", t.bloom, 4.0);
+                on("foliage", t.foliage, 3.0);
+                on("border", t.border, 1.7);
+                on("selection", t.sel, 1.1);
+                // What's quiet stays quieter than what's written.
+                assert!(
+                    contrast(t.dim, ground) < contrast(t.text, ground),
+                    "{} on {}: the hints shout over the page",
+                    p.name,
+                    hex_of(ground)
+                );
+            }
+        }
+    }
+
+    /// On a dark window a theme that already reads is left exactly as it was
+    /// made; on a light one it keeps its own hue.
+    #[test]
+    fn a_theme_stays_itself_where_it_can() {
+        let find = |n: &str| presets().into_iter().find(|t| t.name == n).unwrap();
+        let home = parse_hex("#121a15").unwrap();
+        let (made, seen) = (find("Lost Forest"), find("Lost Forest").on(home));
+        assert_eq!((seen.text, seen.accent), (made.text, made.accent));
+        assert_eq!((seen.sun, seen.moon), (made.sun, made.moon));
+
+        let Color::Rgb(r, g, b) = made.on(LIGHT).accent else {
+            panic!("truecolor")
+        };
+        assert!(g > r && g > b, "still a green: {r} {g} {b}");
+        let Color::Rgb(r, g, b) = find("Grimoire").on(LIGHT).accent else {
+            panic!("truecolor")
+        };
+        assert!(r > g && g > b, "still a gold: {r} {g} {b}");
+        // Asking twice changes nothing: it's drawn from what was picked.
+        assert_eq!(made.on(LIGHT), made.on(LIGHT));
+        assert_eq!(made.on(LIGHT).name, made.name);
+    }
+
+    #[test]
+    fn the_nearest_of_256_colours_is_near() {
+        assert_eq!(nearest_256(Color::Rgb(0, 0, 0)), Color::Indexed(16));
+        assert_eq!(nearest_256(Color::Rgb(255, 255, 255)), Color::Indexed(231));
+        assert_eq!(nearest_256(Color::Rgb(255, 0, 0)), Color::Indexed(196));
+        assert_eq!(nearest_256(Color::Rgb(128, 128, 128)), Color::Indexed(244));
+        assert_eq!(nearest_256(Color::Reset), Color::Reset);
     }
 }

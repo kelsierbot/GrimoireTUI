@@ -11,7 +11,7 @@ const CUSTOM_ROWS: usize = theme::ROLES.len() + 2;
 
 impl App {
     pub(super) fn on_themes_key(&mut self, key: Key) {
-        let Overlay::Themes { sel, restore } = &mut self.overlay else {
+        let Overlay::Themes { sel, restore, said } = &mut self.overlay else {
             return;
         };
         let n = theme::presets().len() + 1;
@@ -35,9 +35,15 @@ impl App {
                     self.msg = format!("theme: {}", self.theme.name);
                     self.overlay = Overlay::None;
                 }
+                let said = self.window.said;
+                Self::save_setting(|s| s.window = said);
+            }
+            Key::Left | Key::Right | Key::Char('h' | 'l') => {
+                self.window.said = self.window.said.next();
             }
             Key::Esc => {
                 self.theme = restore.clone();
+                self.window.said = *said;
                 self.overlay = Overlay::None;
             }
             _ => {}
@@ -147,9 +153,9 @@ pub(super) fn draw_themes(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     // the one under the cursor in view.
     let rows = names
         .len()
-        .min(area.height.saturating_sub(6).max(3) as usize);
+        .min(area.height.saturating_sub(7).max(3) as usize);
     let start = (*sel + 1).saturating_sub(rows);
-    let box_area = centred(area, 42, rows as u16 + 4);
+    let box_area = centred(area, 48, rows as u16 + 5);
     f.render_widget(Clear, box_area);
     let block = pane_block("THEME", true, t);
     let inner = block.inner(box_area);
@@ -174,6 +180,7 @@ pub(super) fn draw_themes(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
             ];
             // A strip of each theme's own colours, to choose by looking.
             if let Some(p) = presets.get(i) {
+                let p = p.on(t.ground);
                 for c in [p.accent, p.sun, p.foliage, p.moon, p.bloom, p.warn] {
                     spans.push(Span::styled("● ", Style::default().fg(c)));
                 }
@@ -192,7 +199,22 @@ pub(super) fn draw_themes(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         (false, false) => "",
     };
     lines.push(hint_line(more, t));
-    lines.push(hint_line(" j/k preview   ↵ apply   esc cancel", t));
+    let is = if theme::is_light(t.ground) {
+        "light"
+    } else {
+        "dark"
+    };
+    lines.push(Line::from(vec![
+        Span::styled(" your window  ", Style::default().fg(t.dim)),
+        Span::styled(
+            match app.window.said {
+                settings::Window::Auto => format!("◂ auto ({is}) ▸"),
+                said => format!("◂ {} ▸", said.name()),
+            },
+            Style::default().fg(t.text),
+        ),
+    ]));
+    lines.push(hint_line(" ↑↓ preview   ←→ window   ↵ keep   esc back", t));
     f.render_widget(Paragraph::new(lines), inner);
 }
 

@@ -76,7 +76,7 @@ pub(super) fn draw_progress(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         };
         let len = (words.max(0) as f64 / most as f64 * room as f64).round() as usize;
         let colour = if t.is_rainbow() {
-            crate::theme::hue(i as f32 * 360.0 / WEEKS as f32)
+            t.hue(i as f32 * 360.0 / WEEKS as f32)
         } else {
             t.accent
         };

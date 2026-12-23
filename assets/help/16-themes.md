@@ -5,7 +5,11 @@
 - `↑` `↓` (or `j` `k`) **preview each theme live** as you move, so you choose by looking.
 - `Enter` keeps it; `Esc` puts back what you had.
 
-Every theme is dark: Grimoire draws on your terminal's own background.
+## Dark window or light
+
+Grimoire draws on your terminal's own background, and it asks the terminal what colour that is. On a dark window you get the theme as it was made. On a light one the same colours come out darker, so every word reads, whichever theme you pick. If your window changes while you write, the desk changes with it.
+
+Some terminals don't answer. If the words look faint, open the themes and press `←` or `→` until **your window** says *dark* or *light*, then `Enter`. *Auto* goes back to asking.
 
 ## Rainbow
 

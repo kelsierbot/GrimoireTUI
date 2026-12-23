@@ -14,6 +14,7 @@ mod ui;
 mod visualizer;
 mod viz_view;
 mod voice;
+mod window;
 
 #[cfg(test)]
 mod shots;
@@ -22,8 +23,8 @@ mod ui_tests;
 
 use anyhow::{Context, Result};
 use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, KeyboardEnhancementFlags, MouseButton,
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, KeyboardEnhancementFlags, MouseButton,
     MouseEventKind, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
@@ -340,10 +341,13 @@ fn main() -> Result<()> {
     )
     .is_ok();
     app.super_keys = cmd_is_reachable();
+    let mut events = window::Events::listen();
+    events.ask();
+    app.window.few_colours = window::few_colours();
 
     shutdown::install();
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run(&mut terminal, &mut app)
+        run(&mut terminal, &mut app, &mut events)
     }));
     drop(modes);
     match res {
@@ -714,24 +718,13 @@ fn draw_frame(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<
     Ok(())
 }
 
-fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
+fn run(
+    terminal: &mut ratatui::DefaultTerminal,
+    app: &mut App,
+    events: &mut window::Events,
+) -> Result<()> {
     let mut confirm_quit = false;
     let mut last_frame = Instant::now();
-
-    // Keys and the mouse are read on a thread of their own. When the terminal
-    // window closes, crossterm 0.29's reader spins forever on the dead tty
-    // instead of returning; on this thread that can't stop the loop below from
-    // seeing the hang-up, saving, and leaving (which ends the spinning thread).
-    let (events_tx, events) = std::sync::mpsc::channel::<std::io::Result<Event>>();
-    std::thread::spawn(move || {
-        loop {
-            let ev = event::read();
-            let failed = ev.is_err();
-            if events_tx.send(ev).is_err() || failed {
-                break;
-            }
-        }
-    });
 
     loop {
         // Closing the window or being told to stop: save, then go.
@@ -740,6 +733,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
             shutdown::done();
             return Ok(());
         }
+        app.window.heard = events.ground;
         if app.moved_book.is_some() {
             use ratatui::widgets::{Paragraph, Wrap};
             app.tick_openers();
@@ -760,7 +754,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
                     )
                 })?;
             }
-            match events.recv_timeout(TICK) {
+            match events.next(TICK) {
                 Ok(Ok(Event::Key(k))) if help && k.kind != KeyEventKind::Release => {
                     on_key(app, k, &mut confirm_quit);
                 }
@@ -822,7 +816,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> Result<()> {
         } else {
             TICK
         };
-        let ev = match events.recv_timeout(tick) {
+        let ev = match events.next(tick) {
             Ok(Ok(ev)) => ev,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 // The scenes animate on TICK whatever the repaint rate.

@@ -115,6 +115,11 @@ impl Desk {
             .collect()
     }
 
+    /// The whole screen, to print when a test finds it wrong.
+    fn screen(&self) -> String {
+        self.rows().join("\n")
+    }
+
     fn shows(&self, s: &str) -> bool {
         self.rows().iter().any(|r| r.contains(s))
     }
@@ -547,6 +552,99 @@ fn moving_through_themes_previews_each_and_esc_puts_yours_back() {
 
 // ---- themes ---------------------------------------------------------------
 
+/// Every colour that words are drawn in, anywhere on the desk.
+fn inks(d: &Desk) -> Vec<(ratatui::style::Color, ratatui::style::Color)> {
+    let mut v: Vec<_> = d
+        .term
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .filter(|c| c.symbol().chars().all(char::is_alphanumeric))
+        .map(|c| (c.fg, c.bg))
+        .collect();
+    v.sort_by_key(|c| format!("{c:?}"));
+    v.dedup();
+    v
+}
+
+/// The desk paints no background of its own, so on a white window the words
+/// have to be dark ones. They were nearly white until 0.10, on every theme.
+#[test]
+fn every_word_on_the_desk_reads_on_a_white_window() {
+    use ratatui::style::Color;
+    let white = Color::Rgb(255, 255, 255);
+    let mut d = Desk::open(book("white-window", true), 120, 35);
+    d.app.window.heard = Some(white);
+    for t in theme::presets() {
+        if t.is_rainbow() {
+            continue;
+        }
+        d.app.theme = t;
+        for open in [None, Some(KeyCode::Esc), Some(KeyCode::F(9))] {
+            if let Some(k) = open {
+                d.key(k);
+            } else {
+                d.draw();
+            }
+            for (fg, bg) in inks(&d) {
+                let on = if bg == Color::Reset { white } else { bg };
+                let Some(c) = theme::contrast(fg, on) else {
+                    continue;
+                };
+                assert!(
+                    c >= 3.0,
+                    "{}: words in {fg:?} on {on:?} are only {c:.1}\n{}",
+                    d.app.theme.name,
+                    d.screen()
+                );
+            }
+            if open.is_some() {
+                d.key(KeyCode::Esc);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_theme_box_says_what_the_window_is_and_lets_you_say_otherwise() {
+    use grimoire_core::settings::Window as Said;
+    let mut d = Desk::open(book("window-said", true), 100, 35);
+    d.key(KeyCode::F(9));
+    assert!(d.shows("◂ auto (dark) ▸"), "{}", d.screen());
+    let dark = d.app.colours().text;
+    d.key(KeyCode::Right);
+    d.key(KeyCode::Right);
+    assert!(d.shows("◂ light ▸"), "{}", d.screen());
+    assert_ne!(d.app.colours().text, dark, "previewed at once");
+    d.key(KeyCode::Esc);
+    assert_eq!(d.app.window.said, Said::Auto, "Esc puts it back");
+    assert_eq!(d.app.colours().text, dark);
+}
+
+/// The Mac's Terminal before macOS 26 garbles full colours.
+#[test]
+fn a_terminal_with_256_colours_is_sent_no_others() {
+    use ratatui::style::Color;
+    let mut d = Desk::open(book("few-colours", true), 120, 35);
+    d.app.window.few_colours = true;
+    for t in theme::presets() {
+        d.app.theme = t;
+        d.draw();
+        let full = |c: Color| matches!(c, Color::Rgb(..));
+        assert!(
+            d.term
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .all(|c| !full(c.fg) && !full(c.bg) && !full(c.underline_color)),
+            "{}",
+            d.app.theme.name
+        );
+    }
+}
+
 fn fg_colours_in_row(d: &Desk, y: u16) -> Vec<ratatui::style::Color> {
     let buf = d.term.backend().buffer();
     let mut v: Vec<ratatui::style::Color> = (0..buf.area.width).map(|x| buf[(x, y)].fg).collect();
@@ -903,7 +1001,7 @@ fn dump_pomodoro_previews() {
                         .map(|(x, &(ch, ink))| {
                             let mut c = ui::scene_colour(ink, &t, night);
                             if t.is_rainbow() && c == t.accent {
-                                c = theme::hue(x as f32 * 3.0 + y as f32 * 7.0);
+                                c = t.hue(x as f32 * 3.0 + y as f32 * 7.0);
                             }
                             (ch.to_string(), hex(c))
                         })
