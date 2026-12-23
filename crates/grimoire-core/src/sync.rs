@@ -15,6 +15,7 @@ use crate::atomic::{self, Replaced};
 use crate::names;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Local};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -439,16 +440,33 @@ pub fn provider_of(path: &Path) -> Option<Source> {
     })
 }
 
-/// Is the file stem `stem` a conflict copy, and of what? `has` says whether
-/// a sibling `.md` with a given stem exists. The names that could be an
-/// ordinary title — "Part (1)", "Draft 2", "Notes-NYC2" — only count when the
-/// file they'd be a copy of is right there beside them; the unmistakable
-/// ones ("… conflicted copy …", ".sync-conflict-…") always do. A copy of a
-/// copy resolves to the first original. `hint` is [`provider_of`] the book.
-pub fn copy_of(stem: &str, has: &dyn Fn(&str) -> bool, hint: Option<Source>) -> Option<CopyOf> {
+/// Is `stem.md` in `dir` a conflict copy, and of what? `stems` are the `.md`
+/// files there ([`md_stems`]), and `hint` is [`provider_of`] the book. A copy
+/// of a copy resolves to the first original.
+///
+/// The unmistakable names ("… conflicted copy …", ".sync-conflict-…") always
+/// count. The ones that could be a title of their own ("Part (1)", "Letter 2",
+/// "Draft-V2") only do beside the file they'd be a copy of, and when it has a
+/// number (two scenes never share one) or most of the same words: a second
+/// letter is a scene, and has to be counted, exported and left alone.
+pub fn copy_of(
+    dir: &Path,
+    stem: &str,
+    stems: &HashSet<String>,
+    hint: Option<Source>,
+) -> Option<CopyOf> {
+    let version_of = |base: &str| {
+        let text = |stem: &str| match probe(&dir.join(format!("{stem}.md"))) {
+            Probe::Bytes(b) => String::from_utf8_lossy(&b).into_owned(),
+            _ => String::new(),
+        };
+        stems.contains(base)
+            && (crate::titles::order_number(base).is_some()
+                || crate::alike::same_scene(&text(stem), &text(base)))
+    };
     let mut base = stem;
     let mut outer = None;
-    while let Some((source, shorter)) = strip_once(base, has, hint) {
+    while let Some((source, shorter)) = strip_once(base, &version_of, hint) {
         outer.get_or_insert(source);
         base = shorter;
     }
@@ -465,13 +483,12 @@ pub fn copy_of_path(path: &Path) -> Option<CopyOf> {
     if path.extension().and_then(|e| e.to_str()) != Some("md") {
         return None;
     }
-    let stem = path.file_stem()?.to_string_lossy().to_string();
-    let stems = md_stems(path.parent()?);
-    copy_of(&stem, &|s| stems.contains(s), provider_of(path))
+    let (dir, stem) = (path.parent()?, path.file_stem()?.to_string_lossy());
+    copy_of(dir, &stem, &md_stems(dir), provider_of(path))
 }
 
 /// The stems of the `.md` files in `dir`, hidden ones left out.
-pub fn md_stems(dir: &Path) -> std::collections::HashSet<String> {
+pub fn md_stems(dir: &Path) -> HashSet<String> {
     fs::read_dir(dir)
         .map(|rd| {
             rd.flatten()
@@ -497,7 +514,7 @@ pub fn copies_of(path: &Path) -> Vec<(PathBuf, CopyOf)> {
         .iter()
         .filter(|s| **s != stem)
         .filter_map(|s| {
-            copy_of(s, &|x| stems.contains(x), hint)
+            copy_of(dir, s, &stems, hint)
                 .filter(|c| c.original == stem)
                 .map(|c| (dir.join(format!("{s}.md")), c))
         })
@@ -507,9 +524,11 @@ pub fn copies_of(path: &Path) -> Vec<(PathBuf, CopyOf)> {
 }
 
 /// One layer of copy-naming taken off the end of `stem`, if there is one.
+/// `beside` settles the names that could be a title: is this shorter one the
+/// original?
 fn strip_once<'a>(
     stem: &'a str,
-    has: &dyn Fn(&str) -> bool,
+    beside: &dyn Fn(&str) -> bool,
     hint: Option<Source>,
 ) -> Option<(Source, &'a str)> {
     // Grimoire's own: "<scene> (from <machine>, <when>)", maybe " 2" after.
@@ -590,14 +609,14 @@ fn strip_once<'a>(
             return Some((Source::PCloud, base));
         }
         // Ambiguous: only beside the original.
-        if !inner.is_empty() && inner.chars().all(|c| c.is_ascii_digit()) && has(base) {
+        if !inner.is_empty() && inner.chars().all(|c| c.is_ascii_digit()) && beside(base) {
             let source = match hint {
                 Some(s @ (Source::Box | Source::GoogleDrive)) => s,
                 _ => Source::SyncApp,
             };
             return Some((source, base));
         }
-        if inner.contains('@') && !inner.contains(' ') && has(base) {
+        if inner.contains('@') && !inner.contains(' ') && beside(base) {
             return Some((Source::Box, base));
         }
     }
@@ -610,7 +629,7 @@ fn strip_once<'a>(
             && n != "0"
             && n != "1"
             && i > 0
-            && has(&stem[..i])
+            && beside(&stem[..i])
         {
             return Some((Source::ICloud, &stem[..i]));
         }
@@ -627,7 +646,7 @@ fn strip_once<'a>(
             && device.chars().any(|c| c.is_ascii_uppercase())
             && !device.starts_with('-')
             && (device.len() >= 5 || device.chars().any(|c| c.is_ascii_digit()));
-        if looks && i > 0 && has(&stem[..i]) {
+        if looks && i > 0 && beside(&stem[..i]) {
             return Some((Source::OneDrive, &stem[..i]));
         }
     }

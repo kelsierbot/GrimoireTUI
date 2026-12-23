@@ -373,3 +373,31 @@ fn a_rename_taken_back_leaves_every_file_as_it_was() {
         }
     }
 }
+
+/// "Letter 2" is not a copy of "Letter" when it says something else: a delete
+/// of the one leaves the other where it is, and the box says so before.
+#[test]
+fn a_second_letter_stays_when_the_first_is_deleted() {
+    let root = book("second-letter", false);
+    let dir = first_scene(&root).parent().unwrap().to_path_buf();
+    fs::write(dir.join("Letter.md"), "The harbor froze last night.\n").unwrap();
+    fs::write(
+        dir.join("Letter 2.md"),
+        "I sold the piano, not the stool.\n",
+    )
+    .unwrap();
+    let mut d = Desk::open(root, 120, 35);
+    let path = dir.join("Letter.md");
+    let row = |a: &App| {
+        let is = |&v: &usize| a.project.nodes[v].path == path;
+        a.visible.iter().position(is)
+    };
+    assert!(row(&d.app).is_some(), "{}", d.screen());
+    d.app.sel = row(&d.app).unwrap();
+    d.app.focus = Focus::Tree;
+    d.key(KeyCode::Char('d'));
+    assert!(d.shows("5 words go with it."), "{}", d.screen());
+    d.key(KeyCode::Char('y'));
+    assert!(!path.exists());
+    assert!(dir.join("Letter 2.md").exists(), "{}", d.status());
+}

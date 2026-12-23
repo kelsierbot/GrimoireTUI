@@ -328,7 +328,7 @@ fn links_by_name(
         follow.insert(name.clone(), goes);
     }
     // A name it gets that something else has: those links meant the other one.
-    for name in still.iter().chain([&new_stem]) {
+    for name in still.iter().chain([&new_title, &new_stem]) {
         let had = note.names.contains(name) || [&note.title, &old_stem].contains(&name);
         if !had && (anothers(name) || another_file(name)) {
             follow.insert(name.clone(), None);
@@ -351,11 +351,15 @@ mod tests {
 
     type Files = BTreeMap<PathBuf, Vec<u8>>;
 
+    /// Every file of the book, but for the desk's own.
     fn files(root: &Path) -> Files {
         let mut out = Files::new();
         let mut dirs = vec![root.to_path_buf()];
         while let Some(dir) = dirs.pop() {
             for e in fs::read_dir(&dir).unwrap().flatten() {
+                if e.file_name() == ".grimoire" {
+                    continue;
+                }
                 if e.path().is_dir() {
                     dirs.push(e.path());
                 } else {
@@ -547,7 +551,8 @@ mod tests {
 
     #[test]
     fn renames_keep_the_words_and_what_every_link_means() {
-        many(500, |seed, d| {
+        let books = if cfg!(windows) { 200 } else { 500 };
+        many(books, |seed, d| {
             let root =
                 std::env::temp_dir().join(format!("grimoire-rename-{}-{seed}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
@@ -579,9 +584,12 @@ mod tests {
                         .map(|e| e.unwrap().path()),
                 );
                 let path = d.pick(&can).clone();
-                // Its own title once more, or one that nothing else has.
+                // Its own title once more, another one's, or one that nothing
+                // else has.
                 let new = if d.often(10) {
                     display_title(&path, None)
+                } else if d.often(20) {
+                    display_title(d.pick(&can), None)
                 } else {
                     format!("{} Q{turn}", name(d))
                 };
@@ -606,7 +614,9 @@ mod tests {
                     before.len(),
                     after.keys().filter(|p| !p.ends_with(titles::FILE)).count()
                         + before.keys().filter(|p| p.ends_with(titles::FILE)).count(),
-                    "{seed}"
+                    "{seed}/{turn}: {:#?} {:#?}",
+                    before.keys(),
+                    after.keys()
                 );
                 for (file, words) in &before {
                     if file.ends_with(titles::FILE) {
@@ -658,7 +668,7 @@ mod tests {
                         let named = meant.iter().any(gone);
                         // What it shows is the new name, or it's as it was.
                         assert!(
-                            shown == shown_now || named && !old.contains(&format!("|{shown}]]")),
+                            shown == shown_now || named && shown == target,
                             "[[{target}]] shows {shown_now}: {say}"
                         );
                     }

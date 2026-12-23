@@ -935,7 +935,7 @@ impl Project {
                 let copy = path
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_string())
-                    .and_then(|stem| sync::copy_of(&stem, &|x| stems.contains(x), hint));
+                    .and_then(|stem| sync::copy_of(dir, &stem, &stems, hint));
                 out.push(self.load_file(&path, depth, area, copy));
             }
         }
@@ -2364,9 +2364,8 @@ fn tree_entries(dir: &Path) -> Vec<PathBuf> {
     let hint = sync::provider_of(dir);
     v.retain(|p| {
         p.is_dir()
-            || p.file_stem().is_none_or(|s| {
-                sync::copy_of(&s.to_string_lossy(), &|x| stems.contains(x), hint).is_none()
-            })
+            || p.file_stem()
+                .is_none_or(|s| sync::copy_of(dir, &s.to_string_lossy(), &stems, hint).is_none())
     });
     v.sort_by(|a, b| {
         let name = |p: &PathBuf| {
@@ -2725,7 +2724,8 @@ pub fn settle_compared(
     seen: Option<Fingerprint>,
     copy_seen: Option<Fingerprint>,
 ) -> Result<Settled> {
-    let of = sync::copy_of_path(copy).context("that isn't a conflict copy")?;
+    let of = sync::copy_of_path(copy)
+        .context("it's a scene of its own now, not a version of another one")?;
     let dir = copy.parent().context("it has no folder")?;
     let original = dir.join(format!("{}.md", of.original));
     let mut out = Settled::default();

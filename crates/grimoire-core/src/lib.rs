@@ -5,6 +5,7 @@
 //! and an Android app on a phone, with the book itself staying plain Markdown
 //! either way.
 
+mod alike;
 pub mod atomic;
 pub mod cloud;
 pub mod codex;
