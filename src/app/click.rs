@@ -17,8 +17,12 @@ pub enum Hit {
     Row(usize),
     /// A row that's only picked: what Enter does is too much for a click.
     Go(usize),
-    /// A row that acts at once, like a menu's.
+    /// A row that acts at once.
     Choose(usize),
+    /// A row of the menu's left column: a group shows what's in it.
+    Door(usize),
+    /// A row of the group that shows in the menu: does it.
+    Inside(usize),
     /// Pick a row of a form, then press a key there so many times: how a
     /// click changes what the row holds.
     On(usize, KeyCode, usize),
@@ -104,6 +108,8 @@ impl App {
                 }
                 return (times > 0).then(|| KeyEvent::new(key, KeyModifiers::NONE));
             }
+            Hit::Door(i) => self.click_door(i),
+            Hit::Inside(i) => self.click_inside(i),
             Hit::Do(action) => self.run_action(action),
             Hit::Hush => self.msg.clear(),
             Hit::View(mode) => {
@@ -241,7 +247,7 @@ impl App {
                 self.sel = row;
                 self.focus = Focus::Tree;
                 self.overlay = Overlay::Sub {
-                    sub: Sub::Book,
+                    sub: Sub::Outline,
                     sel: 0,
                 };
             }

@@ -34,10 +34,11 @@ does). Then the site is built and deployed.
 
 ### Tests that hold the rule
 
-These fail when the help falls behind. They are in `src/ui_tests.rs`:
+These fail when the help falls behind. They are in `src/ui_tests.rs` and
+`src/ui_tests/`:
 
 - `every_menu_row_is_in_the_menu_help`: every menu row is named in
-  `27-the-menu.md`.
+  `27-the-menu.md`, under the heading of its group.
 - `every_palette_action_is_explained_in_the_help`: every `Ctrl-K` action is
   named somewhere in the help.
 - `every_command_is_explained_in_the_help`: every `grimoire <command>` is
@@ -54,7 +55,7 @@ appears; only a person (or you) can check that the page explains it well.
 ## How the help is written
 
 Casual, warm, plain. Short sentences. No em dashes. Menu paths use `›`
-(*Esc › This book › Save a copy*). Say what a thing does for the writer
+(*Esc › Books › Save a copy*). Say what a thing does for the writer
 before how it works. Each topic stands on its own and points to its
 neighbours by name (see *Your books*).
 

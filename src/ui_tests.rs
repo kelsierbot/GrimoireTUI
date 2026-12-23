@@ -19,6 +19,7 @@ use unicode_segmentation::UnicodeSegmentation;
 mod boxes;
 mod cork;
 mod keeping;
+mod menu;
 mod readers;
 
 struct Desk {
@@ -272,10 +273,7 @@ fn quit_grimoire_saves_and_leaves() {
     d.key(KeyCode::Tab);
     d.typed("Zyx marker");
     d.key(KeyCode::Esc);
-    // Up from the first row wraps to the last: Quit Grimoire.
-    d.key(KeyCode::Up);
-    assert!(d.shows("▸ Quit Grimoire"));
-    d.key(KeyCode::Enter);
+    d.choose("Quit Grimoire");
     assert!(d.left, "Enter on Quit Grimoire leaves");
     let saved = fs::read_to_string(&scene).unwrap();
     assert!(saved.contains("Zyx marker"), "{saved}");
@@ -288,147 +286,12 @@ fn the_menu_acts_on_the_scene_being_written() {
     d.keys(&[KeyCode::Down, KeyCode::Down]);
     d.key(KeyCode::Tab);
     d.key(KeyCode::Esc);
-    d.choose("This book");
+    d.choose("Outline");
     d.choose("Delete…");
     match &d.app.overlay {
         Overlay::Confirm { name, .. } => assert_eq!(name, "Scene One"),
         other => panic!("expected the delete prompt, got {other:?}"),
     }
-}
-
-#[test]
-fn the_first_menu_is_short_and_the_rest_is_one_step_down() {
-    let d = Desk::open(book("menu-rows", true), 120, 35);
-    let labels = |rows: Vec<(String, palette::Action)>| -> Vec<String> {
-        rows.into_iter().map(|(l, _)| l).collect()
-    };
-    let top = labels(d.app.menu());
-    assert!(top.len() <= 10, "{top:?}");
-    for want in [
-        "Find anything…",
-        "This book",
-        "Writing tools",
-        "Export…",
-        "Start a new book…",
-        "Open another book…",
-        "Settings",
-        "Help & about",
-    ] {
-        assert!(
-            top.iter().any(|l| l.starts_with(want)),
-            "no {want} in {top:?}"
-        );
-    }
-    assert!(top.last().unwrap().starts_with("Quit Grimoire"));
-    let writing = labels(d.app.submenu(Sub::Writing));
-    for want in [
-        "Focus mode",
-        "Open a scene beside…",
-        "Notes & TKs…",
-        "Next scene still in draft",
-        "Turn echo words on",
-        "Start a sprint…",
-    ] {
-        assert!(
-            writing.iter().any(|l| l.starts_with(want)),
-            "no {want} in {writing:?}"
-        );
-    }
-    assert!(
-        !writing.iter().any(|l| l.contains("Music player")),
-        "music is off"
-    );
-    for sub in [Sub::Book, Sub::Writing, Sub::Settings, Sub::Help] {
-        assert_eq!(labels(d.app.submenu(sub)).last().unwrap(), "Back");
-    }
-}
-
-#[test]
-fn every_menu_row_says_what_it_does_and_has_a_help_topic() {
-    let d = Desk::open(book("menu-about", true), 120, 35);
-    let mut rows = d.app.menu();
-    for sub in [Sub::Book, Sub::Writing, Sub::Settings, Sub::Help] {
-        rows.extend(d.app.submenu(sub));
-    }
-    for (label, action) in rows {
-        let (says, topic) = crate::app::overlays::about_row(&action, "part");
-        assert!(!says.is_empty(), "{label} says nothing");
-        assert!(!says.contains('—'), "{label}: no em dashes");
-        assert_eq!(
-            crate::help::TOPICS[crate::help::index(topic)].id,
-            topic,
-            "{label}"
-        );
-    }
-}
-
-#[test]
-fn the_highlighted_row_explains_itself_and_question_mark_opens_its_page() {
-    let mut d = Desk::open(book("menu-explain", true), 120, 35);
-    d.key(KeyCode::Tab);
-    d.key(KeyCode::Esc);
-    d.choose("Writing tools");
-    for _ in 0..10 {
-        if d.shows("▸ Turn echo words on") {
-            break;
-        }
-        d.key(KeyCode::Down);
-    }
-    assert!(
-        d.shows("like \"the lamp… the lamp\""),
-        "{}",
-        d.rows().join("\n")
-    );
-    d.key(KeyCode::Char('?'));
-    assert_eq!(help_topic(&d), Some("revision"));
-    d.key(KeyCode::Esc);
-    assert!(
-        matches!(
-            d.app.overlay,
-            Overlay::Sub {
-                sub: Sub::Writing,
-                ..
-            }
-        ),
-        "closing the help comes back to the group"
-    );
-}
-
-#[test]
-fn settings_and_back_again() {
-    let mut d = Desk::open(book("settings", true), 120, 35);
-    d.key(KeyCode::Esc);
-    let at = d
-        .app
-        .menu()
-        .iter()
-        .position(|(_, a)| *a == palette::Action::Submenu(Sub::Settings))
-        .unwrap();
-    for _ in 0..at {
-        d.key(KeyCode::Down);
-    }
-    d.key(KeyCode::Enter);
-    assert!(matches!(
-        d.app.overlay,
-        Overlay::Sub {
-            sub: Sub::Settings,
-            ..
-        }
-    ));
-    assert!(d.shows("Line width: 72 columns"));
-    assert!(d.shows("typewriter scrolling"));
-    d.key(KeyCode::Esc);
-    assert_eq!(d.app.overlay, Overlay::Menu { sel: at });
-}
-
-#[test]
-fn a_short_terminal_scrolls_the_menu_to_quit() {
-    let mut d = Desk::open(book("short", true), 80, 16);
-    d.key(KeyCode::Esc);
-    assert!(d.shows("Find anything"));
-    assert!(d.shows("esc close"), "the key hints stay in view");
-    d.key(KeyCode::Up);
-    assert!(d.shows("▸ Quit Grimoire"));
 }
 
 #[test]
@@ -1451,14 +1314,14 @@ fn a_synced_book_with_history_inside_offers_to_move_it_out() {
     );
     d.draw();
     d.key(KeyCode::Esc);
-    d.choose("This book");
+    d.choose("Books");
     assert!(d.shows("Move writing history out…"), "offered in the menu");
     d.choose("Move writing history out");
     assert!(!root.join(".git").exists(), "moved out: {}", d.status());
     assert!(!d.app.history_in_book);
     assert!(d.said().contains("moved out"), "{}", d.screen());
     d.key(KeyCode::Esc);
-    d.choose("This book");
+    d.choose("Books");
     assert!(!d.shows("Move writing history out…"), "no longer offered");
     drop(d);
     let _ = fs::remove_dir_all(&base);
@@ -1696,32 +1559,6 @@ fn help_topic(d: &Desk) -> Option<&'static str> {
 
 fn reading(d: &Desk) -> bool {
     matches!(d.app.overlay, Overlay::Help { reading: true, .. })
-}
-
-#[test]
-fn the_menu_has_a_help_row_that_opens_it() {
-    let mut d = Desk::open(book("help-menu", true), 120, 35);
-    d.key(KeyCode::Esc);
-    // Just above Quit, at the bottom: Help & about, then Help first in it.
-    for _ in 0..2 {
-        d.key(KeyCode::Up); // round from the top: Quit, Help & about
-    }
-    assert!(d.shows("▸ Help & about"));
-    d.key(KeyCode::Enter);
-    assert!(d.shows("▸ Help…"), "the menu offers it");
-    d.key(KeyCode::Enter);
-    assert_eq!(
-        help_topic(&d),
-        Some("outline"),
-        "the topic for the pane it was opened from"
-    );
-    assert!(d.shows("HELP"));
-    // `?` from the menu itself, too.
-    d.key(KeyCode::Esc);
-    d.key(KeyCode::Esc);
-    assert!(d.menu_open());
-    d.key(KeyCode::Char('?'));
-    assert!(help_topic(&d).is_some());
 }
 
 #[test]
@@ -2064,23 +1901,7 @@ fn every_palette_action_is_explained_in_the_help() {
         .join("\n")
         .to_lowercase()
         .replace(['`', '*'], "");
-    // An entry's name without what it says about itself: "Delete (to the
-    // trash)" is "delete", "Turn spellcheck off" is "spellcheck".
-    let name = |label: &str| {
-        let mut n = label.to_lowercase();
-        for cut in [" (", " — ", ": "] {
-            if let Some(i) = n.find(cut) {
-                n.truncate(i);
-            }
-        }
-        let n = n.trim_end_matches('…');
-        let n = n.strip_prefix("turn ").unwrap_or(n);
-        let n = n
-            .strip_suffix(" off")
-            .or(n.strip_suffix(" on"))
-            .unwrap_or(n);
-        n.to_string()
-    };
+    let name = |label: &str| label.trim_end_matches('…').to_lowercase();
     // Every row, with everything that changes a row's name both ways.
     let (root, _, _) = conflicted("help-coverage");
     let mut d = Desk::open(root, 120, 35);
@@ -2436,7 +2257,7 @@ fn every_key_in_every_key_does_something() {
 fn about_says_the_version_and_who_made_it_and_links_to_the_studio() {
     let mut d = Desk::open(book("about", true), 120, 40);
     d.key(KeyCode::Esc);
-    d.choose("Help & about");
+    d.choose("Help");
     d.choose("About Grimoire");
     assert!(matches!(d.app.overlay, Overlay::About));
     assert!(d.shows(&format!("version {}", env!("CARGO_PKG_VERSION"))));
@@ -2505,7 +2326,7 @@ fn about_opens_the_license_which_says_commercial_use_is_fine_with_credit() {
 fn donate_says_it_is_never_required_and_links_to_kofi() {
     let mut d = Desk::open(book("donate", true), 120, 40);
     d.key(KeyCode::Esc);
-    d.choose("Help & about");
+    d.choose("Help");
     d.choose("Donate…");
     assert!(matches!(d.app.overlay, Overlay::Donate));
     assert!(d.shows("never"));
@@ -2540,6 +2361,7 @@ fn a_new_book_from_the_menu_saves_this_one_and_opens_the_new_one() {
     d.key(KeyCode::Tab);
     d.typed("Words from the first book");
     d.key(KeyCode::Esc);
+    d.choose("Books");
     d.choose("Start a new book…");
     assert!(d.shows("START A NEW BOOK"));
     // Typing is typing here: ? and q are letters.
@@ -2565,6 +2387,7 @@ fn a_new_book_from_the_menu_saves_this_one_and_opens_the_new_one() {
 
     // And back again, from Open another book.
     d.key(KeyCode::Esc);
+    d.choose("Books");
     d.choose("Open another book…");
     assert!(d.shows("OPEN ANOTHER BOOK"));
     d.key(KeyCode::Enter);
@@ -2683,7 +2506,7 @@ fn progress_shows_the_weeks_and_the_pace_and_a_click_on_the_count_opens_it() {
     }
     let mut d = Desk::open(root.clone(), 120, 40);
     d.key(KeyCode::Esc);
-    d.choose("Writing tools");
+    d.choose("Goals & progress");
     d.choose("Progress…");
     assert!(d.shows("PROGRESS"), "{}", d.rows().join("\n"));
     assert!(d.shows("Each week"));
@@ -2770,7 +2593,7 @@ fn read_aloud_highlights_each_sentence_and_the_keys_skip_pause_and_stop() {
     let mut d = Desk::open(root, 120, 35);
     d.key(KeyCode::Tab);
     d.key(KeyCode::Esc);
-    d.choose("Writing tools");
+    d.choose("Write");
     d.choose("Read aloud");
     assert_eq!(d.app.overlay, Overlay::Reading);
     assert!(d.shows("reading aloud"), "{}", d.status());
@@ -2826,7 +2649,7 @@ fn goals_start_from_a_month_of_drafting_and_save_to_novel_toml() {
     let root = book("goals", true);
     let mut d = Desk::open(root.clone(), 120, 35);
     d.key(KeyCode::Esc);
-    d.choose("This book");
+    d.choose("Goals & progress");
     d.choose("Goals…");
     assert!(d.shows("GOALS"));
     assert!(d.shows("a month of drafting"));
@@ -3022,7 +2845,7 @@ fn the_corkboard_is_named_in_the_outline_hints_and_the_menu() {
     assert_eq!(d.app.focus, Focus::Tree);
     assert!(d.status().contains("b corkboard"), "{}", d.status());
     d.key(KeyCode::Esc);
-    d.choose("This book");
+    d.choose("Outline");
     d.choose("Corkboard…");
     assert!(matches!(d.app.overlay, Overlay::Cork { .. }));
 }
@@ -3089,33 +2912,9 @@ fn cards_are_added_renamed_moved_and_deleted_from_the_corkboard() {
 }
 
 #[test]
-fn find_names_history_and_moving_are_in_the_menu_and_hints() {
+fn a_wide_window_shows_the_keys_for_finding_and_for_notes() {
     let mut d = Desk::open(book("pass", true), 150, 40);
-    let labels = |rows: Vec<(String, palette::Action)>| -> Vec<String> {
-        rows.into_iter().map(|(l, _)| l).collect()
-    };
-    let bookrows = labels(d.app.submenu(Sub::Book));
-    for want in [
-        "Corkboard…",
-        "Move up",
-        "Move down",
-        "Scene history…",
-        "Search the whole book…",
-        "Writing sessions…",
-    ] {
-        assert!(
-            bookrows.iter().any(|l| l.starts_with(want)),
-            "no {want} in {bookrows:?}"
-        );
-    }
     d.key(KeyCode::Tab);
-    let tools = labels(d.app.submenu(Sub::Writing));
-    for want in ["Find & replace…", "Check names…", "Read aloud"] {
-        assert!(
-            tools.iter().any(|l| l.starts_with(want)),
-            "no {want} in {tools:?}"
-        );
-    }
     d.resize(200, 50);
     assert!(d.status().contains("Ctrl-F find"), "{}", d.status());
     assert!(d.status().contains("Ctrl-T notes"), "{}", d.status());
@@ -3174,17 +2973,9 @@ fn ctrl_b_and_ctrl_i_mark_the_word_at_the_cursor() {
         "{:?}",
         d.app.editor.lines[0]
     );
-    // Both are in Writing tools, for terminals where Ctrl-I is Tab.
-    let tools: Vec<String> = d
-        .app
-        .submenu(Sub::Writing)
-        .into_iter()
-        .map(|(l, _)| l)
-        .collect();
-    assert!(
-        tools.iter().any(|l| l.starts_with("Italic"))
-            && tools.iter().any(|l| l.starts_with("Bold"))
-    );
+    // Both are in the menu, for terminals where Ctrl-I is Tab.
+    let write = d.app.submenu(Sub::Write);
+    assert!(["Italic", "Bold"].map(|n| write.iter().any(|row| row.name == n)) == [true; 2]);
 }
 
 #[test]
@@ -3306,7 +3097,8 @@ fn a_double_click_picks_a_word_and_boxes_on_top_keep_their_clicks() {
     assert!(d.menu_open());
     assert_eq!(d.app.sel, sel);
     d.app.on_scroll(t.x + 2, t.y + 3, true);
-    assert_eq!(d.app.overlay, Overlay::Menu { sel: 1 });
+    d.draw();
+    assert!(d.shows("▸ Revise"), "{}", d.screen());
 }
 
 #[test]
@@ -3316,7 +3108,7 @@ fn details_set_status_pov_target_and_leave_a_scene_out_of_exports() {
     let mut d = Desk::open(root, 120, 40);
     d.key(KeyCode::Tab);
     d.key(KeyCode::Esc);
-    d.choose("Writing tools");
+    d.choose("Outline");
     d.choose("Scene details…");
     assert!(d.shows("DETAILS · SCENE ONE"), "{}", d.rows().join("\n"));
     d.key(KeyCode::Right); // status: outline -> draft
@@ -3362,7 +3154,8 @@ fn spelling_can_be_british_canadian_or_australian() {
     assert!(!d.app.speller.as_ref().unwrap().is_correct("colour"));
     d.key(KeyCode::Esc);
     d.choose("Settings");
-    d.choose("Spelling: American English");
+    assert!(d.shows("American English"), "{}", d.screen());
+    d.choose("Spelling ");
     // A setting stays open to show its new state.
     assert!(matches!(
         d.app.overlay,
@@ -3371,44 +3164,9 @@ fn spelling_can_be_british_canadian_or_australian() {
             ..
         }
     ));
-    assert!(
-        d.shows("Spelling: British English"),
-        "{}",
-        d.rows().join("\n")
-    );
+    assert!(d.shows("British English"), "{}", d.rows().join("\n"));
     assert!(d.app.speller.as_ref().unwrap().is_correct("colour"));
     assert!(d.app.speller.as_ref().unwrap().is_correct("realise"));
-}
-
-#[test]
-fn nothing_in_ctrl_k_is_missing_from_the_menu() {
-    use palette::Action as A;
-    let mut d = Desk::open(book("ctrlk-menu", true), 120, 40);
-    d.key(KeyCode::Tab); // writing, so the writing tools are all offered
-    let mut menu: Vec<A> = d.app.menu().into_iter().map(|(_, a)| a).collect();
-    for sub in [Sub::Book, Sub::Writing, Sub::Settings, Sub::Help] {
-        menu.extend(d.app.submenu(sub).into_iter().map(|(_, a)| a));
-    }
-    let missing: Vec<String> = palette::entries(&d.app)
-        .into_iter()
-        .filter(|e| {
-            !matches!(
-                e.action,
-                // Keys every writer knows, shown in the hints and Every key.
-                A::Undo | A::Redo | A::Save | A::Paste | A::SelectAll | A::Menu
-                    | A::SpellingSuggestions
-                    // The music pane's own keys.
-                    | A::PlayPause | A::NextTrack | A::PrevTrack
-                    // Things by name: scenes, notes, themes, books, topics.
-                    | A::Open(_) | A::Theme(_) | A::OpenBookAt(_) | A::Beside(_) | A::HelpTopic(_)
-                    // Offered where you'd look for them: Open another book.
-                    | A::BringInDraft
-            )
-        })
-        .filter(|e| !menu.contains(&e.action))
-        .map(|e| e.label)
-        .collect();
-    assert!(missing.is_empty(), "only in Ctrl-K: {missing:#?}");
 }
 
 /// In many themes the quiet grey all but vanishes on the selection colour
@@ -3612,33 +3370,6 @@ fn the_trash_empties_after_asking_and_nothing_starts_in_it() {
     assert!(matches!(d.app.overlay, Overlay::None));
 }
 
-/// The menu answers the mouse: a click on a row chooses it; and a
-/// right-click in the outline opens what can be done with the row under the
-/// pointer.
-#[test]
-fn the_menu_answers_the_mouse() {
-    let mut d = Desk::open(book("menu-mouse", true), 120, 40);
-    d.key(KeyCode::Esc);
-    assert!(d.menu_open());
-    let rows = d.rows();
-    let y = rows.iter().position(|r| r.contains("Settings")).unwrap() as u16;
-    let x = rows[y as usize].find("Settings").unwrap() as u16;
-    d.click(x, y);
-    d.draw();
-    assert!(d.shows("GRIMOIRE › SETTINGS"), "{}", d.rows().join("\n"));
-    d.key(KeyCode::Esc);
-    d.key(KeyCode::Esc);
-    assert!(matches!(d.app.overlay, Overlay::None));
-
-    // Right-click the second row of the outline.
-    d.draw();
-    let (x, y) = (d.app.rect_tree.x + 2, d.app.rect_tree.y + 1);
-    d.app.on_right_click(x, y);
-    d.draw();
-    assert_eq!(d.app.sel, d.app.tree_scroll + 1);
-    assert!(d.shows("GRIMOIRE › THIS BOOK"), "{}", d.rows().join("\n"));
-}
-
 /// A search across the book changes one match at a time, and after going to
 /// a match the same search is there to come back to.
 #[test]
@@ -3836,7 +3567,7 @@ fn a_template_sheet_fills_in_a_new_note() {
     assert!(d.status().contains("f fill in a copy"), "{}", d.status());
     d.key(KeyCode::Char('f'));
     assert!(
-        d.shows("NEW NOTE") && d.shows("Characters"),
+        d.shows("NEW CHARACTER") && d.shows("Characters"),
         "{}",
         d.rows().join("\n")
     );
@@ -3929,7 +3660,7 @@ fn where_the_book_is_kept_saves_a_copy_that_opens_as_a_book() {
     let home = dir.join("Grimoire Books");
     d.app.books_home = home.clone();
     d.key(KeyCode::Esc);
-    d.choose("This book");
+    d.choose("Books");
     d.choose("Where this book is kept…");
     assert!(
         d.shows("WHERE THIS BOOK IS KEPT"),
@@ -4020,6 +3751,7 @@ fn a_book_moves_to_the_books_folder_and_new_ones_start_there() {
 
     // A new book, by name alone.
     d.key(KeyCode::Esc);
+    d.choose("Books");
     d.choose("Start a new book…");
     d.typed("The Long Night");
     assert!(
@@ -4034,74 +3766,6 @@ fn a_book_moves_to_the_books_folder_and_new_ones_start_there() {
         fs::canonicalize(home.join("The Long Night")).unwrap()
     );
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// The rule: what the app can do, the help says. Every row of the menu,
-/// in every group and both ways a switch can read, is named in the help's
-/// "The menu, row by row". A new row without its line there fails here.
-#[test]
-fn every_menu_row_is_in_the_menu_help() {
-    let topic = &crate::help::TOPICS[crate::help::index("menu")];
-    let body = topic.body.to_lowercase().replace(['`', '*'], "");
-    // A row's name without its key, its state or what it's set to: "Turn
-    // spellcheck off" is "spellcheck", "Line width: 72 columns" is "line
-    // width", "Corkboard…   (b)" is "corkboard".
-    let name = |label: &str| {
-        let mut n = label.to_lowercase();
-        for cut in ["  ", " (", ": "] {
-            if let Some(i) = n.find(cut) {
-                n.truncate(i);
-            }
-        }
-        let n = n.trim().trim_end_matches('…');
-        let n = n.strip_prefix("turn ").unwrap_or(n);
-        let n = n.strip_prefix("leave ").unwrap_or(n);
-        let n = n
-            .strip_suffix(" off")
-            .or(n.strip_suffix(" on"))
-            .unwrap_or(n);
-        n.to_string()
-    };
-    let (root, _, _) = conflicted("menu-help");
-    let mut d = Desk::open(root, 120, 40);
-    d.app.focus = Focus::Editor;
-    let mut missing = Vec::new();
-    for on in [false, true] {
-        d.app.focus_mode = on;
-        d.app.echo_on = on;
-        d.app.spell_on = on;
-        d.app.icons_on = on;
-        d.app.typewriter = on;
-        d.app.history_in_book = on;
-        d.app.music.enabled = on;
-        for sub in [
-            None,
-            Some(Sub::Book),
-            Some(Sub::Writing),
-            Some(Sub::Settings),
-            Some(Sub::Help),
-        ] {
-            d.app.overlay = match sub {
-                None => Overlay::Menu { sel: 0 },
-                Some(sub) => Overlay::Sub { sub, sel: 0 },
-            };
-            for (label, action) in d.app.menu_rows() {
-                if action == palette::Action::MenuBack {
-                    continue;
-                }
-                let n = name(&label);
-                if !body.contains(&n) {
-                    missing.push(format!("{label:?} (looked for {n:?})"));
-                }
-            }
-        }
-    }
-    missing.sort();
-    missing.dedup();
-    assert!(
-        missing.is_empty(),
-        "assets/help/27-the-menu.md never names these menu rows: {missing:#?}"
-    );
 }
 
 /// The same rule for the terminal: every `grimoire <command>` that

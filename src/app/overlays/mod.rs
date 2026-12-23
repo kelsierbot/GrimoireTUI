@@ -42,6 +42,7 @@ mod versions;
 pub use details::Field as DetailField;
 #[cfg(test)]
 pub(crate) use help::lay_out as help_lay_out;
+pub(in crate::app) use menu::Led;
 #[cfg(test)]
 pub(crate) use menu::about_row;
 

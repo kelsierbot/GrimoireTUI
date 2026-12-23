@@ -9,8 +9,8 @@ Notes are shown dimmed in italics and TKs in bold. Neither is counted in any wor
 
 ## Finding them again
 
-- `Ctrl-T` lists every note and TK in the book. Type to narrow the list; `Enter` or a click goes to one.
-- *Next TK* in `Ctrl-K` jumps to the next one after the cursor.
+- `Ctrl-T` (*Esc › Revise › Notes to yourself…*) lists every note and TK in the book. Type to narrow the list; `Enter` or a click goes to one.
+- *Esc › Revise › Next note to yourself* jumps to the next one after the cursor.
 
 ## TKs when you export
 

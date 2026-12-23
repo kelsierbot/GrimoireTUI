@@ -2,7 +2,7 @@
 
 A corkboard is how a lot of writers plan: every scene on an index card, pinned up in order, so the whole story is in front of you at once. You can see where it sags, move a card to try a scene somewhere else, and jot what each scene is for. Grimoire's corkboard is the book's own scenes, so anything you change here changes the book.
 
-`b` in the outline (or *Esc › This book › Corkboard…*, or *Corkboard* in `Ctrl-K`) lays a part out as index cards, chapter by chapter. Along the top is which part you're looking at and how much there is of it. If your scenes have a point of view, the names are up there too, each in its own colour.
+`b` in the outline (or *Esc › Outline › Corkboard…*) lays a part out as index cards, chapter by chapter. Along the top is which part you're looking at and how much there is of it. If your scenes have a point of view, the names are up there too, each in its own colour.
 
 On a card:
 

@@ -1,6 +1,7 @@
 //! The command palette: one box that finds any action, scene, note or theme
 //! by typing a few letters of its name, and shows the key that does the same
-//! thing — so using it teaches the shortcuts.
+//! thing, so using it teaches the shortcuts. What's in the menu is found here
+//! under the very same name.
 
 use grimoire_core::project::Kind;
 
@@ -60,11 +61,9 @@ pub enum Action {
     EndSprint,
     Menu,
     Quit,
-    /// The menu's own rows: open the palette, and go into one of its groups
-    /// and back out.
+    /// The menu's own rows: open the palette, and go into one of its groups.
     FindAnything,
     Submenu(Sub),
-    MenuBack,
     FocusMode,
     /// Pick a scene to show beside the one being written.
     BesidePicker,
@@ -115,16 +114,81 @@ pub enum Action {
     OpenBookAt(std::path::PathBuf),
 }
 
-/// The menu's groups, each a short list of its own one level down.
+/// The menu's groups, each a short list of its own, in the order a book goes:
+/// written, revised, put in order, finished, sent out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sub {
-    /// Making, renaming and deleting scenes, chapters and parts.
-    Book,
-    /// Focus mode, sprints, notes and the rest of what helps mid-scene.
-    Writing,
+    Write,
+    Revise,
+    Outline,
+    Progress,
+    Export,
+    Books,
     Settings,
-    /// The help, About, the license and Donate.
     Help,
+}
+
+impl Sub {
+    pub const ALL: [Sub; 8] = [
+        Sub::Write,
+        Sub::Revise,
+        Sub::Outline,
+        Sub::Progress,
+        Sub::Export,
+        Sub::Books,
+        Sub::Settings,
+        Sub::Help,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Sub::Write => "Write",
+            Sub::Revise => "Revise",
+            Sub::Outline => "Outline",
+            Sub::Progress => "Goals & progress",
+            Sub::Export => "Export",
+            Sub::Books => "Books",
+            Sub::Settings => "Settings",
+            Sub::Help => "Help",
+        }
+    }
+}
+
+/// A row of the menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub name: String,
+    /// How it stands now: "on", "72 columns".
+    pub is: String,
+    /// The key that does the same. A lone letter is the outline's: on the
+    /// page it's only a letter.
+    pub key: String,
+    pub action: Action,
+}
+
+impl Item {
+    pub fn new(name: impl Into<String>, action: Action) -> Item {
+        Item {
+            name: name.into(),
+            is: String::new(),
+            key: String::new(),
+            action,
+        }
+    }
+
+    pub fn key(self, key: impl Into<String>) -> Item {
+        Item {
+            key: key.into(),
+            ..self
+        }
+    }
+
+    pub fn is(self, is: impl Into<String>) -> Item {
+        Item {
+            is: is.into(),
+            ..self
+        }
+    }
 }
 
 impl Action {
@@ -151,6 +215,9 @@ pub struct Entry {
     pub detail: String,
     /// The shortcut that does the same thing, if there is one.
     pub key: String,
+    /// Other words that find it: what other programs call it, and what this
+    /// one used to.
+    pub also: &'static str,
     pub action: Action,
 }
 
@@ -160,8 +227,90 @@ impl Entry {
             label: label.into(),
             detail: String::new(),
             key: key.into(),
+            also: other_words(&action),
             action,
         }
+    }
+
+    fn detail(self, detail: impl Into<String>) -> Entry {
+        Entry {
+            detail: detail.into(),
+            ..self
+        }
+    }
+}
+
+/// What else a writer might call it.
+fn other_words(action: &Action) -> &'static str {
+    match action {
+        Action::FocusMode => "distraction free zen full screen fullscreen hide",
+        Action::StartSprint | Action::EndSprint => "word sprints race timed",
+        Action::Timer => "pomodoro clock break start pause",
+        Action::TimerReset => "pomodoro clock restart",
+        Action::ReadAloud => "text to speech tts listen hear out loud narrate",
+        Action::BesidePicker => "split two scenes side by side reference compare",
+        Action::OpenCodex => "codex notebook character place note under cursor open",
+        Action::Italic => "italics emphasis slanted",
+        Action::Bold => "strong heavy",
+        Action::MusicPlayer => "songs playlists queue radio",
+        Action::FindInScene => "search this scene",
+        Action::FindInBook => "find everywhere all scenes replace all project",
+        Action::NotesList => "tks todo comments annotations reminders placeholders",
+        Action::NextTk => "tk todo placeholder jump",
+        Action::NextDraft => "unfinished unrevised jump",
+        Action::EchoWords => "echo echoes repetition overused twice",
+        Action::CheckNames => "near miss spellings consistency characters typos drifted",
+        Action::History => "versions snapshots older drafts recover go back",
+        Action::Details => "status pov point of view synopsis target properties metadata exports",
+        Action::NewScene | Action::NewChapter | Action::NewFolder => "add create insert",
+        Action::NewPart => "add create insert act part book section",
+        Action::Rename => "title change name",
+        Action::Delete => "remove trash bin throw away",
+        Action::Restore => "undelete recover bring back put",
+        Action::MoveUp => "reorder rearrange earlier",
+        Action::MoveDown => "reorder rearrange later",
+        Action::Corkboard => "index cards board storyboard plan plot",
+        Action::Goals => "word target deadline daily finish date aim",
+        Action::Progress => "statistics stats word count pace chart graph",
+        Action::Sessions => "diary git log sittings versions",
+        Action::SaveSession => "git commit snapshot",
+        Action::Export => {
+            "word docx pdf epub ebook kindle print paperback publish submit manuscript compile share"
+        }
+        Action::ManuscriptLook => {
+            "format font paper headings spacing standard shunn compile layout"
+        }
+        Action::PaperbackLook => "print page trim size font margins layout interior",
+        Action::EbookDetails => "epub kindle cover description isbn blurb metadata publisher",
+        Action::AuthorDetails => "byline pen address agent contact email name",
+        Action::Compile => "compile to text plain md",
+        Action::ProjectMap => "project map summary contents update",
+        Action::NewBook => "novel story project create begin",
+        Action::OpenBook => "switch recent library project folder",
+        Action::BringInDraft => "import word docx markdown text manuscript open file",
+        Action::RenameBook => "title",
+        Action::WhereKept => "folder location path files disk sync move find",
+        Action::SaveCopy => "backup zip archive duplicate save as send",
+        Action::MoveHistoryOut => "git sync",
+        Action::Themes => "colours colors dark light mode appearance skin",
+        Action::MusicToggle => "songs sound",
+        Action::MusicSource => "spotify youtube jellyfin plex setup",
+        Action::Spellcheck => "spellcheck spelling typos underline misspelled",
+        Action::SpellingLanguage => "language english dictionary british american",
+        Action::TaughtWords => "dictionary ignored learned added personal custom",
+        Action::SpellingSuggestions => "fix correct typo word",
+        Action::LineWidth => "column margins page text wide narrow",
+        Action::Icons => "tree symbols glyphs",
+        Action::Typewriter => "typewriter scrolling centre center",
+        Action::Voices => "speech tts piper speaker",
+        Action::Help => "manual guide how to",
+        Action::HelpTopic("keys") => "keyboard shortcuts hotkeys bindings cheat sheet",
+        Action::About => "version credits catfinity",
+        Action::License => "licence copyright terms",
+        Action::Donate => "kofi ko-fi tip support chip in",
+        Action::Quit => "exit close leave",
+        Action::Conflicts => "sync copies merge",
+        _ => "",
     }
 }
 
@@ -169,54 +318,41 @@ impl Entry {
 /// often wanted, then scenes and notes in book order, then themes.
 pub fn entries(app: &crate::app::App) -> Vec<Entry> {
     let m = app.mod_label();
-    let part = app.project.meta.part_noun();
-    let mut v = vec![
-        Entry::new("Find in this scene", &format!("{m}F"), Action::FindInScene),
-        Entry::new("Find in the whole book", "/", Action::FindInBook),
-        Entry::new("New scene", "n", Action::NewScene),
-        Entry::new("New chapter", "c", Action::NewChapter),
-        Entry::new(format!("New {part}"), "p", Action::NewPart),
-        Entry::new("New folder", "N", Action::NewFolder),
-        Entry::new("Rename book", "", Action::RenameBook),
-        Entry::new("Start a new book", "", Action::NewBook),
-        Entry::new("Open another book", "", Action::OpenBook),
-        Entry::new(
-            "Bring in a draft (Word, Markdown or text)",
-            "",
-            Action::BringInDraft,
-        ),
-        Entry::new("Rename", "r", Action::Rename),
-        Entry::new("Delete (to the trash)", "d", Action::Delete),
-        Entry::new("Move up", "Alt ↑", Action::MoveUp),
-        Entry::new("Move down", "Alt ↓", Action::MoveDown),
-        Entry::new("Scene history", "H", Action::History),
-        Entry::new(
-            if app.focus_mode {
-                "Leave focus mode"
+    let mut v = Vec::new();
+    // What can't wait, and what the outline's pick asks for, come first.
+    let conflicts = app.conflicts().len();
+    if conflicts > 0 {
+        let n = crate::text::count(conflicts, "scene");
+        let e = Entry::new("Settle conflicts…", "", Action::Conflicts);
+        v.push(e.detail(format!("{n} to settle")));
+    }
+    let restore = app.selection_in_trash();
+    for sub in Sub::ALL {
+        for item in app.group(sub) {
+            let now = match item.action {
+                Action::Restore => restore,
+                Action::MusicPlayer => app.music.enabled,
+                Action::MoveHistoryOut => app.history_in_book,
+                _ => true,
+            };
+            if !now {
+                continue;
+            }
+            let detail = if item.is.is_empty() {
+                sub.name().to_string()
             } else {
-                "Focus mode"
-            },
-            &format!("{m}D"),
-            Action::FocusMode,
-        ),
-        Entry::new("Open a scene beside this one…", "v", Action::BesidePicker),
-        Entry::new(
-            match app.line_width {
-                0 => "Line width: the whole pane (change)".to_string(),
-                w => format!("Line width: {w} columns (change)"),
-            },
-            "",
-            Action::LineWidth,
-        ),
-        Entry::new(
-            if app.typewriter {
-                "Turn typewriter scrolling off"
+                format!("{} · {}", sub.name(), item.is)
+            };
+            let first = item.action == Action::Restore;
+            let e = Entry::new(item.name, &item.key, item.action).detail(detail);
+            if first {
+                v.insert(usize::from(conflicts > 0), e);
             } else {
-                "Turn typewriter scrolling on"
-            },
-            "",
-            Action::Typewriter,
-        ),
+                v.push(e);
+            }
+        }
+    }
+    v.extend([
         Entry::new("Undo", &format!("{m}Z"), Action::Undo),
         Entry::new("Redo", &format!("{m}Y"), Action::Redo),
         Entry::new("Save now", &format!("{m}S"), Action::Save),
@@ -226,197 +362,34 @@ pub fn entries(app: &crate::app::App) -> Vec<Entry> {
             &format!("{m}A"),
             Action::SelectAll,
         ),
-        Entry::new("Italic (on or off)", &format!("{m}I"), Action::Italic),
-        Entry::new("Bold (on or off)", &format!("{m}B"), Action::Bold),
-        Entry::new("Corkboard", "b", Action::Corkboard),
-        Entry::new("Notes & TKs", &format!("{m}T"), Action::NotesList),
-        Entry::new("Next TK (or note)", "", Action::NextTk),
-        Entry::new("Next scene still in draft", "", Action::NextDraft),
-        Entry::new("Read aloud from here", "", Action::ReadAloud),
-        Entry::new(
-            "Scene details (status, POV, synopsis, target, in exports)",
-            "i",
-            Action::Details,
-        ),
-        Entry::new(
-            "Goals: the book's word goal and each day's",
-            "",
-            Action::Goals,
-        ),
-        Entry::new("Reading voice", "", Action::Voices),
-        Entry::new(
-            "Progress: words each week, and when you'll reach your goal",
-            "",
-            Action::Progress,
-        ),
-        Entry::new(
-            if app.echo_on {
-                "Turn echo words off"
-            } else {
-                "Turn echo words on: spot a word used twice, close together"
-            },
-            "",
-            Action::EchoWords,
-        ),
-        if app.sprint.is_some() {
-            Entry::new("Stop the sprint", "", Action::EndSprint)
-        } else {
-            Entry::new("Start a sprint…", "", Action::StartSprint)
-        },
-        Entry::new(
-            "Open the note for the name under the cursor",
-            &format!("{m}O"),
-            Action::OpenCodex,
-        ),
-        Entry::new(
-            "Check names for near-miss spellings",
-            "",
-            Action::CheckNames,
-        ),
-        Entry::new(
-            if app.spell_on {
-                "Turn spellcheck off"
-            } else {
-                "Turn spellcheck on"
-            },
-            "",
-            Action::Spellcheck,
-        ),
-        Entry::new(
-            if app.icons_on {
-                "Turn tree icons off"
-            } else {
-                "Turn tree icons on"
-            },
-            "",
-            Action::Icons,
-        ),
-        Entry::new(
-            format!("Spelling: {} (change)", app.spell_lang.name()),
-            "",
-            Action::SpellingLanguage,
-        ),
-        Entry::new(
-            "Where this book is kept (its folder, copies, moving it)",
-            "",
-            Action::WhereKept,
-        ),
-        Entry::new(
-            "Save a copy of this book (one file to keep or send)",
-            "",
-            Action::SaveCopy,
-        ),
-        Entry::new(
-            "Words spellcheck was taught (take one back)",
-            "",
-            Action::TaughtWords,
-        ),
         Entry::new(
             "Spelling suggestions for this word",
             "F8",
             Action::SpellingSuggestions,
         ),
-        Entry::new("Export for readers (Word, PDF, EPUB)", "", Action::Export),
-        Entry::new(
-            "Manuscript look (format, paper, headings)",
-            "",
-            Action::ManuscriptLook,
-        ),
-        Entry::new(
-            "Paperback look (page size, font, text size)",
-            "",
-            Action::PaperbackLook,
-        ),
-        Entry::new(
-            "Ebook details (cover, description, ISBN)",
-            "",
-            Action::EbookDetails,
-        ),
-        Entry::new(
-            "Author details (your name and how to reach you)",
-            "",
-            Action::AuthorDetails,
-        ),
-        Entry::new("Writing sessions", "", Action::Sessions),
-        Entry::new("Save this session now", "", Action::SaveSession),
-        Entry::new("Update project map", "", Action::ProjectMap),
-        Entry::new("Compile manuscript (Markdown)", "", Action::Compile),
-        Entry::new("Themes", "F9", Action::Themes),
-        Entry::new(
-            if app.music.enabled {
-                "Turn music off"
-            } else {
-                "Turn music on"
-            },
-            "",
-            Action::MusicToggle,
-        ),
-    ];
-    if app.selection_in_trash() {
-        v.insert(
-            0,
-            Entry::new("Restore from the Trash", "u", Action::Restore),
-        );
-    }
-    if app.history_in_book {
-        v.push(Entry::new(
-            "Move writing history out of the synced folder",
-            "",
-            Action::MoveHistoryOut,
-        ));
-    }
-    // Only while there's something to settle.
-    let conflicts = app.conflicts().len();
-    if conflicts > 0 {
-        v.insert(
-            0,
-            Entry::new(
-                format!(
-                    "Settle conflicts ({conflicts} cop{})",
-                    if conflicts == 1 { "y" } else { "ies" }
-                ),
-                "",
-                Action::Conflicts,
-            ),
-        );
-    }
+    ]);
     // The other books, by name, so switching is a few letters away.
     for root in app.other_books() {
-        let mut e = Entry::new(
-            format!("Open the book {}", crate::books::title(&root)),
-            "",
-            Action::OpenBookAt(root.clone()),
-        );
-        e.detail = crate::books::pretty(&root);
-        v.push(e);
+        let title = crate::books::title(&root);
+        let place = crate::books::pretty(&root);
+        let open = Action::OpenBookAt(root);
+        v.push(Entry::new(format!("Open the book {title}"), "", open).detail(place));
     }
     if app.music.enabled {
         v.extend([
-            Entry::new("Music player", "F7", Action::MusicPlayer),
-            Entry::new("Music source", "", Action::MusicSource),
             Entry::new("Play / pause", "F5", Action::PlayPause),
             Entry::new("Next track", "F6", Action::NextTrack),
             Entry::new("Previous track", "F4", Action::PrevTrack),
         ]);
     }
     v.extend([
-        Entry::new("Start or pause the timer", "F2", Action::Timer),
-        Entry::new("Reset the timer", "F3", Action::TimerReset),
         Entry::new("Menu", "Esc", Action::Menu),
-        Entry::new("Help", "F1", Action::Help),
-        Entry::new("About Grimoire", "", Action::About),
-        Entry::new("Donate (Ko-fi)", "", Action::Donate),
-        Entry::new("License", "", Action::License),
-        Entry::new("Quit", &format!("{m}Q"), Action::Quit),
+        Entry::new("Quit Grimoire", &format!("{m}Q"), Action::Quit),
     ]);
     // Every help topic, so "help sync" goes straight to it.
     for t in crate::help::TOPICS {
-        v.push(Entry {
-            label: format!("Help: {}", t.name),
-            detail: "help".into(),
-            key: String::new(),
-            action: Action::HelpTopic(t.id),
-        });
+        let topic = Action::HelpTopic(t.id);
+        v.push(Entry::new(format!("Help: {}", t.name), "", topic).detail("help"));
     }
 
     // Scenes and notes, by name, with where they live.
@@ -434,34 +407,17 @@ pub fn entries(app: &crate::app::App) -> Vec<Entry> {
             up = app.parents[pi];
         }
         trail.reverse();
-        let what = match n.area {
-            grimoire_core::project::Area::Manuscript => "scene",
-            grimoire_core::project::Area::FrontMatter
-            | grimoire_core::project::Area::BackMatter
-            | grimoire_core::project::Area::Format => "document",
-            grimoire_core::project::Area::Templates => "sheet",
-            _ => "note",
-        };
+        let what = grimoire_core::create::item_noun(n.area);
         let detail = if trail.is_empty() {
             what.to_string()
         } else {
             format!("{what} · {}", trail.join(" › "))
         };
-        v.push(Entry {
-            label: n.title.clone(),
-            detail,
-            key: String::new(),
-            action: Action::Open(n.path.clone()),
-        });
+        v.push(Entry::new(n.title.clone(), "", Action::Open(n.path.clone())).detail(detail));
     }
 
     for t in crate::theme::presets() {
-        v.push(Entry {
-            label: t.name.clone(),
-            detail: "theme".into(),
-            key: String::new(),
-            action: Action::Theme(t.name),
-        });
+        v.push(Entry::new(t.name.clone(), "", Action::Theme(t.name)).detail("theme"));
     }
     v
 }
@@ -516,6 +472,29 @@ pub fn score(query: &str, text: &str) -> Option<i32> {
     Some(total)
 }
 
+/// How well `query` matches the other words for something: each of its words
+/// has to be the start of one of them. No letters picked out here and there:
+/// so many words hold any few letters somewhere.
+fn score_words(query: &str, words: &str) -> Option<i32> {
+    let mut total = 0;
+    for asked in query.to_lowercase().split_whitespace() {
+        words.split(' ').find(|w| w.starts_with(asked))?;
+        total += 12 + 9 * (asked.chars().count() as i32 - 1);
+    }
+    Some(total)
+}
+
+/// Whether `query` is the very key that does it: "n" asks for a new scene,
+/// "f9" for the themes.
+fn is_key(query: &str, key: &str) -> bool {
+    let query = query.trim();
+    match key.chars().count() {
+        0 => false,
+        1 => query == key,
+        _ => query.eq_ignore_ascii_case(key),
+    }
+}
+
 /// The entries matching `query`, best first. An empty query keeps the
 /// natural order.
 pub fn filter(all: &[Entry], query: &str) -> Vec<Entry> {
@@ -531,6 +510,7 @@ pub fn filter(all: &[Entry], query: &str) -> Vec<Entry> {
             .cloned()
             .collect();
     }
+    let asked = query.trim().to_lowercase();
     let mut scored: Vec<(i32, usize, &Entry)> = all
         .iter()
         .enumerate()
@@ -547,7 +527,18 @@ pub fn filter(all: &[Entry], query: &str) -> Vec<Entry> {
             } else {
                 0
             };
-            name.max(after).max(before).map(|s| (s - help, i, e))
+            // The words other programs use give way to the names used here.
+            let also = score_words(query, &format!("{} {}", e.label.to_lowercase(), e.also))
+                .map(|s| s - 15);
+            let key = is_key(query, &e.key).then_some(1000);
+            // Its whole name: "music" is the row Music before the player.
+            let whole = if e.label.trim_end_matches('…').to_lowercase() == asked {
+                20
+            } else {
+                0
+            };
+            let found = name.max(after).max(before).max(also).max(key);
+            found.map(|s| (s + whole - help, i, e))
         })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));

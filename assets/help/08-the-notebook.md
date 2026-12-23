@@ -14,7 +14,7 @@ The title of every note in the notebook is a **name**: as you write, names appea
 
 ## Opening a name's note
 
-Put the cursor on a name and press `Ctrl-O` (*Open the note for the name under the cursor*, in `Ctrl-K`). Its note opens **beside** the scene, with **Appears in**: every scene that mentions it.
+Put the cursor on a name and press `Ctrl-O` (*Esc › Write › Look up the name here*). Its note opens **beside** the scene, with **Appears in**: every scene that mentions it.
 
 - `Tab` moves into the note. `↑` `↓` choose a scene from *Appears in* and `Enter` goes there.
 - `o` opens the note itself to edit it.
@@ -23,7 +23,7 @@ Put the cursor on a name and press `Ctrl-O` (*Open the note for the name under t
 
 ## Names that drift
 
-*Esc › Writing tools › Check names…* (or *Check names for near-miss spellings* in `Ctrl-K`) finds spellings one or two letters away from a name in your notebook ("Kaelan" where the note says "Kaelen"), with how often each one is there and which scenes it's in. Choose one with `↑` `↓` or a click. Then:
+*Esc › Revise › Check names…* finds spellings one or two letters away from a name in your notebook ("Kaelan" where the note says "Kaelen"), with how often each one is there and which scenes it's in. Choose one with `↑` `↓` or a click. Then:
 
 - `Enter` goes to the first place it's used.
 - `f` changes it to the name in your notebook, everywhere in the manuscript at once.

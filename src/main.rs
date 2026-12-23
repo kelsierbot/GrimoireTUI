@@ -1013,10 +1013,18 @@ fn on_key(app: &mut App, k: KeyEvent, confirm_quit: &mut bool) -> bool {
             KeyCode::Char('a') if matches!(app.overlay, Overlay::None) => app.select_all(),
             // Bold and italics. Ctrl-I reaches Grimoire only where the
             // terminal tells it apart from Tab (Ghostty, Kitty, WezTerm,
-            // foot); everywhere, the menu's Writing tools have both.
+            // foot); everywhere, the menu's Write group has both.
             KeyCode::Char('b') if matches!(app.overlay, Overlay::None) => app.emphasis("**"),
             KeyCode::Char('i') if matches!(app.overlay, Overlay::None) => app.emphasis("*"),
-            KeyCode::Char('k') if matches!(app.overlay, Overlay::None) => app.open_palette(),
+            // The menu shows this key on its first row, so it works there.
+            KeyCode::Char('k')
+                if matches!(
+                    app.overlay,
+                    Overlay::None | Overlay::Menu { .. } | Overlay::Sub { .. }
+                ) =>
+            {
+                app.open_palette();
+            }
             KeyCode::Char('f') => match &app.overlay {
                 Overlay::None => app.open_find(),
                 // Ctrl-F again widens the search to the whole book.

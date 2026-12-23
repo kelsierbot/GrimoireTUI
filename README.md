@@ -156,10 +156,10 @@ from another machine are found), or makes *My First Book* there.
 
 **Where's my book?** A book is a folder of plain text files, not one file,
 and Grimoire keeps track of it for you. Every book you start by name goes in
-`Documents/Grimoire Books`. *Esc › This book › Where this book is kept…* shows
+`Documents/Grimoire Books`. *Esc › Books › Where this book is kept…* shows
 the folder and the latest local backup. It identifies recognized sync folders.
 Check your sync app to see whether a transfer has finished.
-*Rename book…* changes the title on the shelf and in exports. The folder keeps its name.
+*Rename this book…* changes the title on the shelf and in exports. The folder keeps its name.
 If a book cannot open after a move and cannot return to its old folder, the desk
 pauses writing and shows both locations. Press `O` to open the moved folder or
 `Enter` to retry.
@@ -205,7 +205,7 @@ the-archive/
 The tree shows each of those as a section (Novel Format, Manuscript,
 Characters, Places, Front Matter, Notes, Research, Template Sheets, Trash),
 and every section and folder folds. A symbol beside each row is off to begin
-with; turn tree icons on in `Esc` › Settings, or from the palette. The pane is headed
+with; *Esc › Settings › Outline icons* turns them on. The pane is headed
 with the book's title and, when the window is tall enough to spare the rows,
 an open spellbook with light rising from its spine.
 
@@ -244,39 +244,40 @@ heard of.
 
 ## Keys
 
-Everything is one `Esc` away. The first screen is short, and the rest sits one
-step down in a few small groups: *This book*, *Writing tools*, *Settings* and
-*Help & about*. Whatever row you're on says what it does, in plain words, and
-`?` opens the help page for it.
+Everything is one `Esc` away, in eight small groups: *Write*, *Revise*,
+*Outline*, *Goals & progress*, *Export*, *Books*, *Settings* and *Help*. What a
+group holds shows beside it before you go in. Whatever row you're on says what
+it does, in plain words, and `?` opens the help page for it. Or just type:
+the menu looks for whatever comes to mind.
 
-<p align="center"><img src="assets/screenshots/menu.png" alt="The Esc menu's writing tools in Tokyo Night, with Turn echo words on highlighted and explained underneath" width="100%"></p>
+<p align="center"><img src="assets/screenshots/menu.png" alt="The Esc menu in Tokyo Night: the groups at the left, what Revise holds at the right, with Show repeated words picked and explained underneath" width="100%"></p>
 
 And every feature is explained inside: `F1` (or `?` outside the page) opens the
 help on the topic for where you are, whether that's the outline, the page, the
 Pomodoro or the export box. Type to search every topic. *The menu, row by
 row* goes through every row, and *Every key* lists every key. *About Grimoire…*
-(in *Help & about*) says which version you're running, and who made it
+(in *Help*) says which version you're running, and who made it
 (`grimoire --version` from a terminal). On the desk, `F10` opens the full status message.
 
 <p align="center"><img src="assets/screenshots/help.png" alt="The help in Catppuccin Mocha, opened with F1 from the page: the topics on the left, Writing open on the right" width="100%"></p>
 
 | Key | |
 |---|---|
-| `Esc` | **the menu**, from anywhere: find anything, this book, the writing tools, export, a new book or another one, settings, help, and *Quit Grimoire* at the bottom. `Esc` again closes it; with a note or a scene open beside, the first `Esc` closes that |
+| `Esc` | **the menu**, from anywhere: everything Grimoire can do, in eight groups, with *Find anything…* at the top and *Quit Grimoire* at the bottom. `Esc` again closes it; with a note or a scene open beside, the first `Esc` closes that |
 | `F1` · `?` | **the help**: every feature explained, opened on the topic for where you are. `?` works wherever you aren't typing; on the page it's a question mark |
 | `Ctrl-K` | **find anything**: every action, scene, note and theme by name, with its key |
 | `Tab` / `Shift-Tab` | cycle panes: tree, editor, the open note, Pomodoro, music |
 | `↑ ↓` · `j k` | move in the tree |
 | `Enter` · `Space` | fold or unfold a section or folder · open a scene |
 | `→` `l` / `←` `h` | expand / collapse, or jump to parent |
-| `n` | new scene: at the end of the selected chapter (a selected part's last chapter); in another section, a note, document or sheet there |
+| `n` | new scene: at the end of the selected chapter (a selected part's last chapter); in another section, a character, place, note, document or sheet there |
 | `c` | new chapter: named for you ("Chapter Two"), at the end of the part you're in |
 | `p` | new part: named for you ("Part Two", or "Act Two" if `part_label` says so), at the end of the manuscript |
 | `N` | new folder beside the selected one: outside the manuscript; in it, a chapter or part |
 | `r` | rename what's selected: the file is renamed to match and keeps its place |
 | `d` · `Delete` | delete what's selected: asks first, then moves it to `.grimoire/trash`. On the Trash itself, `d` empties it for good, after one question |
 | `u` *(in the Trash)* | restore the selected item and show its destination. A top-level item gets its old folder back if needed. A single scene from a deleted chapter goes to the top of its section if its old folder is gone |
-| `i` *(in the tree)* | details: a scene's status, POV, synopsis and word target, and whether it goes in exports; on a note, the other names it's known by (*Esc › Writing tools › Scene details…* too) |
+| `i` *(in the tree)* | details: a scene's status, POV, synopsis and word target, and whether it goes in exports; on a note, the other names it's known by (*Esc › Outline › Scene details…* too) |
 | `Ctrl-Z` `Ctrl-Y` *(in the tree and on the corkboard)* | undo · redo a delete, rename, move, new item or changed details: a delete comes back from the trash to where it was |
 | `Alt-↑` `Alt-↓` · `K` `J` | move what's selected up or down: a scene or folder crosses chapters and parts at the ends, a section changes places with its neighbour; dragging a row in the tree does the same |
 | `H` | the scene's history: every kept version, what changed, restore any |
@@ -288,7 +289,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `Ctrl-Z` `Ctrl-Y` | undo · redo (`Ctrl-Shift-Z` too, where the terminal can send it) |
 | `Ctrl-X` `Ctrl-C` | cut · copy the selection |
 | `Ctrl-V` `Ctrl-A` | paste, into the page or any box you're typing in (one step to undo) · select the whole scene |
-| `Ctrl-I` `Ctrl-B` | italics · bold on the selected words, or the word at the cursor; again takes it off (*Esc › Writing tools* has both, for terminals that send `Ctrl-I` as `Tab`) |
+| `Ctrl-I` `Ctrl-B` | italics · bold on the selected words, or the word at the cursor; again takes it off (*Esc › Write* has both, for terminals that send `Ctrl-I` as `Tab`) |
 | `Ctrl-←` `Ctrl-→` | move by word (`Alt` works too, and `Option` on a Mac) · `Ctrl-↑` `Ctrl-↓` by paragraph |
 | `Ctrl-Home` `Ctrl-End` | the top · the end of the scene |
 | `Shift` with a move key | select as you go: the arrows, `Home`, `End`, `PgUp`, `PgDn` |
@@ -323,22 +324,22 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 - **Sprints and targets.** *Start a sprint…* sets a word goal and minutes and
   starts the timer; the bottom row counts `sprint 212/500 · 14:32`. A scene's
   `target:` shows as progress in the editor's title.
-- **Read aloud.** *Esc › Writing tools › Read aloud* reads the scene out loud
+- **Read aloud.** *Esc › Write › Read aloud* reads the scene out loud
   from where you are, highlighting each sentence, because hearing prose catches
   what the eye skips. `Space` pauses, `←` `→` skip, `Esc` stops. It uses a
   natural [Piper](https://github.com/OHF-Voice/piper1-gpl) voice if you have
   one, or your computer's own (the Mac and Windows voices, Speech Dispatcher or
   eSpeak on Linux). `-` and `+` make it slower or faster while it reads, and
   it remembers. Nothing leaves your computer.
-- **Goals.** *Esc › This book › Goals…* sets how long the book should be, a day
+- **Goals.** *Esc › Goals & progress › Goals…* sets how long the book should be, a day
   to be done by if there is one ("March 1", "12 weeks"), and what that makes a
   day. Or start from a novel, a short story, or a month of drafting.
-- **Progress.** Click the word count at the bottom left (or *Esc › Writing
-  tools › Progress…*) for your words each week, how long each chapter is, your
+- **Progress.** Click the word count at the bottom left (or *Esc › Goals &
+  progress › Progress…*) for your words each week, how long each chapter is, your
   pace lately, and roughly when you'll reach your goal. It's there to cheer you
   on: no streaks, no days in a row, and a quiet week is just a short bar.
 - **Revision passes.** *Next scene still in draft* walks the book by status;
-  *Echo words* lights a word used again within forty words.
+  *Show repeated words* lights a word used again within forty words.
 - **Details.** `i` on a scene in the outline sets its status, POV, synopsis
   and word target, and whether it goes in exports. On a note it sets the other
   names it's known by. It's all kept in the scene's frontmatter, the same lines
@@ -694,7 +695,7 @@ it, anywhere in the prose to put the caret there. Click the Pomodoro to start
 the timer, or the music pane to play and pause. The wheel scrolls whichever
 pane is under the pointer without stealing focus. Double-click picks a word,
 a third click the paragraph. The `Esc` menu takes clicks too, and a right-click
-on a row in the outline opens *This book* for that row.
+on a row in the outline opens the menu's *Outline* group for that row.
 
 **Drag to select.** Click and drag in the prose to select across lines;
 `Ctrl-C` copies it (via `pbcopy`, `wl-copy`, `xclip` or `xsel`, whichever the
@@ -745,9 +746,9 @@ its title or written along the bottom, cut to fit.
 
 ## Music
 
-Music is **off until you turn it on**: from the menu (`Esc` › Settings › *Turn music on*)
-or the palette. Setting a source up turns it on too. Four sources, chosen from
-the menu (`Esc` › Settings › Music source) and remembered.
+Music is **off until you turn it on**: *Esc › Settings › Music*. Setting a source
+up turns it on too. Four sources, chosen in *Esc › Settings › Music source…*
+and remembered.
 
 | Source | How it works | Setup |
 |---|---|---|
@@ -909,7 +910,7 @@ though, and it all goes toward Grimoire's development.
 
 <a href="https://ko-fi.com/F2F21E0DK0"><img height="36" style="border:0px;height:36px;" src="https://storage.ko-fi.com/cdn/kofi6.png?v=6" alt="Buy Me a Coffee at ko-fi.com"></a>
 
-The same is in the app: *Esc › Help & about › Donate…*, or `d` in *About Grimoire…*.
+The same is in the app: *Esc › Help › Donate…*, or `d` in *About Grimoire…*.
 
 Another way to help: Grimoire comes from [Catfinity Studios](https://catfinity.com),
 and we also make **[Catfinity](https://catfinity.com/catfinity/)**, a cozy idle

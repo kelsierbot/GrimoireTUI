@@ -10,7 +10,7 @@ The outline is the book's folders and files, shown as a tree. Every change you m
 
 ## Making things
 
-- `n` a new **scene**: at the end of the chapter you're in, or in a notebook section, a new note there.
+- `n` a new **scene**, at the end of the chapter you're in. In *Characters* it makes a character, in *Places* a place, and in the other sections a note.
 - `c` a new **chapter**, named for you ("Chapter Four"), at the end of the part you're in.
 - `p` a new **part**, at the end of the manuscript. If your book calls its parts something else, like Acts, `part_label` in `novel.toml` says so and Grimoire uses that word everywhere.
 - `N` a new **folder** beside the one selected.
@@ -23,11 +23,11 @@ Each asks for a name, with a suggestion already filled in. Type to replace it, o
 - `d` or `Delete` deletes it. Grimoire asks first, by name, and moves it to the **Trash** section at the bottom of the outline.
 - Deleting something that is **already in the Trash** removes it for good. That one asks too.
 - `d` on the **Trash** itself empties it: everything in it goes for good, after one question.
-- `u` on something in the Trash **restores** it: back to its old folder under its old name (*Restore from the Trash* in `Esc › This book` and `Ctrl-K` too). For an item at the top of the Trash, a missing parent folder is made again. For a scene inside a trashed folder, a missing parent sends the scene to the top of its section. The outline selects it and shows its destination. One scene inside a deleted chapter can come back on its own: unfold the chapter in the Trash and press `u` on the scene.
+- `u` on something in the Trash **restores** it: back to its old folder under its old name (*Esc › Outline › Restore from the Trash* too). For an item at the top of the Trash, a missing parent folder is made again. For a scene inside a trashed folder, a missing parent sends the scene to the top of its section. The outline selects it and shows its destination. One scene inside a deleted chapter can come back on its own: unfold the chapter in the Trash and press `u` on the scene.
 
 ## Details
 
-`i` on a scene shows its **details** (*Esc › Writing tools › Scene details…* while you're writing it, or `Ctrl-K` › *Scene details*):
+`i` on a scene shows its **details** (*Esc › Outline › Scene details…* while you're writing it):
 
 - **How far along**: idea, outline, draft, revised or done. `←` `→` change it, and so does a click on the word.
 - **Point of view**: whose eyes the scene is seen through.

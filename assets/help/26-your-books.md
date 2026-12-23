@@ -8,7 +8,7 @@ A book isn't one file. It's a **folder of plain text files**: every scene and ev
 
 **Your books folder** is `Documents/Grimoire Books`. Every book you start by name goes in there, in a folder with the book's name.
 
-*Esc › This book › Where this book is kept…* (or *Where this book is kept* in `Ctrl-K`) shows:
+*Esc › Books › Where this book is kept…* shows:
 
 - the folder this book is, how many files it is, and how much room it takes;
 - which sync folder it's in, if Grimoire knows one. Whether everything has been uploaded, only the sync app itself can say;
@@ -25,11 +25,11 @@ From a terminal, `grimoire where` says the same without opening anything.
 
 ## A copy: the whole book as one file
 
-When you want *a file* (to back the book up, put it on a stick, or send it to someone), *Esc › This book › Save a copy* makes one. *Save a copy of this book* in `Ctrl-K` does too, and so does `grimoire copy` from a terminal.
+When you want *a file* (to back the book up, put it on a stick, or send it to someone), *Esc › Books › Save a copy* makes one. So does `grimoire copy` from a terminal.
 
 A copy is a single `.zip` named for the book and the day, like `The Long Night 2026-11-16.zip`. It goes in `Documents/Grimoire Books/Copies`, and holds everything: the manuscript, your notes, the settings and each scene's history. Saving another on the same day never replaces the first.
 
-**To open a copy**, on this computer or any other: *Esc › Open another book… › A book in another folder…* and type or drop in the `.zip`, or run `grimoire "The Long Night 2026-11-16.zip"`. It's unpacked into your books folder as a book of its own and opened. The copy itself stays as it was, and nothing already in your books folder is touched: a second book of the same name gets a number.
+**To open a copy**, on this computer or any other: *Esc › Books › Open another book… › A book in another folder…* and type or drop in the `.zip`, or run `grimoire "The Long Night 2026-11-16.zip"`. It's unpacked into your books folder as a book of its own and opened. The copy itself stays as it was, and nothing already in your books folder is touched: a second book of the same name gets a number.
 
 If a folder in your book is a link to a folder somewhere else, its chapters and notes are in the copy too.
 
@@ -37,7 +37,7 @@ A copy is an ordinary zip, too. Unpack it by hand and the book's folder is insid
 
 ## Starting a new book
 
-*Esc › Start a new book…* (or type *new book* in `Ctrl-K`).
+*Esc › Books › Start a new book…*.
 
 Type a name and press `Enter`. That's all. `Tab` first picks what it starts as:
 
@@ -59,7 +59,7 @@ Got a draft already? See *Bringing in a draft*, just below.
 
 Already have a draft somewhere else? Bring it in and it becomes a Grimoire book, split up and ready to work on. Grimoire reads a **Word file** (`.docx`), **Markdown** (`.md`) or **plain text** (`.txt`). From Google Docs, *File › Download › Microsoft Word* first.
 
-*Esc › Open another book… › Bring in a draft…*, or type a draft's path into *Start a new book…*. You can type the path, or drag the file into the terminal window. `Ctrl-K` › *Bring in a draft* works too, and from a terminal it's `grimoire import <file>`.
+*Esc › Books › Bring in a draft…*, or type a draft's path into *Start a new book…*. You can type the path, or drag the file into the terminal window. From a terminal it's `grimoire import <file>`.
 
 You can paste the full path even if it is longer than the box. The text scrolls as you type.
 
@@ -76,7 +76,7 @@ The draft itself is never changed. The new book goes in your books folder, named
 
 ## Switching books
 
-*Esc › Open another book…* lists your recent books first, then any others found in your books folder. The folder beside each title distinguishes books with the same name. Pick one and press `Enter`: the book you're in is saved and closed, and the other opens right where you left off.
+*Esc › Books › Open another book…* lists your recent books first, then any others found in your books folder. The folder beside each title distinguishes books with the same name. Pick one and press `Enter`: the book you're in is saved and closed, and the other opens right where you left off.
 
 - *A book in another folder…* opens one that isn't on the list yet. Type its folder, or a copy of a book (a `.zip`).
 - In `Ctrl-K`, type part of a book's name. Every book on the list is there as *Open the book …*.
@@ -87,7 +87,7 @@ Your music keeps playing, the Pomodoro keeps counting, and the theme stays just 
 
 `grimoire` on its own opens the book in the folder you're in, if you're in one. Otherwise it opens the last book you had open, so after a switch that's the one you switched to.
 
-The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, it makes **My First Book** in `Documents/Grimoire Books` and opens it on the page that shows how a book is laid out. Choose *Esc › This book › Rename book…* to edit its current title. The title changes on the shelf and in exports. Its folder keeps its name.
+The very first time on a computer, there's no last book. If your books folder already has books in it (copied over from another computer, say), Grimoire opens the one you worked on most recently. If not, it makes **My First Book** in `Documents/Grimoire Books` and opens it on the page that shows how a book is laid out. *Esc › Books › Rename this book…* gives it a title of its own. The title changes on the shelf and in exports. Its folder keeps its name.
 
 On a phone, moving a shelf between storage volumes copies each book. The original stays on its old volume so a late sync cannot erase words. Choose a destination outside your books. A name already in use or a linked research folder stops the transfer and tells you where to look.
 

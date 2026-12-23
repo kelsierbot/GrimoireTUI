@@ -2,7 +2,7 @@
 
 ## In this scene
 
-`Ctrl-F` (or *Esc › Writing tools › Find & replace…*, or *Find in this scene* in `Ctrl-K`) opens a find bar under the prose. Matches light up as you type.
+`Ctrl-F` (or *Esc › Revise › Find & replace…*) opens a find bar under the prose. Matches light up as you type.
 
 - `Enter` or `↓` goes to the next match, `↑` to the one before. The bar says which one you're on: *2 of 3*.
 - `Tab` opens the **Replace with** line. `Enter` there replaces the match you're on and moves to the next; `Ctrl-R` replaces every match in the scene.
@@ -12,7 +12,7 @@ A click works everywhere in it: on a line to type there, on a tick box to change
 
 ## In the whole book
 
-`Ctrl-F` a second time (or `/` in the outline, or *Esc › This book › Search the whole book…*) searches every scene and every note. What it finds is listed under the scene it's in, with the words around it.
+`Ctrl-F` a second time (or `/` in the outline, or *Esc › Revise › Search the whole book…*) searches every scene and every note. What it finds is listed under the scene it's in, with the words around it.
 
 - `↑` `↓` choose a match and `Enter` goes to it. So does a click. The search waits for you: `Ctrl-F` twice (or `/` in the outline) comes back to the same list, on the same match. `Esc` in the list ends the search.
 - `Tab` opens the **Replace with** line. `Enter` there changes the highlighted match and leaves the rest, the same as in a scene, and the highlight moves on to the next one.

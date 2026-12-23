@@ -4,15 +4,15 @@ Tools for going back over a draft.
 
 ## Next scene still in draft
 
-*Next scene still in draft*, in *Esc › Writing tools* or `Ctrl-K`, opens the next scene in book order whose status isn't *revised* or *done*. Empty scenes are skipped, and it goes round to the start when it reaches the end. Work through a revision pass by setting each scene's status as you finish it (`s` on the corkboard steps it, or edit `status:` in the frontmatter).
+*Esc › Revise › Next scene still in draft* opens the next scene in book order whose status isn't *revised* or *done*. Empty scenes are skipped, and it goes round to the start when it reaches the end. Work through a revision pass by setting each scene's status as you finish it (`s` on the corkboard steps it, or edit `status:` in the frontmatter).
 
-## Echo words
+## Repeated words
 
-*Echo words* lights up a word you've used again within about forty words of the last time, like the "the lamp… the lamp" that's easy to miss. Common little words and your characters' names are left out. Turn it on and off from *Esc › Writing tools* or `Ctrl-K`. It's off to begin with, and it only marks the page: nothing in the scene changes until you do.
+*Show repeated words* lights up a word you've used again within about forty words of the last time, like the "the lamp… the lamp" that's easy to miss. Common little words and your characters' names are left out. Turn it on and off in *Esc › Revise*. It's off to begin with, and it only marks the page: nothing in the scene changes until you do.
 
 ## Read aloud
 
-Hearing your prose catches what the eye skips: the missing word, the sentence that runs out of breath, the rhythm that's off. *Esc › Writing tools › Read aloud* (or `Ctrl-K` › *Read aloud from here*) reads the scene out loud from the sentence you're on, and highlights each sentence as it goes.
+Hearing your prose catches what the eye skips: the missing word, the sentence that runs out of breath, the rhythm that's off. *Esc › Write › Read aloud* reads the scene out loud from the sentence you're on, and highlights each sentence as it goes.
 
 - `Space` pauses, and `Space` again goes on.
 - `←` and `→` go back or forward a sentence.

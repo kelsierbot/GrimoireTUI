@@ -2,7 +2,7 @@
 
 ## Word targets
 
-*Esc › This book › Goals…* holds what you're aiming for, in four rows. Go from one to the next with `↑↓`, `Tab` or a click, and type:
+*Esc › Goals & progress › Goals…* holds what you're aiming for, in four rows. Go from one to the next with `↑↓`, `Tab` or a click, and type:
 
 - **The whole book**: how many words the finished draft should have. 80,000 to begin with.
 - **Done by**: a day you'd like to be finished, if there is one. Write it the way you'd say it: `March 1`, `1 March 2027`, `2027-03-01`, `12 weeks`, `in 3 months`. The line below says which day that is and how many words a day it takes from here. Empty is fine, and most books are happier without one.
@@ -21,7 +21,7 @@ Notes and TKs never count.
 
 ## Progress
 
-*Esc › Writing tools › Progress…* (or a click on the numbers at the bottom left, or `Ctrl-K` › *Progress*) shows how the book is coming along:
+*Esc › Goals & progress › Progress…* (or a click on the numbers at the bottom left) shows how the book is coming along:
 
 - **The book** against its goal, as a bar.
 - **Today** and **this week**: what you've written, against what you aim for in a day.

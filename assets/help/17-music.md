@@ -1,6 +1,6 @@
 # Music
 
-Music is **off until you turn it on**: *Esc › Settings › Turn music on*. Then *Music source…* (also in Settings) chooses where it comes from.
+Music is **off until you turn it on**: *Esc › Settings › Music*. Then *Music source…*, right under it, chooses where it comes from.
 
 | Source | How it works |
 |---|---|

@@ -385,12 +385,11 @@ fn shots() {
     s.key(KeyCode::Esc, none);
     frames.push(s.json("menu", None));
 
-    // One step down: the writing tools, each row saying what it does.
-    s.key(KeyCode::Down, none);
+    // In one of its groups, each row saying what it does.
     s.key(KeyCode::Down, none);
     s.key(KeyCode::Enter, none);
     for _ in 0..8 {
-        if s.shows("▸ Turn echo words") {
+        if s.shows("▸ Show repeated words") {
             break;
         }
         s.key(KeyCode::Down, none);
@@ -615,17 +614,15 @@ fn demo() {
     s.draw();
     hold(&mut frames, &s, 1100);
 
-    // Esc: a short menu, and every row says what it does.
+    // Esc: everything in one place, and every row says what it does.
     s.key(KeyCode::Esc, none);
     hold(&mut frames, &s, 1500);
-    s.key(KeyCode::Down, none);
-    hold(&mut frames, &s, 900);
     s.key(KeyCode::Down, none);
     hold(&mut frames, &s, 900);
     s.key(KeyCode::Enter, none);
     hold(&mut frames, &s, 700);
     for _ in 0..8 {
-        if s.shows("▸ Turn echo words") {
+        if s.shows("▸ Show repeated words") {
             break;
         }
         s.key(KeyCode::Down, none);

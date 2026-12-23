@@ -26,13 +26,13 @@ The files go in the book's `exports/` folder, named the way agents ask: `Surname
 
 ## Manuscript look…
 
-Also in *Esc › Settings*. **Modern** (Times) or **Classic** (Courier, underlined italics, straight quotes), US Letter or A4, double or 1.5 spacing, the chapter headings (Chapter One, CHAPTER ONE, Chapter 1, 1, or the chapter's title), first paragraphs indented or flush, END / THE END / nothing, what a spaced hyphen turns into, and the word at the top of each page. `↑` `↓` go from row to row, `←` `→` change one, and each row says what it's for. `Esc` saves.
+Also in *Esc › Export*. **Modern** (Times) or **Classic** (Courier, underlined italics, straight quotes), US Letter or A4, double or 1.5 spacing, the chapter headings (Chapter One, CHAPTER ONE, Chapter 1, 1, or the chapter's title), first paragraphs indented or flush, END / THE END / nothing, what a spaced hyphen turns into, and the word at the top of each page. `↑` `↓` go from row to row, `←` `→` change one, and each row says what it's for. `Esc` saves.
 
 The header keyword is typed or pasted. Leave it empty and it's the title's first real word.
 
 ## Author details…
 
-Also in *Esc › Settings*: your byline (a pen name is fine), your legal name, address, phone, email, and your agent if you have one. They go on the title page. `Enter` goes to the next row, and `Esc` saves. Until there's a name and an email, the export box says so.
+Also in *Esc › Export*: your byline (a pen name is fine), your legal name, address, phone, email, and your agent if you have one. They go on the title page. `Enter` goes to the next row, and `Esc` saves. Until there's a name and an email, the export box says so.
 
 ## PDF
 

@@ -13,13 +13,13 @@ Tick **Paperback** in the export box; `←` `→` on its row choose the page siz
 
 You get a Word file and, with LibreOffice installed, a print-ready PDF.
 
-*Paperback look…* (in the export box, and in *Esc › Settings*) sets the page size, the font, the size of the text, what stands between scenes, and whether a chapter opens with small capitals or one big first letter. `Esc` saves.
+*Paperback look…* (in the export box, and in *Esc › Export*) sets the page size, the font, the size of the text, what stands between scenes, and whether a chapter opens with small capitals or one big first letter. `Esc` saves.
 
 ## EPUB
 
 For phones, tablets and e-readers. It gets a contents page, as Kindle and others ask for.
 
-*Ebook details…* (in the export box, and in *Esc › Settings*) holds what a shop asks about the book. Any row can stay empty, and `Esc` saves.
+*Ebook details…* (in the export box, and in *Esc › Export*) holds what a shop asks about the book. Any row can stay empty, and `Esc` saves.
 
 - **Cover**: type where the picture is, or drop it on the window. A copy goes in the book's folder. You can also put a `cover.jpg` or a `cover.png` there yourself.
 - **Description**: the words for the back of the book. Paste them from anywhere.

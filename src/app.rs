@@ -192,6 +192,8 @@ pub struct App {
     /// Where the caret is in the one-line box being typed in, counted in
     /// characters; `None` is the end. One box takes typing at a time.
     pub caret: Option<usize>,
+    /// A letter typed in the menu that may have been the start of a word.
+    menu_led: Option<overlays::Led>,
     /// The manuscript's word count at the start of today: "today" is what it
     /// has grown by since. See [`App::tick_today`].
     pub baseline: usize,
@@ -409,12 +411,11 @@ pub enum CardField {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Overlay {
     None,
-    /// The main menu — the discoverable way to reach everything.
+    /// The main menu, with the keys in its left column: the groups.
     Menu {
         sel: usize,
     },
-    /// One of the menu's groups, one level down: this book, the writing
-    /// tools, Settings, or Help & about.
+    /// The same menu, with the keys in one of its groups.
     Sub {
         sub: Sub,
         sel: usize,
@@ -828,6 +829,7 @@ impl App {
             editor: Editor::from_text(""),
             focus: Focus::Tree,
             caret: None,
+            menu_led: None,
             baseline,
             baseline_date: today_string(),
             msg: String::new(),
@@ -2016,9 +2018,6 @@ impl App {
             Action::Quit => self.quit = true,
             Action::FindAnything => self.open_palette(),
             Action::Submenu(sub) => self.overlay = Overlay::Sub { sub, sel: 0 },
-            // The menu's own key handling brings you back to the group you
-            // were in; from anywhere else, the top.
-            Action::MenuBack => self.open_menu(),
             Action::NewBook => {
                 self.overlay = Overlay::NewBook {
                     buf: String::new(),
@@ -2988,9 +2987,9 @@ impl App {
         let on = self.icons_on;
         Self::save_setting(|s| s.icons = on);
         self.msg = if self.icons_on {
-            "tree icons on".into()
+            "outline icons on".into()
         } else {
-            "tree icons off".into()
+            "outline icons off".into()
         };
     }
 
@@ -2999,9 +2998,9 @@ impl App {
         let on = self.spell_on;
         Self::save_setting(|s| s.spellcheck = on);
         self.msg = if self.spell_on {
-            "spellcheck on".into()
+            "spelling check on".into()
         } else {
-            "spellcheck off".into()
+            "spelling check off".into()
         };
     }
 
@@ -3444,14 +3443,7 @@ impl App {
             if n.kind == Kind::Container {
                 return "folder".into();
             }
-            return match n.area {
-                grimoire_core::project::Area::FrontMatter
-                | grimoire_core::project::Area::BackMatter
-                | grimoire_core::project::Area::Format => "document",
-                grimoire_core::project::Area::Templates => "sheet",
-                _ => "note",
-            }
-            .into();
+            return grimoire_core::create::item_noun(n.area).into();
         }
         match n.kind {
             Kind::Scene => "scene".into(),
@@ -4598,186 +4590,6 @@ impl App {
         v
     }
 
-    /// The menu's first screen: a handful of rows, most of them doors into
-    /// a short group of their own. Everything is still here, one step down.
-    pub fn menu(&self) -> Vec<(String, Action)> {
-        let row = |label: &str, key: &str| format!("{label:<26}{key}");
-        let m = self.mod_label();
-        let mut items = vec![
-            (
-                row("Find anything…", &format!("({m}K)")),
-                Action::FindAnything,
-            ),
-            // Only while there's something to settle: it can't wait.
-            ("Settle conflicts…".into(), Action::Conflicts),
-            (row("This book", "›"), Action::Submenu(Sub::Book)),
-            (row("Writing tools", "›"), Action::Submenu(Sub::Writing)),
-            ("Export…".into(), Action::Export),
-            ("Start a new book…".into(), Action::NewBook),
-            ("Open another book…".into(), Action::OpenBook),
-            (row("Settings", "›"), Action::Submenu(Sub::Settings)),
-            (row("Help & about", "›"), Action::Submenu(Sub::Help)),
-            (row("Quit Grimoire", &format!("({m}Q)")), Action::Quit),
-        ];
-        items.retain(|(_, a)| *a != Action::Conflicts || !self.conflicts().is_empty());
-        items
-    }
-
-    /// One of the menu's groups, in the book's own words: it offers a new act
-    /// if that is what this book calls its parts. Each ends with Back.
-    pub fn submenu(&self, sub: Sub) -> Vec<(String, Action)> {
-        let row = |label: &str, key: &str| format!("{label:<26}{key}");
-        let m = self.mod_label();
-        let on_off =
-            |on: bool, what: &str| format!("Turn {what} {}", if on { "off" } else { "on" });
-        let writing = self.open.is_some();
-        let mut items = match sub {
-            Sub::Book => vec![
-                ("Where this book is kept…".into(), Action::WhereKept),
-                ("Save a copy (one file)".into(), Action::SaveCopy),
-                ("Rename book…".into(), Action::RenameBook),
-                (row("Corkboard…", "(b)"), Action::Corkboard),
-                (row("New scene…", "(n)"), Action::NewScene),
-                (row("New chapter…", "(c)"), Action::NewChapter),
-                (
-                    row(&format!("New {}…", self.project.meta.part_noun()), "(p)"),
-                    Action::NewPart,
-                ),
-                (row("New folder…", "(N)"), Action::NewFolder),
-                (row("Rename…", "(r)"), Action::Rename),
-                (row("Delete…", "(d)"), Action::Delete),
-                (row("Restore from the Trash", "(u)"), Action::Restore),
-                (row("Move up", "(K)"), Action::MoveUp),
-                (row("Move down", "(J)"), Action::MoveDown),
-                (row("Scene history…", "(H)"), Action::History),
-                (row("Search the whole book…", "(/)"), Action::FindInBook),
-                ("Goals…".into(), Action::Goals),
-                ("Writing sessions…".into(), Action::Sessions),
-                ("Save this session now".into(), Action::SaveSession),
-                ("Compile to Markdown".into(), Action::Compile),
-                ("Update the project map".into(), Action::ProjectMap),
-                ("Move writing history out…".into(), Action::MoveHistoryOut),
-            ],
-            Sub::Writing => vec![
-                (
-                    row(
-                        if self.focus_mode {
-                            "Leave focus mode"
-                        } else {
-                            "Focus mode"
-                        },
-                        &format!("({m}D)"),
-                    ),
-                    Action::FocusMode,
-                ),
-                ("Scene details…".into(), Action::Details),
-                (row("Italic", &format!("({m}I)")), Action::Italic),
-                (row("Bold", &format!("({m}B)")), Action::Bold),
-                (
-                    row("Find & replace…", &format!("({m}F)")),
-                    Action::FindInScene,
-                ),
-                (row("Open a scene beside…", "(v)"), Action::BesidePicker),
-                (row("Notes & TKs…", &format!("({m}T)")), Action::NotesList),
-                ("Next TK or note".into(), Action::NextTk),
-                (
-                    row("Look up the name here", &format!("({m}O)")),
-                    Action::OpenCodex,
-                ),
-                (row("Next scene still in draft", ""), Action::NextDraft),
-                (on_off(self.echo_on, "echo words"), Action::EchoWords),
-                ("Check names…".into(), Action::CheckNames),
-                if self.sprint.is_some() {
-                    ("Stop the sprint".into(), Action::EndSprint)
-                } else {
-                    ("Start a sprint…".into(), Action::StartSprint)
-                },
-                ("Progress…".into(), Action::Progress),
-                (
-                    row(
-                        if self.pomo.running() {
-                            "Pause the timer"
-                        } else {
-                            "Start the timer"
-                        },
-                        "(F2)",
-                    ),
-                    Action::Timer,
-                ),
-                (row("Reset the timer", "(F3)"), Action::TimerReset),
-                ("Read aloud".into(), Action::ReadAloud),
-                (row("Music player…", "(F7)"), Action::MusicPlayer),
-            ],
-            Sub::Settings => vec![
-                (row("Themes…", "(F9)"), Action::Themes),
-                ("Music source…".into(), Action::MusicSource),
-                (on_off(self.music.enabled, "music"), Action::MusicToggle),
-                (on_off(self.spell_on, "spellcheck"), Action::Spellcheck),
-                (
-                    format!("Spelling: {}", self.spell_lang.name()),
-                    Action::SpellingLanguage,
-                ),
-                ("Words spellcheck was taught…".into(), Action::TaughtWords),
-                (on_off(self.icons_on, "tree icons"), Action::Icons),
-                (
-                    match self.line_width {
-                        0 => "Line width: the whole pane".to_string(),
-                        w => format!("Line width: {w} columns"),
-                    },
-                    Action::LineWidth,
-                ),
-                (
-                    on_off(self.typewriter, "typewriter scrolling"),
-                    Action::Typewriter,
-                ),
-                ("Reading voice…".into(), Action::Voices),
-                ("Manuscript look…".into(), Action::ManuscriptLook),
-                ("Paperback look…".into(), Action::PaperbackLook),
-                ("Ebook details…".into(), Action::EbookDetails),
-                ("Author details…".into(), Action::AuthorDetails),
-            ],
-            Sub::Help => vec![
-                (row("Help…", "(?)"), Action::Help),
-                ("About Grimoire…".into(), Action::About),
-                ("License…".into(), Action::License),
-                ("Donate…".into(), Action::Donate),
-            ],
-        };
-        // Rows that couldn't do anything right now aren't offered: nothing to
-        // play with music off (Settings is where it comes back on), and the
-        // writing tools want a scene open.
-        items.retain(|(_, a)| match a {
-            Action::MusicPlayer => self.music.enabled,
-            Action::FocusMode => writing || self.focus_mode,
-            Action::BesidePicker => writing,
-            Action::ReadAloud => writing,
-            Action::FindInScene => writing,
-            Action::Italic | Action::Bold => writing,
-            // Details are a scene's or a note's: the one being written, or
-            // the one highlighted in the outline (where `i` opens them).
-            Action::Details => {
-                writing
-                    || self
-                        .visible
-                        .get(self.sel)
-                        .is_some_and(|&i| self.project.nodes[i].kind == Kind::Scene)
-            }
-            Action::OpenCodex | Action::NextTk => writing,
-            Action::Restore => self.selection_in_trash(),
-            Action::History => writing || !self.visible.is_empty(),
-            Action::EchoWords => writing || self.echo_on,
-            // Only while a synced book still keeps its history inside it.
-            Action::MoveHistoryOut => self.history_in_book && self.cloud.is_some(),
-            _ => true,
-        });
-        items.push(("Back".into(), Action::MenuBack));
-        items
-    }
-
-    pub fn open_menu(&mut self) {
-        self.overlay = Overlay::Menu { sel: 0 };
-    }
-
     /// Esc with nothing on top: the menu, from any pane. What's in the way
     /// goes first — a selection in the editor, or an open note, whichever pane
     /// has focus — so a second Esc opens it. Closing the menu leaves you in
@@ -4944,9 +4756,9 @@ impl App {
         let on = self.typewriter;
         Self::save_setting(|s| s.typewriter = on);
         self.msg = if on {
-            "typewriter scrolling on (in focus mode)".into()
+            "in focus mode, the line you're writing now stays in the middle".into()
         } else {
-            "typewriter scrolling off".into()
+            "the line you're writing moves down the page again".into()
         };
     }
 

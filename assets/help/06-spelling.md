@@ -23,8 +23,8 @@ Taught it a word by mistake? *Esc › Settings › Words spellcheck was taught�
 
 The underline disappears everywhere the word appears, straight away.
 
-Spellcheck can be turned off and on in *Esc › Settings*.
+*Esc › Settings › Check spelling* turns it off and on.
 
 ## Which English
 
-Grimoire knows **American, British, Canadian and Australian English**. *Esc › Settings › Spelling* steps through them (or `Ctrl-K` › *Spelling*), and it's remembered. British spelling uses *-ise* (*realise*, *colour*); all four accept *grey* and the other words novelists reach for.
+Grimoire knows **American, British, Canadian and Australian English**. *Esc › Settings › Spelling* steps through them, and it's remembered. British spelling uses *-ise* (*realise*, *colour*); all four accept *grey* and the other words novelists reach for.

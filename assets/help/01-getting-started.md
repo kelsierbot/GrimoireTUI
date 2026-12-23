@@ -1,8 +1,8 @@
 # Getting started
 
-Grimoire is a writing desk for one book at a time. The book is a folder of plain Markdown files, so everything you write can be read, copied and backed up without Grimoire. You can have as many books as you like: *Esc › Start a new book…* starts another, and *Esc › Open another book…* switches (see *Your books*).
+Grimoire is a writing desk for one book at a time. The book is a folder of plain Markdown files, so everything you write can be read, copied and backed up without Grimoire. You can have as many books as you like: *Esc › Books* starts another, and switches between them (see *Your books*).
 
-Your books are kept together in `Documents/Grimoire Books`. *Esc › This book › Where this book is kept…* shows this book's folder and opens it, and *Save a copy* there makes the whole book one file to keep safe or send.
+Your books are kept together in `Documents/Grimoire Books`. *Esc › Books › Where this book is kept…* shows this book's folder and opens it, and *Save a copy* there makes the whole book one file to keep safe or send.
 
 ## The desk
 
@@ -15,7 +15,7 @@ Your books are kept together in `Documents/Grimoire Books`. *Esc › This book �
 ## Getting around
 
 - `Tab` and `Shift-Tab` move between the panes.
-- `Esc` opens **the menu**, from anywhere. The first screen is short, and rows with a › open a group of their own, so everything Grimoire can do is a step or two away. The highlighted row says what it does, and `?` opens the help on it (see *The menu, row by row*). `Esc` again closes it and leaves you where you were.
+- `Esc` opens **the menu**, from anywhere. Everything Grimoire can do is in it, in eight short groups, and typing a word looks for it. The picked row says what it does, and `?` opens the help on it (see *The menu, row by row*). `Esc` again closes it and leaves you where you were.
 - `Ctrl-K` **finds anything**: every action, scene, note and theme by a few letters of its name, with the key that does the same thing.
 - `?` or `F1` opens this help, on the topic for wherever you are. On the page, and in any box you type into, `?` is just a question mark, so use `F1` there.
 
@@ -31,15 +31,15 @@ To quit: `Ctrl-Q`, `q` in the outline, or *Quit Grimoire* at the bottom of the m
 
 Click a pane to move to it, a chapter to fold it, a scene to open it, and the prose to put the cursor there. Drag across the prose to select; double-click picks a word, and a third click the paragraph. The wheel scrolls whatever is under the pointer.
 
-Every key named at the bottom of a box can be clicked, and the `×` in its corner closes it. Click a row in the menu, or in a list, to choose it. Right-click a row in the outline to open *This book* for it: rename, delete, details, a new scene.
+Every key named at the bottom of a box can be clicked, and the `×` in its corner closes it. Click a row in the menu, or in a list, to choose it. Right-click a row in the outline for what you can do with it: rename, delete, details, a new scene.
 
 ## About Grimoire
 
-*Esc › Help & about › About Grimoire…* (or `Ctrl-K` › *About Grimoire*) shows which version you're running and who made it: Grimoire is made by Catfinity Studios. `Enter`, or a click on the link, opens catfinity.com in your browser, and `l` opens the License topic. Catfinity Studios also makes **Catfinity**, an idle cat RPG for iPhone and Android: `c` in *About Grimoire…* (or a click on its line) opens its page. From a terminal, `grimoire --version` says the same.
+*Esc › Help › About Grimoire…* shows which version you're running and who made it: Grimoire is made by Catfinity Studios. `Enter`, or a click on the link, opens catfinity.com in your browser, and `l` opens the License topic. Catfinity Studios also makes **Catfinity**, an idle cat RPG for iPhone and Android: `c` in *About Grimoire…* (or a click on its line) opens its page. From a terminal, `grimoire --version` says the same.
 
 ## Donate
 
-Grimoire is free, and a donation is never required. It's always appreciated, though, and it all goes toward Grimoire's development. *Esc › Help & about › Donate…* (or `Ctrl-K` › *Donate (Ko-fi)*, or `d` in *About Grimoire…*) opens the Ko-fi page in your browser.
+Grimoire is free, and a donation is never required. It's always appreciated, though, and it all goes toward Grimoire's development. *Esc › Help › Donate…* (or `d` in *About Grimoire…*) opens the Ko-fi page in your browser.
 
 In a narrow window the bottom row shows fewer keys, and always keeps help and the menu. A long message takes a few rows of its own for a moment; the next key or a click puts it away. If it's longer still, `F10` opens the whole of it. On the website, Tab and Shift-Tab move between page controls. The arrow keys move between topics when the outline has focus.
 

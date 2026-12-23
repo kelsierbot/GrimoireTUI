@@ -103,8 +103,8 @@ const toc = [
           <h3>3. Decide a few things</h3>
           <ul>
             <li><strong>Story length.</strong> 1,500 to 2,500 words suits most high school classes. Younger writers might aim for 800 to 1,200.</li>
-            <li><strong>Where books live.</strong> Each student's Documents folder is simplest. On shared computers, put the student's name in the folder: <code>~/Documents/story-avery</code>. School cloud folders (Google Drive, OneDrive, Dropbox) are fine too: Grimoire never writes over a copy made by another device. Anyone who loses track of a book can ask Grimoire: <em>Esc › This book › Where this book is kept…</em> shows the folder and opens it.</li>
-            <li><strong>Collecting work.</strong> A book is a folder of small files, so for handing in or backing up, have students use <em>Esc › This book › Save a copy</em>. It makes one file, named for the book and the day, in <code>Documents/Grimoire Books/Copies</code>. Download any online-only scenes before making the copy. Any computer with Grimoire opens that file as a book again.</li>
+            <li><strong>Where books live.</strong> Each student's Documents folder is simplest. On shared computers, put the student's name in the folder: <code>~/Documents/story-avery</code>. School cloud folders (Google Drive, OneDrive, Dropbox) are fine too: Grimoire never writes over a copy made by another device. Anyone who loses track of a book can ask Grimoire: <em>Esc › Books › Where this book is kept…</em> shows the folder and opens it.</li>
+            <li><strong>Collecting work.</strong> A book is a folder of small files, so for handing in or backing up, have students use <em>Esc › Books › Save a copy</em>. It makes one file, named for the book and the day, in <code>Documents/Grimoire Books/Copies</code>. Download any online-only scenes before making the copy. Any computer with Grimoire opens that file as a book again.</li>
             <li><strong>PDFs or not.</strong> Word files always work, and Google Docs opens them. For PDFs, install LibreOffice (free) on the machines.</li>
             <li><strong>Music.</strong> Grimoire can play music, but it's off until someone turns it on. Leave it off in class.</li>
           </ul>
@@ -160,7 +160,7 @@ const toc = [
               <tr><td>12–20</td><td>Make a book</td><td>Together: <code>grimoire new --short-story ~/Documents/my-story</code>, then <code>grimoire ~/Documents/my-story</code>. The book opens on <em>Novel Format</em>, a short guide to how it's laid out. Read it aloud.</td></tr>
               <tr><td>20–28</td><td>Tour the desk</td><td>Point out the outline (left), the page (right), the Pomodoro (under the outline) and the status bar. Show <kbd>Tab</kbd>, <kbd>Esc</kbd> for the menu, <kbd>F1</kbd> for help, and <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> in the outline.</td></tr>
               <tr><td>28–40</td><td>First words</td><td>Everyone opens <em>Chapter One › Scene One</em>, presses <kbd>Tab</kbd> and freewrites for ten minutes: <em>someone finds a door that shouldn't be open.</em></td></tr>
-              <tr><td>40–45</td><td>Scavenger hunt</td><td>The checklist on the handout: find Quit in the menu, read a help topic, read what the <em>Writing tools</em> rows do, try <kbd>Ctrl-K</kbd>, find the Trash, pick a theme.</td></tr>
+              <tr><td>40–45</td><td>Scavenger hunt</td><td>The checklist on the handout: find Quit in the menu, read a help topic, read what the <em>Write</em> rows do, try <kbd>Ctrl-K</kbd>, find the Trash, pick a theme.</td></tr>
               <tr><td>45–48</td><td>Quit and come back</td><td><kbd>Ctrl-Q</kbd>, then open the book again. It opens right where they left off. If there's time, open the book's folder and show the scene as a plain <code>.md</code> file.</td></tr>
               <tr><td>48–50</td><td>Exit ticket</td><td>Four quick questions on the handout.</td></tr>
             </tbody>
@@ -302,7 +302,7 @@ const toc = [
             <thead><tr><th>Min</th><th>What</th><th>How</th></tr></thead>
             <tbody>
               <tr><td>0–5</td><td>Permission slip</td><td>A first draft is allowed to be bad. Today's rule: don't fix, don't delete. Mark it and keep going.</td></tr>
-              <tr><td>5–12</td><td>Show the tools</td><td>Demo <kbd>Esc</kbd> › <em>Writing tools</em> › <em>Start a sprint…</em>, then <kbd>Ctrl-D</kbd> for focus mode. Type a note between <code>%%</code> marks and a <code>TK</code>, and show they're dimmed or bold, and don't count as words.</td></tr>
+              <tr><td>5–12</td><td>Show the tools</td><td>Demo <kbd>Esc</kbd> › <em>Write</em> › <em>Start a sprint…</em>, then <kbd>Ctrl-D</kbd> for focus mode. Type a note between <code>%%</code> marks and a <code>TK</code>, and show they're dimmed or bold, and don't count as words.</td></tr>
               <tr><td>12–32</td><td>Sprint one</td><td>Everyone starts a sprint: about 300 words in 20 minutes (<kbd>Tab</kbd> switches between the two numbers, <kbd>Enter</kbd> starts). The status bar counts the sprint. The Pomodoro's sun crosses the sky as the time goes.</td></tr>
               <tr><td>32–37</td><td>Stretch and share</td><td>Stand up. Read one sentence you like to your partner, no explaining.</td></tr>
               <tr><td>37–47</td><td>Sprint two</td><td>Ten more minutes, into Chapter Two. Log both sprints on the handout.</td></tr>
@@ -322,7 +322,7 @@ const toc = [
             <ul>
               <li><strong>Students editing instead of drafting</strong>: point at the sprint count and remind them of the rule.</li>
               <li><strong>Lost in focus mode</strong>: <kbd>Ctrl-D</kbd> again brings the outline back. <kbd>Esc</kbd> still opens the menu.</li>
-              <li><strong>Stopping a sprint early</strong>: <kbd>F3</kbd>, or <em>Stop the sprint</em> in the menu's <em>Writing tools</em>.</li>
+              <li><strong>Stopping a sprint early</strong>: <kbd>F3</kbd>, or <em>Stop the sprint</em> in the menu's <em>Write</em> group.</li>
               <li><strong>A scene is full</strong>: move to the next scene in the outline, or press <kbd>n</kbd> for a new one.</li>
             </ul>
           </div>
@@ -356,7 +356,7 @@ const toc = [
           <div class="glance">
             <div><span class="k">Goal</span><p>Students finish the draft, then revise with purpose: clear their notes, fix spelling and names, catch repeated words, and act on a partner's feedback.</p></div>
             <div><span class="k">You'll need</span><ul><li>Day 4 handout with the revision checklist and peer form</li></ul></div>
-            <div><span class="k">Words to know</span><p>revision, editing, notebook, echo words, history</p></div>
+            <div><span class="k">Words to know</span><p>revision, editing, notebook, repeated words, history</p></div>
           </div>
 
           <h3>The plan <span class="tag">50 minutes</span></h3>
@@ -366,7 +366,7 @@ const toc = [
               <tr><td>0–10</td><td>Finish the draft</td><td>A short sprint to reach the end. An ending with TKs in it still counts.</td></tr>
               <tr><td>10–15</td><td>Revise vs edit</td><td>Revision is big: does the story work? Editing is small: is each sentence right? Today does both.</td></tr>
               <tr><td>15–22</td><td>Characters</td><td>In the outline's <em>Characters</em> section, <kbd>n</kbd> makes a note; name it after the main character. Their name now lights up in the story, and <kbd>Ctrl-O</kbd> on it opens the note beside the scene, with every scene they appear in.</td></tr>
-              <tr><td>22–32</td><td>The clean-up pass</td><td><kbd>Ctrl-T</kbd> to work through notes and TKs. Click underlined words (or <kbd>F8</kbd>) for spelling. <kbd>Ctrl-K</kbd>, type <em>names</em>, and run <em>Check names for near-miss spellings</em>. <kbd>Ctrl-K</kbd>, type <em>echo</em>, and turn on echo words.</td></tr>
+              <tr><td>22–32</td><td>The clean-up pass</td><td><kbd>Ctrl-T</kbd> to work through notes and TKs. Click underlined words (or <kbd>F8</kbd>) for spelling. <kbd>Ctrl-K</kbd>, type <em>names</em>, and choose <em>Check names…</em>. <kbd>Ctrl-K</kbd>, type <em>repeated</em>, and choose <em>Show repeated words</em>.</td></tr>
               <tr><td>32–44</td><td>Partner notes</td><td>Partners swap seats and read one scene. They leave feedback as notes in the scene: <code>%% Sam: love this line %%</code>. Notes never reach the story, so nothing they type can spoil it. Back in their seats, <kbd>Ctrl-T</kbd> finds every note.</td></tr>
               <tr><td>44–48</td><td>History</td><td>In the outline, <kbd>H</kbd> on a scene shows its earlier versions and what changed. Set finished scenes to <em>revised</em> on the corkboard with <kbd>s</kbd>.</td></tr>
               <tr><td>48–50</td><td>Exit ticket</td><td>On the handout.</td></tr>
@@ -392,7 +392,7 @@ const toc = [
           <h3>Support and stretch</h3>
           <div class="glance">
             <div><span class="k">Support</span><ul><li>Focus on one pass only: TKs and spelling.</li><li>Use the peer form on paper instead of notes on screen.</li></ul></div>
-            <div><span class="k">Stretch</span><ul><li>Show a scene beside the one you're revising with <kbd>v</kbd> in the outline.</li><li>Use <em>Next scene still in draft</em> from the menu's <em>Writing tools</em> to work through the story in order.</li><li>With headphones on, <em>Read aloud</em> (in <em>Writing tools</em>) reads a scene back, a sentence at a time. Hearing it catches what the eye skips.</li></ul></div>
+            <div><span class="k">Stretch</span><ul><li>Show a scene beside the one you're revising with <kbd>v</kbd> in the outline.</li><li>Use <em>Next scene still in draft</em> from the menu's <em>Revise</em> group to work through the story in order.</li><li>With headphones on, <em>Read aloud</em> (in <em>Write</em>) reads a scene back, a sentence at a time. Hearing it catches what the eye skips.</li></ul></div>
           </div>
 
           <h3>Exit ticket, with answers</h3>
@@ -509,8 +509,8 @@ const toc = [
                 <tr><td>Something got deleted</td><td><kbd>Ctrl-Z</kbd> in the outline, or open the Trash at the bottom of the outline.</td></tr>
                 <tr><td>A scene looks wrong after an edit</td><td><kbd>Ctrl-Z</kbd> on the page, or <kbd>H</kbd> in the outline for an earlier version.</td></tr>
                 <tr><td>The laptop died mid-sentence</td><td>Open the book again. Autosave means only the last few seconds can be missing, and anything Grimoire couldn't save is offered back from recovery.</td></tr>
-                <tr><td>Grimoire opens a different book</td><td>Open the right one by name: <code>grimoire ~/Documents/my-story</code>, or pick it from <em>Esc › Open another book…</em>.</td></tr>
-                <tr><td>"Where did my story go?"</td><td><code>grimoire where</code> in a terminal names the folder of the last book opened. Inside Grimoire it's <em>Esc › This book › Where this book is kept…</em>.</td></tr>
+                <tr><td>Grimoire opens a different book</td><td>Open the right one by name: <code>grimoire ~/Documents/my-story</code>, or pick it from <em>Esc › Books › Open another book…</em>.</td></tr>
+                <tr><td>"Where did my story go?"</td><td><code>grimoire where</code> in a terminal names the folder of the last book opened. Inside Grimoire it's <em>Esc › Books › Where this book is kept…</em>.</td></tr>
                 <tr><td>Everything is tiny, or crowded</td><td>Zoom the terminal (<kbd>Ctrl</kbd> <kbd>+</kbd> or <kbd>Cmd</kbd> <kbd>+</kbd>) and make the window bigger.</td></tr>
                 <tr><td>Anything else</td><td><kbd>F1</kbd> opens the help on the topic for wherever you are, and typing searches every topic. In the menu, <kbd>?</kbd> opens the help for the highlighted row.</td></tr>
               </tbody>

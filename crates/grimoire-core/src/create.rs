@@ -62,11 +62,13 @@ fn area_dir(p: &Project, a: Area) -> PathBuf {
     a.path(&p.root)
 }
 
-/// What `n` makes in a section.
-fn item_noun(a: Area) -> &'static str {
+/// What one file in a section is called, and so what `n` makes there.
+pub fn item_noun(a: Area) -> &'static str {
     match a {
         Area::Manuscript => "scene",
-        Area::FrontMatter | Area::BackMatter => "document",
+        Area::Characters => "character",
+        Area::Places => "place",
+        Area::Format | Area::FrontMatter | Area::BackMatter => "document",
         Area::Templates => "sheet",
         _ => "note",
     }

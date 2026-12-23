@@ -167,12 +167,16 @@ impl App {
         self.echo_on = !self.echo_on;
         self.msg = if self.echo_on {
             let n = revision::echo_count(&revision::echoes(&self.editor.lines, &self.echo_skip()));
-            format!(
-                "echo words on · {n} in this scene, within {} words of each other",
-                revision::ECHO_WINDOW
-            )
+            match n {
+                0 => "no word comes back too soon in this scene".into(),
+                n => format!(
+                    "{} in this scene, each within {} words of the last time",
+                    crate::text::count(n, "repeated word"),
+                    revision::ECHO_WINDOW
+                ),
+            }
         } else {
-            "echo words off".into()
+            "repeated words aren't shown any more".into()
         };
     }
 
