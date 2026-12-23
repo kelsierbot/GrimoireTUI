@@ -142,6 +142,39 @@ fn a_session_leads_back_step_by_step() {
     assert!(d.shows("written then"), "{}", d.screen());
 }
 
+/// The first session holds the whole book. Its scenes come before the people
+/// in the notebook, although "characters" is before "manuscript" on disk.
+#[test]
+fn the_story_comes_first_in_a_session() {
+    if !sessions::git_available() {
+        eprintln!("skipping session-order: git isn't installed");
+        return;
+    }
+    let root = book("session-order", true);
+    fs::create_dir_all(root.join("characters")).unwrap();
+    fs::write(
+        root.join("characters/Ada.md"),
+        "# Ada\n\nShe keeps the light.\n",
+    )
+    .unwrap();
+    sessions::enable(&root).unwrap();
+    let _ = sessions::commit_session(&root, chrono::Local::now()).unwrap();
+    let mut d = desk(&root, 100, 40);
+    d.app.open_sessions();
+    d.keys(&[KeyCode::End, KeyCode::Enter]);
+    assert!(d.shows("the way it was that day"), "{}", d.screen());
+    let Overlay::Sessions { changes, .. } = &d.app.overlay else {
+        panic!("{}", d.screen());
+    };
+    let kept = &changes.as_ref().unwrap().1;
+    let story: Vec<bool> = kept
+        .iter()
+        .map(|c| c.path.starts_with("manuscript"))
+        .collect();
+    assert!(story.contains(&false), "the notebook is there too");
+    assert!(story.is_sorted_by(|a, b| a >= b), "{story:?}");
+}
+
 /// A long scene with one change in the middle: the box opens at the change,
 /// reads on in both directions, and stops at both ends.
 #[test]

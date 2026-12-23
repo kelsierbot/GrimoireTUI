@@ -363,7 +363,11 @@ pub(super) fn draw_taught(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let body = kit::Sheet {
         title: "WORDS SPELLCHECK WAS TAUGHT",
         says: "These are never underlined, because you said so.",
-        foot: "↑↓ choose   d check it again   Esc close",
+        foot: if words.is_empty() {
+            "Esc close"
+        } else {
+            "↑↓ choose   d check it again   Esc close"
+        },
         width: 60,
         rows: words.len().clamp(2, 16) as u16,
     }

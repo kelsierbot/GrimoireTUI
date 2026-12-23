@@ -66,7 +66,11 @@ impl App {
             Key::Enter | Key::Right | Key::Char('l') => {
                 if let Some(s) = list.get(*sel) {
                     match sessions::changes(&self.project.root, &s.hash) {
-                        Ok(items) => *changes = Some((*sel, items, 0)),
+                        Ok(mut items) => {
+                            // The story first, then the notebook, as in the outline.
+                            items.sort_by_key(|c| !c.path.starts_with("manuscript"));
+                            *changes = Some((*sel, items, 0));
+                        }
                         Err(e) => self.msg = format!("couldn't read that session: {e}"),
                     }
                 }

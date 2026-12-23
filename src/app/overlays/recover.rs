@@ -7,12 +7,12 @@ const CHOICES: [kit::Choice; 3] = [
     kit::Choice {
         name: "Put them back",
         key: None,
-        about: "Each scene gets these words. What it says now goes into its history.",
+        about: "They go back in place. What was saved there goes into the scene's history.",
     },
     kit::Choice {
         name: "Keep the saved versions",
         key: None,
-        about: "The scenes stay as they are. These words go to the Trash, where you can still read them.",
+        about: "What was saved stays. These words go to the Trash, where you can still read them.",
     },
     kit::Choice {
         name: "Decide later",
