@@ -326,6 +326,9 @@ pub struct App {
     /// A search across the book that a match was opened from: what was
     /// looked for, the replacement if one was typed, and the row.
     pub book_find: Option<(String, Option<String>, usize)>,
+    /// When a search of the book finds nothing: how much there would be
+    /// inside longer words, or with other capitals.
+    pub looser: usize,
     /// A Template Sheet's form, waiting for the note being named to fill.
     pub from_sheet: Option<String>,
     /// The folder new books go in, copies are saved under, and a book can
@@ -903,6 +906,7 @@ impl App {
             cork_back: None,
             sessions_back: None,
             book_find: None,
+            looser: 0,
             from_sheet: None,
             books_home,
             clip: String::new(),
@@ -2209,31 +2213,48 @@ impl App {
                 let (q, from) = (query.clone(), *from);
                 self.find_step(&q, true, Some(from));
             }
-            Overlay::FindBook {
-                query, hits, sel, ..
-            } => {
-                *hits = search::book(&self.project, &self.parents, query, self.find_opts);
+            Overlay::FindBook { sel, .. } => {
                 *sel = 0;
+                self.look_in_book();
             }
             _ => {}
         }
     }
 
-    /// The find bar's matching, as it reads on screen.
-    pub fn find_opts_label(&self) -> String {
-        format!(
-            "{} · {}",
-            if self.find_opts.whole_words {
-                "whole words"
-            } else {
-                "inside words too"
-            },
-            if self.find_opts.match_case {
-                "exact case"
-            } else {
-                "any case"
-            },
-        )
+    /// Look through the whole book again for what's in the box. A new search
+    /// starts at the top; after one match was changed the highlight stays,
+    /// on the next one down.
+    fn look_in_book(&mut self) {
+        let Overlay::FindBook {
+            query,
+            hits,
+            sel,
+            on_with,
+            ..
+        } = &mut self.overlay
+        else {
+            return;
+        };
+        *hits = search::book(&self.project, &self.parents, query, self.find_opts);
+        *sel = if *on_with {
+            (*sel).min(hits.len().saturating_sub(1))
+        } else {
+            0
+        };
+        self.looser = if hits.is_empty() {
+            search::book(&self.project, &self.parents, query, search::Opts::LOOSE).len()
+        } else {
+            0
+        };
+    }
+
+    /// How often the open scene has this inside longer words, or with other
+    /// capitals.
+    pub fn scene_matches_loosely(&self, query: &str) -> usize {
+        let lines = self.editor.lines.iter();
+        lines
+            .map(|l| search::matches_with(l, query, search::Opts::LOOSE).len())
+            .sum()
     }
 
     pub fn open_find_book(&mut self, query: String) {
@@ -2245,6 +2266,7 @@ impl App {
             _ => (query, None, 0),
         };
         let hits = search::book(&self.project, &self.parents, &query, self.find_opts);
+        self.looser = 0;
         self.overlay = Overlay::FindBook {
             query,
             with,

@@ -98,10 +98,10 @@ Any key named along the bottom, of a box or of the screen, can be clicked instea
 |---|---|
 | `Enter` | the next match (`↓` too); `↑` the one before |
 | `Ctrl-R` | replace every match |
-| `Ctrl-W` | whole words or inside words (`Alt-W` too) |
-| `Ctrl-E` | exact case or any case (`Alt-C` too) |
+| `Ctrl-W` | tick or untick *whole words only* (`Alt-W` too) |
+| `Ctrl-E` | tick or untick *same capitals* (`Alt-C` too) |
 
-`Tab` moves between the find and replace boxes.
+`Tab` opens the *Replace with* line, and moves between the two.
 
 ## The Pomodoro pane
 

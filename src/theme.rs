@@ -245,6 +245,16 @@ fn seen(c: Color, ground: Color, least: f32) -> Color {
     encoded(rgb)
 }
 
+impl Theme {
+    /// A wash of `c` to put behind words, a found one or one said twice: as
+    /// strong as it can be while they still read.
+    pub fn wash(&self, c: Color) -> Color {
+        let washes = [0.5, 0.42, 0.34, 0.26, 0.18, 0.12].map(|f| mix(self.ground, c, f));
+        let reads = |w: &Color| contrast(self.text, *w).is_none_or(|n| n >= 5.0);
+        washes.into_iter().find(reads).unwrap_or(washes[5])
+    }
+}
+
 /// Part of the way from one colour to another, `f` of it.
 pub fn mix(a: Color, b: Color, f: f32) -> Color {
     let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) else {
@@ -910,6 +920,18 @@ mod tests {
                 on("foliage", t.foliage, 3.0);
                 on("border", t.border, 1.7);
                 on("selection", t.sel, 1.1);
+                // A found word, and one said twice, on their washes.
+                for (what, c) in [("a match", t.sun), ("an echo", t.moon)] {
+                    let wash = t.wash(c);
+                    on(what, wash, 1.15);
+                    let got = contrast(t.text, wash).unwrap();
+                    assert!(
+                        got >= 5.0,
+                        "{} on {}: {what} can't be read, {got:.2}",
+                        p.name,
+                        hex_of(ground)
+                    );
+                }
                 // What's quiet stays quieter than what's written.
                 assert!(
                     contrast(t.dim, ground) < contrast(t.text, ground),

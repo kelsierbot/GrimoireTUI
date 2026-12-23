@@ -4,26 +4,28 @@
 
 `Ctrl-F` (or *Esc › Writing tools › Find & replace…*, or *Find in this scene* in `Ctrl-K`) opens a find bar under the prose. Matches light up as you type.
 
-- `Enter` or `↓` goes to the next match, `↑` to the one before.
-- `Tab` moves to the **replace** box. `Enter` there replaces the current match; `Ctrl-R` replaces every match in the scene.
+- `Enter` or `↓` goes to the next match, `↑` to the one before. The bar says which one you're on: *2 of 3*.
+- `Tab` opens the **Replace with** line. `Enter` there replaces the match you're on and moves to the next; `Ctrl-R` replaces every match in the scene.
 - `Esc` closes the bar.
+
+A click works everywhere in it: on a line to type there, on a tick box to change it, on a key along the bottom to press it.
 
 ## In the whole book
 
-`Ctrl-F` a second time (or `/` in the outline, or *Esc › This book › Search the whole book…*) searches every scene and note, grouped by part and chapter.
+`Ctrl-F` a second time (or `/` in the outline, or *Esc › This book › Search the whole book…*) searches every scene and every note. What it finds is listed under the scene it's in, with the words around it.
 
-- `↑` `↓` choose a match and `Enter` goes to it. The search waits for you: `Ctrl-F` twice (or `/` in the outline) comes back to the same list, on the same match. `Esc` in the list ends the search.
-- `Tab` moves to the replace box. `Enter` there changes the highlighted match and leaves the rest, the same as in a scene, and the highlight moves on to the next one.
-- `Ctrl-R` replaces every match across the book. It asks first: `y` to go ahead, anything else to cancel.
+- `↑` `↓` choose a match and `Enter` goes to it. So does a click. The search waits for you: `Ctrl-F` twice (or `/` in the outline) comes back to the same list, on the same match. `Esc` in the list ends the search.
+- `Tab` opens the **Replace with** line. `Enter` there changes the highlighted match and leaves the rest, the same as in a scene, and the highlight moves on to the next one.
+- `Ctrl-R` replaces every match across the book. It asks first and says how many there are: `y` to go ahead, anything else to leave them.
 
 ## Whole words and capitals
 
-Find matches **whole words in their exact case** unless you say otherwise, so replacing "Ann" never touches "planned".
+Two tick boxes under the words say how closely Grimoire looks. Both start ticked, so replacing "Ann" never touches "planned".
 
-- `Ctrl-W` (or `Alt-W`) switches between whole words and inside words.
-- `Ctrl-E` (or `Alt-C`) switches between exact case and any case.
+- **Whole words only** (`Ctrl-W`, or `Alt-W`): untick it to find the letters inside longer words too.
+- **Same capitals** (`Ctrl-E`, or `Alt-C`): untick it to find "The Wall" and "the wall" alike.
 
-The bar shows which is on.
+Nothing found? If there's something close, the bar says how many you'd see with a box unticked.
 
 ## Undoing a replace
 

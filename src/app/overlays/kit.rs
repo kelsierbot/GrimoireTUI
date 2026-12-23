@@ -30,7 +30,21 @@ impl Sheet<'_> {
     /// Draw the frame in the middle of the screen, and give back the room
     /// for the body: a column of air is already left at either side.
     pub fn open(&self, f: &mut Frame, app: &App, area: Rect, t: &Theme) -> Rect {
-        let w = self.width.min(area.width);
+        self.open_at(f, app, area, None, t)
+    }
+
+    /// The same as a bar along the bottom of a page, as wide as it is: for
+    /// what must leave the words in sight.
+    pub fn open_low(&self, f: &mut Frame, app: &App, area: Rect, page: Rect, t: &Theme) -> Rect {
+        self.open_at(f, app, area, Some(page), t)
+    }
+
+    fn open_at(&self, f: &mut Frame, app: &App, area: Rect, low: Option<Rect>, t: &Theme) -> Rect {
+        let w = match low {
+            Some(page) => page.width.saturating_add(EDGES),
+            None => self.width,
+        }
+        .min(area.width);
         let room = w.saturating_sub(EDGES) as usize;
         let says = wrap_words(self.says, room);
         let in_help = matches!(app.overlay, Overlay::Help { .. });
@@ -43,7 +57,19 @@ impl Sheet<'_> {
             n if least + n < area.height => n + 1,
             _ => 0,
         };
-        let frame = centred(area, w, least + says_h);
+        // With room to spare, the body gets a row of air above and below.
+        let air = u16::from(low.is_none() && least + says_h + 4 <= area.height);
+        let h = (least + says_h + 2 * air).min(area.height);
+        let frame = match low {
+            Some(page) => Rect::new(
+                page.x.saturating_sub(EDGES / 2),
+                page.bottom().saturating_sub(h).max(area.y),
+                w,
+                h,
+            )
+            .intersection(area),
+            None => centred(area, w, h),
+        };
         f.render_widget(Clear, frame);
         f.render_widget(pane_block(self.title, true, t), frame);
         // The way out for a mouse, where a mouse looks for it.
@@ -78,15 +104,15 @@ impl Sheet<'_> {
         {
             f.render_widget(
                 Span::styled(l.clone(), Style::default().fg(t.text)),
-                Rect::new(inner.x, inner.y + i as u16, inner.width, 1),
+                Rect::new(inner.x, inner.y + air + i as u16, inner.width, 1),
             );
         }
-        let top = inner.y + says_h;
+        let top = inner.y + air + says_h;
         Rect::new(
             inner.x,
             top,
             inner.width,
-            foot_y.saturating_sub(1).saturating_sub(top),
+            foot_y.saturating_sub(1 + air).saturating_sub(top),
         )
     }
 }
@@ -285,6 +311,15 @@ pub(super) fn nothing(f: &mut Frame, body: Rect, words: &str, t: &Theme) {
 /// A click that presses `key`.
 pub(super) fn press(key: KeyCode) -> Hit {
     Hit::Key(KeyEvent::new(key, KeyModifiers::NONE))
+}
+
+/// A box to tick, the way paper has them.
+pub(super) fn tick(on: bool, t: &Theme) -> Span<'static> {
+    if on {
+        Span::styled("[x] ", Style::default().fg(t.accent))
+    } else {
+        Span::styled("[ ] ", Style::default().fg(t.dim))
+    }
 }
 
 /// What one row of a form holds.

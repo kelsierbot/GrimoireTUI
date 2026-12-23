@@ -891,7 +891,7 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
         Overlay::Find { query, .. } if !query.is_empty() => Some(query.as_str()),
         _ => None,
     };
-    let match_bg = mix(t.border, t.sun, 0.45);
+    let match_bg = t.wash(t.sun);
     let mut line_matches: std::collections::HashMap<usize, Vec<(usize, usize)>> =
         std::collections::HashMap::new();
     let mut line_spelling: std::collections::HashMap<usize, Vec<(usize, usize)>> =
@@ -905,7 +905,7 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
     } else {
         Vec::new()
     };
-    let echo_bg = mix(t.border, t.moon, 0.35);
+    let echo_bg = t.wash(t.moon);
     let visible: Vec<Line> = rows
         .iter()
         .skip(app.editor.scroll)
@@ -951,7 +951,7 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
                     grimoire_core::search::matches_with(&app.editor.lines[r.line], q, app.find_opts)
                 });
                 for &(s, e) in hits.iter() {
-                    paint(s, e, &|st| st.bg(match_bg));
+                    paint(s, e, &|st| st.bg(match_bg).fg(t.text));
                 }
             }
             // Misspellings: a warn-coloured underline, never on the word being typed.
@@ -967,9 +967,10 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
                 }
             }
             if let Some((from, to)) = app.editor.row_selection(r) {
-                paint(from, to, &|st| {
-                    st.bg(t.sel)
-                        .fg(if find.is_some() { t.accent } else { t.text })
+                // The match you're on stands out from the others.
+                paint(from, to, &|st| match find {
+                    Some(_) => st.bg(t.accent).fg(t.ground),
+                    None => st.bg(t.sel).fg(t.text),
                 });
             }
             let mut spans: Vec<Span> = Vec::new();

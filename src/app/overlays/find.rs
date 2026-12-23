@@ -1,6 +1,9 @@
 //! Find and replace, in the scene (a bar under the prose) and across the book.
 
 use super::*;
+use crate::app::click::Hit;
+use crate::text::{count, tail, thousands, width};
+use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 
 impl App {
     pub(super) fn on_find_key(&mut self, key: Key) {
@@ -124,24 +127,118 @@ impl App {
             }
             _ => {}
         }
-        if changed
-            && let Overlay::FindBook {
-                query,
-                hits,
-                sel,
-                on_with,
-                ..
-            } = &mut self.overlay
-        {
-            *hits = search::book(&self.project, &self.parents, query, self.find_opts);
-            // A new search starts at the top; after changing one match the
-            // highlight stays, on the next one down.
-            *sel = if *on_with {
-                (*sel).min(hits.len().saturating_sub(1))
-            } else {
-                0
-            };
+        if changed {
+            self.look_in_book();
         }
+    }
+}
+
+/// How wide the names in front of the fields are: short ones in a narrow
+/// window, so there's room left to type in.
+fn label(body: Rect) -> u16 {
+    if body.width < 44 { 6 } else { 14 }
+}
+
+/// What to find and, once it's asked for, what to put in its place. A click
+/// on the other field goes there. `right` ends the first row.
+fn fields(
+    f: &mut Frame,
+    app: &App,
+    body: Rect,
+    (query, with, on_with): (&str, Option<&str>, bool),
+    right: Span<'static>,
+    t: &Theme,
+) -> u16 {
+    let col = label(body);
+    let mut row = |n: u16, name: &str, buf: &str, ghost: &str, active: bool, keep: u16| {
+        let at = kit::line_of(body, n);
+        let style = Style::default().fg(if active { t.accent } else { t.text });
+        f.render_widget(Span::styled(name.to_string(), style), at);
+        let field = Rect {
+            x: (at.x + col).min(at.right()),
+            width: at.width.saturating_sub(col + keep),
+            ..at
+        };
+        kit::Field {
+            buf,
+            caret: app.caret,
+            ghost,
+            active,
+            picked: false,
+        }
+        .draw(f, field, t);
+        if !active {
+            app.lands(at, kit::press(KeyCode::Tab));
+        }
+    };
+    // How many there are gives way to the words themselves.
+    let keep = match right.width() as u16 {
+        n if n > 0 && col + n + 14 <= body.width => n + 2,
+        _ => 0,
+    };
+    row(0, "Find", query, "a word, or a few", !on_with, keep);
+    let mut rows = 1;
+    if let Some(with) = with {
+        let name = if col > 12 { "Replace with" } else { "With" };
+        row(1, name, with, "nothing: it goes", on_with, keep);
+        rows = 2;
+    }
+    if keep > 0 {
+        let at = kit::line_of(body, 0);
+        f.render_widget(
+            right,
+            Rect::new(at.right() - keep + 2, at.y, keep - 2, at.height),
+        );
+    }
+    rows
+}
+
+/// How closely it looks: two boxes to tick, each with its key.
+fn closely(f: &mut Frame, app: &App, at: Rect, t: &Theme) {
+    let o = app.find_opts;
+    let boxes = |long: bool| {
+        let words = |full: &'static str, short| if long { full } else { short };
+        [
+            (o.whole_words, words("whole words only", "whole words"), 'w'),
+            (o.match_case, words("same capitals", "capitals"), 'e'),
+        ]
+        .map(|(on, words, key)| {
+            let line = Line::from(vec![
+                kit::tick(on, t),
+                Span::styled(words, Style::default().fg(t.text)),
+                Span::raw(if long { "  " } else { " " }),
+                Span::styled(
+                    format!("Ctrl-{}", key.to_ascii_uppercase()),
+                    crate::hint::key_style(t),
+                ),
+            ]);
+            (line, key)
+        })
+    };
+    // Under the fields, else from the edge, else in fewer words.
+    let col = label(at);
+    let wide = |b: &[(Line, char); 2], gap| (b[0].0.width() + b[1].0.width()) as u16 + gap;
+    let (boxes, mut x, gap) = match (boxes(true), boxes(false)) {
+        (long, _) if wide(&long, 4) + col <= at.width => (long, at.x + col, 4),
+        (long, _) if wide(&long, 4) <= at.width => (long, at.x, 4),
+        (_, short) => (short, at.x, 3),
+    };
+    for (line, key) in boxes {
+        let w = (line.width() as u16).min(at.right().saturating_sub(x));
+        let r = Rect::new(x, at.y, w, at.height);
+        f.render_widget(line, r);
+        let press = KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL);
+        app.lands(r, Hit::Key(press));
+        x = (x + w + gap).min(at.right());
+    }
+}
+
+/// Nothing found the way it was asked for, but there'd be some on a looser
+/// look: say so, since a missed capital looks just like a missing word.
+fn looser(n: usize) -> String {
+    match n {
+        1 => "1 comes close: untick a box to see it.".into(),
+        n => format!("{} come close: untick a box to see them.", thousands(n)),
     }
 }
 
@@ -155,65 +252,41 @@ pub(super) fn draw_find(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     else {
         return;
     };
-    let editor = app.rect_editor;
-    let h = if with.is_some() { 5 } else { 4 };
-    let w = editor.width.saturating_add(4).min(area.width);
-    let bar = Rect {
-        x: editor.x.saturating_sub(2),
-        y: (editor.y + editor.height).saturating_sub(h).max(area.y),
-        width: w,
-        height: h,
-    };
-    f.render_widget(Clear, bar);
-    let block = Block::default()
-        .borders(Borders::TOP | Borders::BOTTOM)
-        .border_style(Style::default().fg(t.accent));
-    let inner = block.inner(bar);
-    f.render_widget(block, bar);
-    let field = |label: &str, text: &str, active: bool| {
-        let mut spans = vec![Span::styled(
-            format!(" {label:>7} ▸ "),
-            Style::default().fg(if active { t.accent } else { t.dim }),
-        )];
-        if active {
-            let room = usize::from(inner.width).saturating_sub(spans[0].width());
-            spans.extend(line::spans(
-                text,
-                app.caret,
-                room,
-                Style::default().fg(t.text),
-                t,
-            ));
-        } else {
-            spans.push(Span::styled(
-                format!("{text} "),
-                Style::default().fg(t.text),
-            ));
-        }
-        spans
+    let pos = app.find_position(query);
+    let more = match pos.as_str() {
+        "no matches" => app.scene_matches_loosely(query),
+        _ => 0,
     };
     let m = app.mod_label();
-    let mut first = field("find", query, !*on_with);
-    let pos = app.find_position(query);
-    first.push(Span::styled(
-        format!("  {pos}"),
-        Style::default().fg(if pos == "no matches" { t.warn } else { t.sun }),
-    ));
-    first.extend(hint_spans(
-        &format!("   ↵ next  ↑ previous  Tab replace  {m}F whole book  esc close"),
-        t,
-    ));
-    let mut lines = vec![Line::from(first)];
-    if let Some(w) = with {
-        let mut second = field("replace", w, *on_with);
-        second.extend(hint_spans(
-            &format!("   ↵ replace this one  {m}R replace all in this scene"),
-            t,
-        ));
-        lines.push(Line::from(second));
+    let foot = if *on_with {
+        format!("Enter replace it   {m}R all in this scene   ↑↓ another   Tab back   Esc close")
+    } else if with.is_some() {
+        format!("Enter next   ↑ previous   Tab replace   {m}R all in this scene   Esc close")
+    } else {
+        format!("Enter next   ↑ previous   Tab replace   {m}F the whole book   Esc close")
+    };
+    let body = kit::Sheet {
+        title: "FIND IN THIS SCENE",
+        foot: &foot,
+        rows: 2 + u16::from(with.is_some()) + u16::from(more > 0),
+        ..Default::default()
     }
-    lines.push(find_opts_line(app, t));
-    f.render_widget(Paragraph::new(lines), inner);
+    .open_low(f, app, area, app.rect_editor, t);
+    let none = pos == "no matches";
+    let right = Span::styled(pos, Style::default().fg(if none { t.warn } else { t.sun }));
+    let n = fields(f, app, body, (query, with.as_deref(), *on_with), right, t);
+    closely(f, app, kit::line_of(body, n), t);
+    if more > 0 {
+        let at = kit::line_of(body, n + 1);
+        let words = truncate(&looser(more), at.width as usize);
+        f.render_widget(Span::styled(words, Style::default().fg(t.dim)), at);
+    }
+}
+
+/// A row of what was found: the scene it's in, or one match.
+enum Found<'a> {
+    Scene(&'a str, usize),
+    Match(usize),
 }
 
 pub(super) fn draw_find_book(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
@@ -228,170 +301,142 @@ pub(super) fn draw_find_book(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     else {
         return;
     };
-    let box_area = centred(
-        area,
-        area.width.saturating_sub(4).min(110),
-        area.height.saturating_sub(2).min(38),
-    );
-    f.render_widget(Clear, box_area);
-    let scenes = {
-        let mut seen: Vec<&std::path::Path> = Vec::new();
-        for h in hits {
-            if !seen.contains(&h.path.as_path()) {
-                seen.push(&h.path);
-            }
-        }
-        seen.len()
-    };
-    let head = if query.is_empty() {
-        "FIND IN THE BOOK".to_string()
-    } else {
-        format!(
-            "FIND IN THE BOOK · {} match{} in {} scene{}",
-            hits.len(),
-            if hits.len() == 1 { "" } else { "es" },
-            scenes,
-            if scenes == 1 { "" } else { "s" }
-        )
-    };
-    let block = pane_block(&head, true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let iw = inner.width as usize;
-    let dim = Style::default().fg(t.dim);
-    let field = |label: &str, text: &str, active: bool| {
-        let mut spans = vec![Span::styled(
-            format!(" {label:>7} ▸ "),
-            Style::default().fg(if active { t.accent } else { t.dim }),
-        )];
-        if active {
-            let room = usize::from(inner.width).saturating_sub(spans[0].width());
-            spans.extend(line::spans(
-                text,
-                app.caret,
-                room,
-                Style::default().fg(t.text),
-                t,
-            ));
-        } else {
-            spans.push(Span::styled(
-                format!("{text} "),
-                Style::default().fg(t.text),
-            ));
-        }
-        Line::from(spans)
-    };
-    let mut lines = vec![field("find", query, !*on_with)];
-    if let Some(w) = with {
-        lines.push(field("replace", w, *on_with));
-    }
-    lines.push(find_opts_line(app, t));
-    lines.push(Line::from(Span::styled(
-        "─".repeat(iw),
-        Style::default().fg(t.border),
-    )));
-
-    // Results, grouped under the scene they're in, scrolled to keep
-    // the selection in view.
-    let mut rows: Vec<(Option<usize>, Line)> = Vec::new();
-    let mut last: Option<&std::path::Path> = None;
-    let counts = |p: &std::path::Path| hits.iter().filter(|h| h.path == p).count();
-    let match_bg = theme::mix(t.border, t.sun, 0.45);
+    // What was found, under the scene it's in.
+    let mut rows: Vec<Found> = Vec::new();
+    let mut scenes = 0;
     for (i, h) in hits.iter().enumerate() {
-        if last != Some(h.path.as_path()) {
-            last = Some(&h.path);
-            rows.push((
-                None,
-                Line::from(vec![
-                    Span::styled(
-                        format!(" {}", truncate(&h.place, iw.saturating_sub(8))),
-                        Style::default().fg(t.accent),
-                    ),
-                    Span::styled(format!("  {}", counts(&h.path)), dim),
-                ]),
-            ));
+        if i == 0 || hits[i - 1].path != h.path {
+            let here = hits[i..].iter().take_while(|x| x.path == h.path).count();
+            rows.push(Found::Scene(&h.place, here));
+            scenes += 1;
         }
-        let chars: Vec<char> = h.text.chars().collect();
-        let room = iw.saturating_sub(10);
-        let lead = h.start.saturating_sub(room / 3);
-        let before: String = chars[lead..h.start].iter().collect();
-        let hit: String = chars[h.start..h.end].iter().collect();
-        let after_room = room.saturating_sub(before.chars().count() + hit.chars().count());
-        let after: String = chars[h.end..].iter().take(after_room).collect();
-        let on = i == *sel;
-        let row = Line::from(vec![
-            Span::styled(
-                if on { "  ▸ " } else { "    " },
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(
-                format!("{}{before}", if lead > 0 { "…" } else { "" }),
-                Style::default().fg(t.text),
-            ),
-            Span::styled(hit, Style::default().fg(t.text).bg(match_bg)),
-            Span::styled(after, Style::default().fg(t.text)),
-        ]);
-        rows.push((
-            Some(i),
-            if on {
-                row.style(Style::default().bg(t.sel))
-            } else {
-                row
-            },
-        ));
-    }
-    let room = (inner.height as usize).saturating_sub(lines.len() + 2);
-    let sel_row = rows.iter().position(|(i, _)| *i == Some(*sel)).unwrap_or(0);
-    let start = sel_row.saturating_sub(room.saturating_sub(2));
-    if query.is_empty() {
-        lines.push(hint_line(" type to search every scene and note", t));
-    } else if hits.is_empty() {
-        lines.push(Line::from(Span::styled(" nothing found", dim)));
-    }
-    lines.extend(rows.into_iter().skip(start).take(room).map(|(_, l)| l));
-    while lines.len() < (inner.height as usize).saturating_sub(1) {
-        lines.push(Line::from(""));
+        rows.push(Found::Match(i));
     }
     let m = app.mod_label();
-    lines.push(if *confirm {
-                Line::from(
-                    [
-                        vec![Span::styled(
-                            format!(" Replace {} match{} ({}) in {} scene{} with “{}”? ", hits.len(), if hits.len() == 1 { "" } else { "es" }, app.find_opts_label(), scenes, if scenes == 1 { "" } else { "s" }, with.clone().unwrap_or_default()),
-                            Style::default().fg(t.warn),
-                        )],
-                        hint_spans("y replace   any other key cancels", t),
-                    ]
-                    .concat(),
-                )
-            } else if with.is_some() {
-                hint_line(&format!(" ↑↓ choose   ↵ go to it, or in replace: change this one   Tab switch   {m}R all   esc close"), t)
-            } else {
-                hint_line(" ↑↓ choose   ↵ go to it   Tab replace   esc close", t)
-            });
-    f.render_widget(Paragraph::new(lines), inner);
+    let ask = format!(
+        "Replace {} in {} with “{}”? The scenes as they are now go into their history first.",
+        count(hits.len(), "match"),
+        count(scenes, "scene"),
+        with.as_deref().unwrap_or_default()
+    );
+    let (says, foot) = if *confirm {
+        let all = match hits.len() {
+            1 => "y replace it".to_string(),
+            n => format!("y replace all {}", thousands(n)),
+        };
+        (ask, format!("{all}   Esc not now"))
+    } else {
+        let says = "Every scene and every note. Enter goes to the place it's in.";
+        let foot = if *on_with {
+            format!("↑↓ choose   Enter replace it   {m}R replace all   Tab back   Esc close")
+        } else if with.is_some() {
+            format!("↑↓ choose   Enter go there   Tab replace   {m}R replace all   Esc close")
+        } else {
+            "↑↓ choose   Enter go there   Tab replace   Esc close".to_string()
+        };
+        (says.to_string(), foot)
+    };
+    let body = kit::Sheet {
+        title: "FIND IN THE WHOLE BOOK",
+        says: &says,
+        foot: &foot,
+        width: 104,
+        rows: 26,
+    }
+    .open(f, app, area, t);
+    let right = match (query.is_empty(), hits.len()) {
+        (true, _) => Span::raw(""),
+        (_, 0) => Span::styled("no matches", Style::default().fg(t.warn)),
+        (_, n) => Span::styled(
+            format!("{} in {}", count(n, "match"), count(scenes, "scene")),
+            Style::default().fg(t.sun),
+        ),
+    };
+    let n = fields(f, app, body, (query, with.as_deref(), *on_with), right, t);
+    closely(f, app, kit::line_of(body, n), t);
+    let y = (body.y + n + 2).min(body.bottom());
+    let list = Rect::new(body.x, y, body.width, body.bottom() - y);
+    if hits.is_empty() {
+        let words = match (query.is_empty(), app.looser) {
+            (true, _) => "Type a word, and every place it's in shows up here.".to_string(),
+            (_, 0) => "Not in this book. Fewer letters find more.".to_string(),
+            (_, n) => format!("Nothing just like that, but {}", looser(n)),
+        };
+        kit::nothing(f, list, &words, t);
+        return;
+    }
+    let room = list.height as usize;
+    let at = rows
+        .iter()
+        .position(|r| matches!(r, Found::Match(i) if i == sel))
+        .unwrap_or(0);
+    // The first match of a scene brings the scene's name with it.
+    let first = kit::first_shown(at, rows.len(), room).min(at.saturating_sub(1));
+    let w = list.width as usize;
+    for (n, r) in rows.iter().skip(first).take(room).enumerate() {
+        let spot = kit::line_of(list, n as u16);
+        let line = match r {
+            Found::Scene(place, here) => {
+                let here = thousands(*here);
+                let name = truncate(place, w.saturating_sub(here.len() + 2));
+                let gap = w.saturating_sub(width(&name) + here.len());
+                Line::from(vec![
+                    Span::styled(name, Style::default().fg(t.accent)),
+                    Span::styled(format!("{:gap$}{here}", ""), Style::default().fg(t.dim)),
+                ])
+            }
+            Found::Match(i) => {
+                app.lands(spot, Hit::Choose(*i));
+                in_context(&hits[*i], w, i == sel, t)
+            }
+        };
+        f.render_widget(line, spot);
+    }
+    kit::thumb(f, list, first, rows.len(), t);
 }
 
-/// How the find bar is matching, and the two keys that change it. Loosened
-/// settings show in the warning colour: they're the ones that can surprise.
-pub(super) fn find_opts_line(app: &App, t: &Theme) -> Line<'static> {
-    let o = app.find_opts;
-    let setting = |on: bool, yes: &str, no: &str| {
-        Span::styled(
-            if on { yes.to_string() } else { no.to_string() },
-            Style::default().fg(if on { t.dim } else { t.warn }),
-        )
+/// A match with the words around it, cut between words and never inside one.
+fn in_context<'a>(h: &grimoire_core::search::Hit, w: usize, on: bool, t: &Theme) -> Line<'a> {
+    let chars: Vec<char> = h.text.chars().collect();
+    let (from, to) = (h.start.min(chars.len()), h.end.min(chars.len()));
+    let hit: String = chars[from..to].iter().collect();
+    let room = w.saturating_sub(4 + width(&hit) + 2);
+    let words = |c: &[char]| c.iter().collect::<String>();
+    let before = words(&chars[..from]);
+    let lead = if width(&before) <= room / 3 {
+        before
+    } else {
+        let cut = tail(&before, room / 3);
+        let cut = cut.trim_start_matches('…');
+        match cut.find(' ') {
+            Some(i) => format!("…{}", &cut[i + 1..]),
+            None => format!("…{cut}"),
+        }
     };
-    Line::from(
-        [
-            vec![
-                Span::styled("  ", Style::default().fg(t.dim)),
-                setting(o.whole_words, "whole words", "inside words too"),
-                Span::styled(" · ", Style::default().fg(t.dim)),
-                setting(o.match_case, "exact case", "any case"),
-            ],
-            hint_spans("   ^W/^E change", t),
-        ]
-        .concat(),
-    )
+    let after = words(&chars[to..]);
+    let left = room.saturating_sub(width(&lead));
+    let rest = if width(&after) <= left {
+        after
+    } else {
+        let cut = truncate(&after, left);
+        let cut = cut.trim_end_matches('…');
+        match cut.rfind(' ') {
+            Some(i) => format!("{}…", &cut[..i]),
+            None => format!("{cut}…"),
+        }
+    };
+    let text = Style::default().fg(t.text);
+    let mut line = Line::from(vec![
+        kit::mark(on, t),
+        Span::raw("  "),
+        Span::styled(lead, text),
+        Span::styled(hit, text.bg(t.wash(t.sun))),
+        Span::styled(rest, text),
+    ]);
+    if on {
+        let pad = w.saturating_sub(line.width());
+        line.push_span(Span::raw(" ".repeat(pad)));
+        line = line.style(Style::default().bg(t.sel));
+    }
+    line
 }

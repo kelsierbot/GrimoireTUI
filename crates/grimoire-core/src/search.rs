@@ -22,6 +22,14 @@ pub struct Opts {
     pub match_case: bool,
 }
 
+impl Opts {
+    /// Anywhere at all: inside longer words, and whatever the capitals.
+    pub const LOOSE: Opts = Opts {
+        whole_words: false,
+        match_case: false,
+    };
+}
+
 impl Default for Opts {
     fn default() -> Self {
         Opts {

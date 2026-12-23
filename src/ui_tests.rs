@@ -4821,3 +4821,120 @@ fn a_theme_is_tried_with_one_click_and_kept_with_the_next() {
     assert!(matches!(d.app.overlay, Overlay::None), "kept");
     assert_eq!(d.app.theme.name, "Nord");
 }
+
+/// Three scenes' worth of a name, some of it inside a longer word.
+fn a_book_with_maras(tag: &str) -> PathBuf {
+    let root = book(tag, true);
+    let scene = first_scene(&root);
+    let text = fs::read_to_string(&scene).unwrap();
+    fs::write(&scene, format!("{text}Mara saw Mara.\nMara left.\n")).unwrap();
+    let next = scene.with_file_name("02-Scene-Two.md");
+    let text = fs::read_to_string(&next).unwrap();
+    fs::write(&next, format!("{text}She was called Tamara once.\n")).unwrap();
+    root
+}
+
+#[test]
+fn a_click_on_something_found_in_the_book_goes_there() {
+    let mut d = Desk::open(a_book_with_maras("find-mouse"), 120, 40);
+    d.key(KeyCode::Char('/'));
+    d.typed("Mara");
+    assert!(d.shows("3 matches in 1 scene"), "{}", d.screen());
+    d.click_on("Mara left.");
+    assert!(matches!(d.app.overlay, Overlay::None));
+    assert!(d.app.msg.starts_with("match 3 of 3"), "{}", d.app.msg);
+    assert_eq!(d.app.editor.selected_text().as_deref(), Some("Mara"));
+}
+
+#[test]
+fn a_word_that_only_comes_close_is_one_click_away() {
+    let mut d = Desk::open(a_book_with_maras("find-close"), 120, 40);
+    // In the whole book.
+    d.key(KeyCode::Char('/'));
+    d.typed("mara");
+    assert!(d.shows("no matches"), "{}", d.screen());
+    assert!(d.shows("4 come close: untick a box"), "{}", d.screen());
+    d.click_on("same capitals");
+    assert!(d.shows("3 matches in 1 scene"), "{}", d.screen());
+    d.click_on("whole words only");
+    assert!(d.shows("4 matches in 2 scenes"), "{}", d.screen());
+    d.key(KeyCode::Esc);
+    // And in one scene, with the same two boxes.
+    let two = first_scene(&d.root).with_file_name("02-Scene-Two.md");
+    d.app.run_action(palette::Action::Open(two));
+    d.app.toggle_find_opt(true);
+    d.ctrl('f');
+    d.typed("mara");
+    assert!(d.shows("no matches"), "{}", d.screen());
+    assert!(d.shows("1 comes close: untick a box"), "{}", d.screen());
+    d.click_on("whole words only");
+    assert!(d.shows("1 of 1"), "{}", d.screen());
+}
+
+#[test]
+fn a_click_on_the_other_field_of_find_types_there() {
+    for (w, h) in [(120, 35), (80, 24)] {
+        let mut d = Desk::open(a_book_with_maras("find-fields"), w, h);
+        d.app
+            .run_action(palette::Action::Open(first_scene(&d.root)));
+        d.ctrl('f');
+        d.typed("Mar");
+        d.key(KeyCode::Tab);
+        d.typed("Wre");
+        d.click_on("Find  ");
+        d.typed("a");
+        d.click_on("Replace with");
+        d.typed("n");
+        let Overlay::Find { query, with, .. } = &d.app.overlay else {
+            panic!("the bar is still up")
+        };
+        assert_eq!((query.as_str(), with.as_deref()), ("Mara", Some("Wren")));
+        d.click_on("all in this scene");
+        let text = fs::read_to_string(first_scene(&d.root)).unwrap();
+        assert!(d.app.editor.text().contains("Wren saw Wren."), "{text}");
+    }
+}
+
+#[test]
+fn replacing_everywhere_is_asked_first_and_answered_with_the_mouse() {
+    let mut d = Desk::open(a_book_with_maras("find-all"), 120, 40);
+    let scene = first_scene(&d.root);
+    let before = fs::read_to_string(&scene).unwrap();
+    d.key(KeyCode::Char('/'));
+    d.typed("Mara");
+    d.key(KeyCode::Tab);
+    d.typed("Wren");
+    let ask = "Replace 3 matches in 1 scene with “Wren”?";
+    d.click_on("replace all");
+    assert!(d.said().contains(ask), "{}", d.screen());
+    d.click_on("Esc not now");
+    assert!(!d.said().contains(ask), "{}", d.screen());
+    assert_eq!(fs::read_to_string(&scene).unwrap(), before);
+    d.click_on("replace all");
+    d.click_on("y replace all 3");
+    let after = fs::read_to_string(&scene).unwrap();
+    assert!(after.contains("Wren saw Wren.\nWren left."), "{after}");
+}
+
+#[test]
+fn the_match_you_are_on_stands_out_and_the_desk_keeps_its_keys_to_itself() {
+    let mut d = Desk::open(a_book_with_maras("find-here"), 120, 35);
+    d.app
+        .run_action(palette::Action::Open(first_scene(&d.root)));
+    d.draw();
+    assert!(d.status().contains("Esc menu"), "{}", d.status());
+    d.ctrl('f');
+    d.typed("Mara");
+    let t = d.app.colours();
+    let ground = |d: &Desk, x: u16, y: u16| d.term.backend().buffer()[(x, y)].bg;
+    let (x, y) = d.place("Mara saw Mara.").unwrap();
+    // One is found, the other is the one you're on.
+    let two = [ground(&d, x, y), ground(&d, x + 9, y)];
+    assert!(two.contains(&t.accent), "{two:?}");
+    assert!(two.contains(&t.wash(t.sun)), "{two:?}");
+    // The words are picked while the bar is up, but copying isn't on offer.
+    assert!(!d.status().contains("copy"), "{}", d.status());
+    assert!(!d.status().contains("Esc"), "{}", d.status());
+    d.key(KeyCode::Esc);
+    assert!(d.status().contains("Ctrl-C copy"), "{}", d.status());
+}

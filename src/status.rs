@@ -4,7 +4,7 @@
 //! rows above, so no message is ever cut in the middle.
 
 use crate::app::click::Hit;
-use crate::app::{App, Focus, SaveState};
+use crate::app::{App, Focus, Overlay, SaveState};
 use crate::hint::{self, hint_line};
 use crate::palette::Action;
 use crate::text::{count, thousands, truncate, width, wrap_words};
@@ -85,7 +85,10 @@ pub(crate) fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         }
         x = (x + w + 2).min(area.right());
     }
-    keys_at_right(f, app, area, x, &keys, t);
+    // A box names its own keys, and the desk's don't work under it.
+    if matches!(app.overlay, Overlay::None) {
+        keys_at_right(f, app, area, x, &keys, t);
+    }
 }
 
 /// The keys at the right end of a row, as many as fit after `x`.

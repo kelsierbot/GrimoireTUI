@@ -284,7 +284,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `/` | find in the whole book |
 | `Ctrl-F` | find in the scene (`Ctrl-F` again: the whole book) · `Tab` to replace · `Enter` there changes this match and moves on · `Ctrl-R` replaces all (in the whole book it asks first) |
 | `Ctrl-F` `Ctrl-F` *(after going to a match)* | back to the same book-wide list, on the same row (`/` in the outline does it too) |
-| `Ctrl-W` · `Ctrl-E` *(in find)* | whole words ↔ inside words · exact case ↔ any case (`Alt-W` / `Alt-C` too) |
+| `Ctrl-W` · `Ctrl-E` *(in find)* | tick or untick *whole words only* · *same capitals* (`Alt-W` / `Alt-C` too) |
 | `Ctrl-Z` `Ctrl-Y` | undo · redo (`Ctrl-Shift-Z` too, where the terminal can send it) |
 | `Ctrl-X` `Ctrl-C` | cut · copy the selection |
 | `Ctrl-V` `Ctrl-A` | paste, into the page or any box you're typing in (one step to undo) · select the whole scene |
@@ -389,8 +389,8 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 
 - **Find and replace** in a scene or across the book, grouped by part and
   chapter, with a preview before anything is replaced across scenes (each
-  scene's previous version goes to its history first). Whole words in their
-  exact case unless you say otherwise (`Ctrl-W`, `Ctrl-E`). In the whole-book
+  scene's previous version goes to its history first). Whole words with the
+  same capitals unless you untick a box (`Ctrl-W`, `Ctrl-E`). In the whole-book
   search, `Enter` in the replace box changes only the highlighted match and
   moves on, and `Ctrl-R` replaces all of them, after asking. Going to a match
   keeps the search: `Ctrl-F` twice (or `/` in the outline) comes back to the
