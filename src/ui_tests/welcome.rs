@@ -252,18 +252,25 @@ fn what_went_wrong_is_said_on_the_page() {
     d.click_on("isn't there");
     assert!(!d.shows("isn't there"), "{}", d.screen());
 
+    // A file by the name of a Word file that isn't one. The box that asked
+    // for it is still there, and says so.
+    let file = d.root.join("Draft.docx");
+    std::fs::write(&file, "no such thing").unwrap();
     d.key(KeyCode::Down);
     d.key(KeyCode::Enter);
-    d.typed("/nowhere/at-all.txt");
+    d.app.on_paste(file.to_str().unwrap());
     d.key(KeyCode::Enter);
-    let said = d.app.msg.clone();
-    assert!(!said.is_empty() && d.app.no_book(), "{}", d.screen());
-    let first: String = said.chars().take(30).collect();
-    assert!(
-        d.said().to_lowercase().contains(&first.to_lowercase()),
-        "{}",
-        d.screen()
-    );
+    let said = d.app.picking.as_ref().unwrap().wrong.clone();
+    assert!(said.starts_with("Draft.docx isn't"), "{said}");
+    assert!(d.app.no_book(), "{}", d.screen());
+    let first: String = said.chars().take(20).collect();
+    for (w, h) in [(80, 24), (40, 12), (120, 35)] {
+        d.resize(w, h);
+        assert!(d.said().contains(&first), "{w}x{h}:\n{}", d.screen());
+    }
+    // It's said until the next key.
+    d.key(KeyCode::Down);
+    assert!(!d.said().contains(&first), "{}", d.screen());
 }
 
 /// Every theme has its world above the ways in, and none runs into them.

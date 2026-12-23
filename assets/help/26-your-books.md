@@ -29,7 +29,7 @@ When you want *a file* (to back the book up, put it on a stick, or send it to so
 
 A copy is a single `.zip` named for the book and the day, like `The Long Night 2026-11-16.zip`. It goes in `Documents/Grimoire Books/Copies`, and holds everything: the manuscript, your notes, the settings and each scene's history. Saving another on the same day never replaces the first.
 
-**To open a copy**, on this computer or any other: *Esc › Books › Open another book… › A book in another folder…* and type or drop in the `.zip`, or run `grimoire "The Long Night 2026-11-16.zip"`. It's unpacked into your books folder as a book of its own and opened. The copy itself stays as it was, and nothing already in your books folder is touched: a second book of the same name gets a number.
+**To open a copy**, on this computer or any other: *Esc › Books › Open another book…* shows the copies it finds beside your books. Pick one, or drop the `.zip` on that box, or run `grimoire "The Long Night 2026-11-16.zip"`. It's unpacked into your books folder as a book of its own and opened. The copy itself stays as it was, and nothing already in your books folder is touched: a second book of the same name gets a number.
 
 Everything means everything: a draft that waits in recovery, a chapter that's still empty, and the chapters and notes behind a folder that's a link to somewhere else. Files that are only online so far (in iCloud or Dropbox, say) have to be downloaded first. One copy holds up to 4 GB.
 
@@ -60,9 +60,7 @@ Got a draft already? See *Bringing in a draft*, just below.
 
 Already have a draft somewhere else? Bring it in and it becomes a Grimoire book, split up and ready to work on. Grimoire reads a **Word file** (`.docx`), **Markdown** (`.md`) or **plain text** (`.txt`). From Google Docs, *File › Download › Microsoft Word* first.
 
-*Esc › Books › Bring in a draft…*, or type a draft's path into *Start a new book…*. You can type the path, or drag the file into the terminal window. From a terminal it's `grimoire import <file>`.
-
-You can paste the full path even if it is longer than the box. The text scrolls as you type.
+*Esc › Books › Bring in a draft…* shows the drafts on this computer: Word files first, the newest on top. Pick yours, press `Enter`, and it's a book. Too many? Type a few letters of its name. *Finding the file*, just below, says where it looks and what to do when yours isn't there. From a terminal it's `grimoire import <file>`.
 
 Here's how it's split up:
 
@@ -79,6 +77,17 @@ The draft itself is never changed. The new book goes in your books folder, named
 
 Footnotes and endnotes from Word get their number and stand right under the paragraph they belong to.
 
+## Finding the file
+
+*Bring in a draft…* and *Open another book…* find things for you, so you never have to know where on the computer a file is.
+
+- They look in Documents, Desktop and Downloads, in the folders that iCloud, Dropbox and others like them keep in step, and at what lies loose in your home folder. They go by names and dates. No file is opened while they look, and nothing leaves your computer.
+- **A few letters** of a name make the list shorter. The name of the folder it's in works too.
+- **Not on the list?** The last row, *Look in another folder…*, takes you through your folders by hand, and to any drive that's plugged in. `Enter` or `Tab` goes into a folder, `Shift-Tab` comes back out.
+- You can also **drop the file on the box**, or type where it is, like `~/Writing/Draft.docx`.
+- **A pale row** is a draft Grimoire can't read, like an `.odt`, `.rtf`, `.doc` or `.pages` file. Open it in the program that made it, save it as Word (`.docx`), and the new file shows up here.
+- **On a Mac**, the system asks the first time whether your terminal may look into Documents. If it was told no, the box says which folder it isn't let into. You can change your mind in *System Settings › Privacy & Security › Files and Folders*, under your terminal's name.
+
 ## The example book
 
 *Esc › Help › Look at an example book* opens *Alice in Wonderland*. It's the whole novel, laid out the way a book looks in Grimoire: three acts, twelve chapters, forty-one scenes with a line about each, and a notebook full of the people in it. Its first page, *Start here*, has a few things to try.
@@ -89,9 +98,9 @@ Had enough of it? Delete the folder *Alice in Wonderland* from your books folder
 
 ## Switching books
 
-*Esc › Books › Open another book…* lists your recent books first, then any others found in your books folder. The folder beside each title distinguishes books with the same name. Pick one and press `Enter`: the book you're in is saved and closed, and the other opens right where you left off.
+*Esc › Books › Open another book…* lists your recent books first, then the others in your books folder and everywhere else you keep things. The folder beside each title tells two books with one name apart. Pick one and press `Enter`: the book you're in is saved and closed, and the other opens right where you left off.
 
-- *A book in another folder…* opens one that isn't on the list yet. Type its folder, or a copy of a book (a `.zip`).
+- *Look in another folder…*, the last row, leads to a book that isn't on the list (see *Finding the file*, above).
 - In `Ctrl-K`, type part of a book's name. Every book on the list is there as *Open the book …*.
 
 Your music keeps playing, the Pomodoro keeps counting, and the theme stays just as it is.

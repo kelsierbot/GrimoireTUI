@@ -9,7 +9,7 @@ Your books are kept together in `Documents/Grimoire Books`. *Esc › Books › W
 There's no book yet the first time, so a page asks how you'd like to begin:
 
 - **Start a new book**: give it a name, press `Enter`, and you're in its first scene. What you type next is its first line.
-- **Bring in a draft**: a Word, Markdown or text file becomes a book, with its chapters and scenes in place. The file itself isn't touched. You can also just drop the file on the window.
+- **Bring in a draft**: a Word, Markdown or text file becomes a book, with its chapters and scenes in place. Grimoire shows the ones it finds in your Documents and the other usual places, and the file itself isn't touched. You can also just drop the file on the window.
 - **Look at an example book**: all of *Alice in Wonderland*, set out in acts, chapters and scenes, with a notebook full of the people in it. Its first page has a few things to try.
 - **Open a book you already have**: one from another computer or a synced folder, or a copy you saved as a `.zip` file.
 

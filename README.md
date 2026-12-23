@@ -136,18 +136,19 @@ Already inside Grimoire? *Esc › Books › Start a new book…* asks for a name
 the outline you'll start with, and opens it on its first scene, ready to type.
 A new book is a **novel** (three acts of nine chapters), a **short story** (three
 chapters: a beginning, a middle and an end) or **blank**, and a novel can be split
-into acts, parts or books. *Esc › Books › Open another book…* lists recent books
-first, then other books in your books folder. Each title shows its folder so you
-can tell two copies apart.
+into acts, parts or books. *Esc › Books › Open another book…* lists your recent
+books first, then the others it finds on this computer. Each title shows its
+folder, so you can tell two copies apart.
 
 **Got a draft already?** Grimoire brings in a Word file (`.docx`), Markdown or
 plain text and splits it into chapters and scenes for you: chapters at its
 headings, scenes at its scene breaks (`***`, `#`), with italics and bold kept.
 Anything before the first chapter, like a title page, lands in Notes, and every
 word comes across. From Google Docs, download it as Word first. In the app it's
-*Esc › Books › Bring in a draft…*, or type the draft's path into
-*Start a new book…*. The terminal puts the new book in your books folder too.
-Give `grimoire import` a second path to choose another folder.
+*Esc › Books › Bring in a draft…*. It shows the drafts it finds in Documents,
+Desktop, Downloads and your synced folders, so pick yours, or drop the file on
+the window. From a terminal it's `grimoire import <file>`, with a second path to
+put the book somewhere else than your books folder.
 
 With no arguments it opens the current directory if it's a manuscript,
 otherwise the last one you had open. The very first time on a computer it

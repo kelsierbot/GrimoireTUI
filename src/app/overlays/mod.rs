@@ -30,6 +30,7 @@ mod menu;
 mod naming;
 mod new_book;
 mod pages;
+mod picking;
 mod player;
 mod progress;
 mod readers;
@@ -82,7 +83,7 @@ impl Overlay {
             | Overlay::Goals { sel, .. }
             | Overlay::Sprint { sel, .. }
             | Overlay::Voices { sel, .. }
-            | Overlay::Books { sel, .. }
+            | Overlay::Pick { sel, .. }
             | Overlay::Themes { sel, .. }
             | Overlay::Sources { sel }
             | Overlay::Conflicts { sel }
@@ -128,6 +129,9 @@ impl App {
         if matches!(self.overlay, Overlay::Welcome { .. }) {
             return self.paste_at_the_door(text);
         }
+        if matches!(self.overlay, Overlay::Pick { .. }) {
+            return self.paste_in_pick(text);
+        }
         if let Overlay::NewBook { sel, .. } = &mut self.overlay {
             *sel = 0;
         }
@@ -149,7 +153,7 @@ impl App {
             Overlay::RenameBook { .. }
             | Overlay::Welcome { .. }
             | Overlay::NewBook { .. }
-            | Overlay::BookPath { .. }
+            | Overlay::Pick { .. }
             | Overlay::Custom { .. }
             | Overlay::Create { .. }
             | Overlay::Rename { .. }
@@ -179,6 +183,10 @@ impl App {
         // A different box starts with its caret at the end of its words.
         if !closing_help && std::mem::discriminant(&self.overlay) != was {
             self.caret = None;
+        }
+        // With its box gone, the look round for a file comes to an end.
+        if !matches!(self.overlay, Overlay::Pick { .. } | Overlay::Help { .. }) {
+            self.picking = None;
         }
         // Something the corkboard asked for is done or answered: back to it.
         // (Help opened over one of those questions is still that question.)
@@ -221,7 +229,7 @@ impl App {
             Overlay::Menu { .. } | Overlay::Sub { .. } => self.on_menu_key(key),
             Overlay::RenameBook { .. } => self.on_book_title_key(key),
             Overlay::NewBook { .. } => self.on_new_book_key(key),
-            Overlay::Books { .. } => self.on_books_key(key),
+            Overlay::Pick { .. } => self.on_pick_key(key),
             Overlay::Reading => self.on_reading_key(key),
             Overlay::Goals { .. } => self.on_goals_key(key),
             Overlay::Details { .. } => self.on_details_key(key),
@@ -233,7 +241,6 @@ impl App {
                 Key::Esc | Key::Enter | Key::Char('q' | ' ') => self.overlay = Overlay::None,
                 _ => {}
             },
-            Overlay::BookPath { .. } => self.on_book_path_key(key),
             Overlay::Sources { .. } => self.on_sources_key(key),
             Overlay::Themes { .. } => self.on_themes_key(key),
             Overlay::Custom { .. } => self.on_custom_key(key),
@@ -363,7 +370,7 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         Overlay::Menu { .. } | Overlay::Sub { .. } => menu::draw_menu(f, app, area, t),
         Overlay::RenameBook { buf } => shelf::draw_book_title(f, app, area, t, buf),
         Overlay::NewBook { .. } => new_book::draw_new_book(f, app, area, t),
-        Overlay::Books { .. } => shelf::draw_books(f, app, area, t),
+        Overlay::Pick { .. } => picking::draw_pick(f, app, area, t),
         Overlay::Progress => progress::draw_progress(f, app, area, t),
         Overlay::Reading => reading::draw_reading(f, app, area, t),
         Overlay::Goals { .. } => progress::draw_goals(f, app, area, t),
@@ -371,7 +378,6 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         Overlay::Voices { .. } => reading::draw_voices(f, app, area, t),
         Overlay::Taught { .. } => spelling::draw_taught(f, app, area, t),
         Overlay::Kept { .. } => kept::draw_kept(f, app, area, t),
-        Overlay::BookPath { .. } => shelf::draw_book_path(f, app, area, t),
         Overlay::Player { .. } => player::draw_player(f, app, area, t),
         Overlay::Create { .. } => naming::draw_create(f, app, area, t),
         Overlay::Rename { .. } => naming::draw_rename(f, app, area, t),

@@ -32,7 +32,7 @@ const WAYS: [Way; 5] = [
         key: None,
         about: "A Word, Markdown or text file becomes a book, chapter \
                 by chapter. The file itself isn't touched.",
-        go: |app| app.offer_path("", true),
+        go: |app| app.open_pick(Wanted::Draft, ""),
     },
     Way {
         name: "Look at an example book",
@@ -46,7 +46,7 @@ const WAYS: [Way; 5] = [
         key: None,
         about: "One from another computer or a synced folder, or a copy you \
                 saved as a .zip file.",
-        go: |app| app.offer_path("", false),
+        go: |app| app.open_pick(Wanted::Book, ""),
     },
     Way {
         name: "Quit",
@@ -108,14 +108,6 @@ impl App {
         }
     }
 
-    /// Ask for a file or a folder, with `typed` in the field already.
-    pub(super) fn offer_path(&mut self, typed: &str, draft: bool) {
-        self.overlay = Overlay::BookPath {
-            buf: typed.to_string(),
-            draft,
-        };
-    }
-
     /// Something pasted, or a file dropped on the window: most terminals
     /// type its path. It's taken for a draft to bring in, or for the book
     /// that it is.
@@ -126,8 +118,7 @@ impl App {
         }
         let book = books::typed_path(&grimoire_core::paths::home(), typed)
             .is_some_and(|p| books::is_book(&p) || grimoire_core::shelf::is_copy(&p));
-        self.offer_path(typed, !book);
-        self.caret = None;
+        self.open_pick(if book { Wanted::Book } else { Wanted::Draft }, typed);
     }
 }
 

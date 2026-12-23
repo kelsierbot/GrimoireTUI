@@ -8,6 +8,7 @@ mod hint;
 mod library;
 mod music;
 mod palette;
+mod picker;
 mod scene;
 mod scenery;
 mod shutdown;
@@ -833,6 +834,7 @@ fn run(
             app.tick_backup();
         }
         app.tick_openers();
+        app.tick_pick();
         app.music.drain();
         // The player shows its own notes; anywhere else, the status bar does.
         if let Some(n) = app.music.take_fresh_note()

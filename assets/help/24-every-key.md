@@ -113,7 +113,7 @@ Renaming, a synopsis, an author's details, find and replace, a book's path, Find
 
 ## The menu and the mouse
 
-Any key named along the bottom, of a box or of the screen, can be clicked instead of pressed, and the `×` in a box's corner closes it. In the menu, a click on a group shows it and a click on a row does it. `↑` `↓` or `j` `k` move, `→` or `Tab` goes into a group and `←` comes back, `/` starts a search, and so does any other letter. A right-click on a row of the outline opens the menu's *Outline* group for that row. In *Where this book is kept…*: `o` opens the folder, `s` saves a copy, `c` shows the copies and `m` moves the book to your books folder.
+Any key named along the bottom, of a box or of the screen, can be clicked instead of pressed, and the `×` in a box's corner closes it. In the menu, a click on a group shows it and a click on a row does it. `↑` `↓` or `j` `k` move, `→` or `Tab` goes into a group and `←` comes back, `/` starts a search, and so does any other letter. A right-click on a row of the outline opens the menu's *Outline* group for that row. In a box that finds a file, `Enter` or `Tab` goes into a folder and `Shift-Tab` comes back out. In *Where this book is kept…*: `o` opens the folder, `s` saves a copy, `c` shows the copies and `m` moves the book to your books folder.
 
 ## The find bar
 

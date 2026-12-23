@@ -78,8 +78,8 @@ These are for whatever is picked in the outline, and their letters work right th
 ## Books
 
 - **Start a new book…**: a name, a shape (a novel, a short story or an empty book), and you're in its first scene. See *Your books*.
-- **Open another book…**: one you've written in before, or one from any folder.
-- **Bring in a draft…**: a Word file, Markdown or plain text becomes a book of its own.
+- **Open another book…**: one you've written in before, any other it finds on this computer, or a copy of one.
+- **Bring in a draft…**: finds your Word, Markdown and text files, and makes a book of the one you pick.
 - **Rename this book…**: changes the title on the book and its exports. Its folder keeps its name.
 - **Where this book is kept…**: the folder this book is, whether it's synced or copied anywhere, and a way to open it or move it in with your other books.
 - **Save a copy**: the whole book as one `.zip`, named for the book and today, to keep safe or to send.

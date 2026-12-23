@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use crate::books;
 use crate::music::{self, Music};
 use crate::palette::{self, Action, Sub};
+use crate::picker::{Picking, Wanted};
 use crate::scene::{Mode, Pomodoro};
 use crate::theme::{self, Theme};
 use crate::visualizer::Visualizer;
@@ -351,7 +352,7 @@ pub struct App {
     openers: Vec<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// Whether this app starts work of its own in the background, and makes
     /// a sound; off in tests.
-    background: bool,
+    pub(crate) background: bool,
     /// Where the theme, the settings, the music, the word list for every
     /// book and the list of books are kept ([`Setup::config`]).
     pub config: PathBuf,
@@ -377,6 +378,11 @@ pub struct App {
     /// The folder new books go in, copies are saved under, and a book can
     /// be moved to: `~/Documents/Grimoire Books`.
     pub books_home: PathBuf,
+    /// The writer's home folder, to look for drafts and books in. None in a
+    /// test, which says itself where to look.
+    pub home: Option<PathBuf>,
+    /// What there is to pick from while [`Overlay::Pick`] is up.
+    pub picking: Option<Picking>,
     /// The last click on the page: when, where, and how many in a row.
     last_click: Option<(Instant, u16, u16, u8)>,
     /// What was last copied or cut, for Ctrl-V when the system clipboard
@@ -481,16 +487,12 @@ pub enum Overlay {
         sel: usize,
         list: Vec<crate::voice::Engine>,
     },
-    /// The books this machine has had open, to switch to one.
-    Books {
-        others: Vec<PathBuf>,
-        sel: usize,
-    },
-    /// A book's folder, typed, to open it; or with `draft`, a Word,
-    /// Markdown or text file to bring in as a new book.
-    BookPath {
+    /// Which file: a draft to bring in, or a book to open. What there is to
+    /// pick from is in [`App::picking`].
+    Pick {
+        wanted: Wanted,
         buf: String,
-        draft: bool,
+        sel: usize,
     },
     /// Browsing presets. `restore` and `said` (whether the window is dark or
     /// light) are put back if you press Esc.
@@ -960,6 +962,8 @@ impl App {
             looser: 0,
             from_sheet: None,
             books_home,
+            home: setup.background.then(grimoire_core::paths::home),
+            picking: None,
             clip: String::new(),
             last_click: None,
         })
@@ -2081,12 +2085,7 @@ impl App {
                     buf: self.project.meta.title.clone(),
                 }
             }
-            Action::OpenBook => {
-                self.overlay = Overlay::Books {
-                    sel: 0,
-                    others: self.other_books(),
-                }
-            }
+            Action::OpenBook => self.open_pick(Wanted::Book, ""),
             Action::Progress => self.open_progress(),
             Action::ReadAloud => self.start_reading(),
             Action::Details => self.open_details(),
@@ -2101,12 +2100,7 @@ impl App {
             Action::TaughtWords => self.open_taught(),
             Action::WhereKept => self.open_kept(),
             Action::SaveCopy => self.save_copy(),
-            Action::BringInDraft => {
-                self.overlay = Overlay::BookPath {
-                    buf: String::new(),
-                    draft: true,
-                }
-            }
+            Action::BringInDraft => self.open_pick(Wanted::Draft, ""),
             Action::OpenBookAt(root) => {
                 let _ = self.open_book(&root);
             }

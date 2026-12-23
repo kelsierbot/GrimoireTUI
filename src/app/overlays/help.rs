@@ -49,8 +49,7 @@ impl App {
             Overlay::Welcome { .. } => "getting-started",
             Overlay::RenameBook { .. }
             | Overlay::NewBook { .. }
-            | Overlay::Books { .. }
-            | Overlay::BookPath { .. }
+            | Overlay::Pick { .. }
             | Overlay::Kept { .. } => "books",
             Overlay::Themes { .. } | Overlay::Custom { .. } => "themes",
             Overlay::Sources { .. } | Overlay::Player { .. } => "music",
@@ -106,7 +105,7 @@ impl App {
             | Overlay::NewBook { .. }
             | Overlay::Goals { .. }
             | Overlay::Details { .. }
-            | Overlay::BookPath { .. }
+            | Overlay::Pick { .. }
             | Overlay::Help { .. } => false,
             Overlay::Spelling { inline, .. } => !*inline,
             Overlay::Look { sel, .. } => *sel != super::pages::KEYWORD,

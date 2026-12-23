@@ -25,6 +25,7 @@ mod finding;
 mod keeping;
 mod menu;
 mod new_book;
+mod picker;
 mod readers;
 mod welcome;
 
@@ -2454,11 +2455,7 @@ fn a_draft_brought_in_becomes_a_book_split_at_its_chapters() {
     assert!(d.shows("BRING IN A DRAFT"));
     // Dropped into the terminal: quoted, spaces and all.
     d.typed(&format!("'{}'", file.display()));
-    assert!(
-        d.shows("bring it in as a new book"),
-        "{}",
-        d.rows().join("\n")
-    );
+    assert!(d.shows("Enter bring it in"), "{}", d.screen());
     d.key(KeyCode::Enter);
 
     let root = d.app.project.root.clone();
@@ -3714,15 +3711,13 @@ fn where_the_book_is_kept_saves_a_copy_that_opens_as_a_book() {
         "{said}"
     );
 
-    // The copy, typed into "A book in another folder…", opens as a book of
-    // its own in the books folder, with the words in it.
+    // The copy, dropped on "Open another book…", opens as a book of its own
+    // in the books folder, with the words in it.
     d.key(KeyCode::Esc);
-    d.app.overlay = Overlay::BookPath {
-        buf: copies[0].display().to_string(),
-        draft: false,
-    };
+    d.app.run_action(palette::Action::OpenBook);
+    d.app.on_paste(&copies[0].display().to_string());
     d.draw();
-    assert!(d.shows("a copy of a book"), "{}", d.rows().join("\n"));
+    assert!(d.shows("A copy of a book"), "{}", d.rows().join("\n"));
     d.key(KeyCode::Enter);
     let opened = d.app.project.root.clone();
     assert_eq!(opened, fs::canonicalize(home.join("My Novel")).unwrap());
