@@ -60,7 +60,33 @@ pub fn is_reserved(name: &str) -> bool {
 
 /// At most `max` bytes of `s`, on a character boundary, at the last dash in
 /// the second half if there is one, so a word isn't cut in two.
-fn cut(s: &str, max: usize) -> String {
+/// The longest file name nearly every disk takes, in bytes, and the longest
+/// that every disk takes (an encrypted home on Linux is the tight one).
+const ROOM: [usize; 2] = [255, 143];
+
+/// Put something under the name `before` + `name`, for a name that may already
+/// be as long as the disk allows: what `name` has too much is cut from its
+/// middle, so its number and its ending stay.
+pub(crate) fn squeezed<T>(
+    before: &str,
+    name: &str,
+    mut put: impl FnMut(&str) -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let (stem, end) = match name.rfind('.') {
+        Some(dot) if dot > 0 && name.len() - dot <= 16 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let mut fit = |room: usize| {
+        let left = room.saturating_sub(before.len() + end.len()).max(1);
+        put(&format!("{before}{}{end}", cut(stem, left)))
+    };
+    match fit(ROOM[0]) {
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidFilename => fit(ROOM[1]),
+        done => done,
+    }
+}
+
+pub(crate) fn cut(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
     }

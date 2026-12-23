@@ -12,6 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::names;
 use crate::project::{self, Kind, Project};
 
 pub fn dir(root: &Path) -> PathBuf {
@@ -32,7 +33,7 @@ pub fn keep(root: &Path, scene: &Path, text: &str) -> Result<()> {
     if let Some(d) = file.parent() {
         fs::create_dir_all(d).with_context(|| format!("creating {}", d.display()))?;
     }
-    project::write_atomic(&file, text)
+    crate::atomic::write_copy(&file, text.as_bytes(), scene)
 }
 
 /// The scene saved properly, so any copy kept for it is out of date.
@@ -148,23 +149,23 @@ pub fn keep_orphan(root: &Path, item: &Pending) -> Result<PathBuf> {
         .unwrap_or(0);
     let mut n = 1;
     let (target, mut f) = loop {
-        let count = if n == 1 {
-            String::new()
-        } else {
-            format!("{n}-")
+        let before = match n {
+            1 => format!("{stamp}-"),
+            n => format!("{stamp}-{n}-"),
         };
-        let target = trash.join(format!("{stamp}-{count}{stem}-recovered.md"));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&target)
-        {
-            Ok(f) => break (target, f),
+        let made = names::squeezed(&before, &format!("{stem}-recovered.md"), |name| {
+            let target = trash.join(name);
+            fs::File::create_new(&target).map(|f| (target, f))
+        });
+        match made {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
-            Err(e) => return Err(e).with_context(|| format!("writing {}", target.display())),
+            made => break made.with_context(|| format!("writing in {}", trash.display()))?,
         }
     };
-    if let Err(e) = f.write_all(item.text.as_bytes()).and_then(|_| f.sync_all()) {
+    if let Err(e) = f
+        .write_all(item.text.as_bytes())
+        .and_then(|_| crate::atomic::flush(&f))
+    {
         drop(f);
         let _ = fs::remove_file(&target);
         return Err(e).with_context(|| format!("writing {}", target.display()));
@@ -189,6 +190,35 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Another program can give a scene any name the disk takes.
+    #[test]
+    fn words_kept_for_a_scene_with_the_longest_name_reach_the_trash() {
+        let root = book("longest");
+        let scene = root.join(format!("manuscript/01-{}.md", "é".repeat(124) + "e"));
+        keep(&root, &scene, "typed, not saved yet").unwrap();
+        let item = pending(&Project::load(&root).unwrap()).remove(0);
+        let went = keep_orphan(&root, &item).unwrap();
+        assert_eq!(fs::read_to_string(&went).unwrap(), "typed, not saved yet");
+        assert_eq!(project::trashed_from(&root, &went), Some(scene));
+    }
+
+    /// A scene that only its writer may read stays that way in every copy.
+    #[cfg(unix)]
+    #[test]
+    fn a_recovery_copy_of_a_private_scene_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = book("private");
+        let scene = root.join("manuscript/01-Act-One/01-Gravel.md");
+        for want in [0o600, 0o640, 0o644] {
+            fs::set_permissions(&scene, fs::Permissions::from_mode(want)).unwrap();
+            keep(&root, &scene, "typed, not saved yet").unwrap();
+            let kept = file_for(&root, &scene).unwrap();
+            let mode = fs::metadata(&kept).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, want, "as open as the scene");
+            clear(&root, &scene);
+        }
+    }
 
     fn book(tag: &str) -> PathBuf {
         let d =

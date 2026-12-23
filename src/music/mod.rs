@@ -173,7 +173,10 @@ impl Config {
     }
 
     pub fn save(&self) -> Result<()> {
-        let path = Config::path();
+        self.save_to(&Config::path())
+    }
+
+    fn save_to(&self, path: &std::path::Path) -> Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
@@ -190,14 +193,8 @@ impl Config {
             self.api_key,
             self.user_id,
         );
-        grimoire_core::atomic::write_text(&path, &body)?;
         // It holds the keys to the music servers: for this person only.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        }
-        Ok(())
+        grimoire_core::atomic::write_private(path, body.as_bytes())
     }
 
     fn base(&self) -> String {
@@ -671,6 +668,29 @@ impl Music {
 
 #[cfg(test)]
 mod config_tests {
+    /// The file holds a token and an API key: nobody else on this computer
+    /// gets to read it, also when an older version left it open.
+    #[cfg(unix)]
+    #[test]
+    fn the_keys_to_the_music_servers_are_for_one_person() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("grimoire-music-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("music.toml");
+        let mode = || std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
+        let cfg = Config {
+            token: Some("a secret".into()),
+            ..Config::default()
+        };
+        cfg.save_to(&f).unwrap();
+        assert_eq!(mode(), 0o600, "a new one");
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        cfg.save_to(&f).unwrap();
+        assert_eq!(mode(), 0o600, "one that was open");
+        let kept = Config::parse(&std::fs::read_to_string(&f).unwrap());
+        assert_eq!(kept.token.as_deref(), Some("a secret"));
+    }
 
     #[test]
     fn the_pane_badges_say_only_what_is_on() {
