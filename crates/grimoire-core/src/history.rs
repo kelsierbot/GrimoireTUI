@@ -31,7 +31,13 @@ pub fn dir_for(root: &Path, scene: &Path) -> PathBuf {
 /// Linux machine that wrote `é` share one scene's versions; this is the
 /// spelling older history may have been kept under.
 fn raw_rel(root: &Path, scene: &Path) -> PathBuf {
-    scene.strip_prefix(root).unwrap_or(scene).with_extension("")
+    let rel = scene.strip_prefix(root).unwrap_or(scene);
+    // Only a scene has an ending to take off. A folder called `Vol. 1` hasn't.
+    if rel.extension().is_some_and(|e| e == "md") {
+        rel.with_extension("")
+    } else {
+        rel.to_path_buf()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,11 +68,15 @@ pub fn versions(root: &Path, scene: &Path) -> Vec<Version> {
         .collect()
 }
 
-/// The newest kept version that can be read, reading no more than it must.
-fn newest(root: &Path, scene: &Path) -> Option<Version> {
-    stamped(root, scene).into_iter().find_map(|(file, when)| {
-        let text = fs::read_to_string(&file).ok()?;
-        Some(Version { file, when, text })
+/// The first of these that can be read, reading no more than it must.
+fn newest(kept: &[(PathBuf, DateTime<Local>)]) -> Option<Version> {
+    kept.iter().find_map(|(file, when)| {
+        let text = fs::read_to_string(file).ok()?;
+        Some(Version {
+            file: file.clone(),
+            when: *when,
+            text,
+        })
     })
 }
 
@@ -84,7 +94,7 @@ fn stamped(root: &Path, scene: &Path) -> Vec<(PathBuf, DateTime<Local>)> {
     if spelled != composed && !crate::names::same_file(&spelled, &composed) {
         dirs.push(spelled);
     }
-    let mut out: Vec<(PathBuf, DateTime<Local>)> = dirs
+    let mut out: Vec<(PathBuf, DateTime<Local>, u32)> = dirs
         .iter()
         .filter_map(|d| fs::read_dir(d).ok())
         .flat_map(|rd| rd.flatten())
@@ -92,14 +102,21 @@ fn stamped(root: &Path, scene: &Path) -> Vec<(PathBuf, DateTime<Local>)> {
             let file = e.path();
             let stem = file.file_stem()?.to_string_lossy().to_string();
             // `2026-09-16_214107` or, for two in one second, `…_214107-2`.
-            let stamp = stem.split('-').take(3).collect::<Vec<_>>().join("-");
+            let mut parts = stem.splitn(4, '-');
+            let stamp = parts.by_ref().take(3).collect::<Vec<_>>().join("-");
+            let nth = parts.next().and_then(|n| n.parse().ok()).unwrap_or(1);
             let naive = NaiveDateTime::parse_from_str(&stamp, STAMP).ok()?;
-            let when = Local.from_local_datetime(&naive).earliest()?;
-            Some((file, when))
+            // An hour that the clocks skip here can have gone by elsewhere.
+            let when = [naive, naive + chrono::Duration::hours(1)]
+                .iter()
+                .find_map(|t| Local.from_local_datetime(t).earliest())?;
+            Some((file, when, nth))
         })
         .collect();
-    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
-    out
+    out.sort_by(|a, b| (b.1, b.2).cmp(&(a.1, a.2)).then_with(|| b.0.cmp(&a.0)));
+    out.into_iter()
+        .map(|(file, when, _)| (file, when))
+        .collect()
 }
 
 /// Keep a copy of `text` unless the newest copy already says exactly that, or
@@ -121,19 +138,17 @@ fn snapshot_at(
 ) -> Result<bool> {
     // Every keystroke-pause lands here: read only the newest copy, not the
     // whole history.
-    let newest = newest(root, scene);
-    if let Some(v) = &newest {
-        if v.text == text {
+    let kept = stamped(root, scene);
+    if newest(&kept).is_some_and(|v| v.text == text) {
+        return Ok(false);
+    }
+    if let Some(gap) = gap {
+        // The clock can have gone back since the newest one: a flight west,
+        // or a laptop that had the wrong time. The last one up to now counts.
+        let last = kept.iter().map(|(_, when)| *when).find(|when| *when <= now);
+        let age = last.and_then(|when| now.signed_duration_since(when).to_std().ok());
+        if age.is_some_and(|age| age < gap) {
             return Ok(false);
-        }
-        if let Some(gap) = gap {
-            let age = now
-                .signed_duration_since(v.when)
-                .to_std()
-                .unwrap_or_default();
-            if age < gap {
-                return Ok(false);
-            }
         }
     }
     let dir = dir_for(root, scene);
@@ -184,7 +199,13 @@ pub fn follow_all(root: &Path, renames: &[(PathBuf, PathBuf)]) {
             let old = [dir_for(root, from), spelled]
                 .into_iter()
                 .find(|d| d.exists())?;
-            let tmp = old.with_file_name(format!(".moving-{i}"));
+            let mut tmp = old.with_file_name(format!(".moving-{i}"));
+            // A crash can have left one there. It's another scene's.
+            let mut n = 2;
+            while tmp.symlink_metadata().is_ok() {
+                tmp = old.with_file_name(format!(".moving-{i}-{n}"));
+                n += 1;
+            }
             fs::rename(&old, &tmp).ok()?;
             Some((tmp, dir_for(root, to)))
         })
@@ -217,6 +238,7 @@ fn set_aside_dir(dir: &Path) {
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
+    let name = crate::names::cut(&name, 200);
     let mut n = 1;
     let mut to = dir.with_file_name(format!("{name}.orphaned-{n}"));
     while to.exists() {
@@ -300,7 +322,7 @@ mod tests {
             fs::write(&scene, "words").unwrap();
             fs::set_permissions(&scene, fs::Permissions::from_mode(want)).unwrap();
             assert!(snapshot(&d, &scene, "words", None).unwrap());
-            let kept = newest(&d, &scene).unwrap().file;
+            let kept = newest(&stamped(&d, &scene)).unwrap().file;
             let mode = fs::metadata(kept).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, want, "as open as the scene");
         }
@@ -356,7 +378,7 @@ mod tests {
         let dir = dir_for(&d, &scene);
         fs::create_dir_all(dir.join(format!("{}.md", (t + Span::minutes(2)).format(STAMP))))
             .unwrap();
-        let n = newest(&d, &scene).expect("one is readable");
+        let n = newest(&stamped(&d, &scene)).expect("one is readable");
         assert_eq!(n.text, "kept");
         assert!(!snapshot_at(&d, &scene, "kept", None, t + Span::minutes(3)).unwrap());
         assert_eq!(stamped(&d, &scene).len(), 3, "listed without reading");
@@ -373,6 +395,92 @@ mod tests {
         snapshot_at(&d, &scene, "b", None, t).unwrap();
         assert_eq!(versions(&d, &scene).len(), 2);
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Replace across the book, restore and undo can all keep a version within
+    /// one second. The last one is the newest.
+    #[test]
+    fn versions_of_the_same_second_are_in_the_order_they_were_kept() {
+        let r = root("second");
+        let scene = r.join("manuscript/01-A.md");
+        let now = Local.with_ymd_and_hms(2026, 9, 16, 21, 0, 0).unwrap();
+        for n in 1..=12 {
+            snapshot_at(&r, &scene, &format!("draft {n}\n"), None, now).unwrap();
+        }
+        let kept: Vec<String> = versions(&r, &scene).into_iter().map(|v| v.text).collect();
+        let want: Vec<String> = (1..=12).rev().map(|n| format!("draft {n}\n")).collect();
+        assert_eq!(kept, want);
+        assert_eq!(newest(&stamped(&r, &scene)).unwrap().text, "draft 12\n");
+    }
+
+    /// Fly west, and the clock on the laptop goes back by hours. The writing
+    /// goes on, and so does its history.
+    #[test]
+    fn history_goes_on_when_the_clock_goes_back() {
+        let r = root("clock-back");
+        let scene = r.join("manuscript/01-A.md");
+        let at = |h, m| Local.with_ymd_and_hms(2026, 9, 16, h, m, 0).unwrap();
+        let keep = |text: &str, now| snapshot_at(&r, &scene, text, Some(GAP), now).unwrap();
+        assert!(keep("in Tokyo\n", at(21, 0)));
+        assert!(!keep("in Tokyo\n", at(10, 0)), "nothing new");
+        assert!(keep("in New York\n", at(10, 0)));
+        assert!(!keep("a minute on\n", at(10, 1)));
+        assert!(keep("six minutes on\n", at(10, 6)));
+        assert_eq!(versions(&r, &scene).len(), 3);
+    }
+
+    /// A folder made in Obsidian or a file manager can have a dot in its
+    /// name. That's no ending like a scene's `.md`.
+    #[test]
+    fn history_follows_a_folder_with_a_dot_in_its_name() {
+        let r = root("dots");
+        let old = r.join("manuscript/03-Vol. 1");
+        let new = r.join("manuscript/04-Vol. 1");
+        snapshot(&r, &old.join("01-Mr. Fox.md"), "a fox\n", None).unwrap();
+        follow_all(&r, &[(old.clone(), new.clone())]);
+        assert!(versions(&r, &old.join("01-Mr. Fox.md")).is_empty());
+        let v = versions(&r, &new.join("01-Mr. Fox.md"));
+        assert_eq!(v.len(), 1, "its history came along");
+        assert_eq!(v[0].text, "a fox\n");
+    }
+
+    /// A crash in the middle of a move can leave a history under a waiting
+    /// name. The next move still takes its own history along.
+    #[test]
+    fn history_follows_when_an_earlier_move_was_cut_short() {
+        let r = root("leftover");
+        let old = r.join("manuscript/01-A.md");
+        let new = r.join("manuscript/02-A.md");
+        snapshot(&r, &old, "words\n", None).unwrap();
+        let left = r.join(".grimoire/history/manuscript/.moving-0");
+        fs::create_dir_all(&left).unwrap();
+        fs::write(left.join("2026-09-16_214107.md"), "of another\n").unwrap();
+        follow_all(&r, &[(old, new.clone())]);
+        let v = versions(&r, &new);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].text, "words\n");
+        assert!(left.exists(), "nothing written over it");
+    }
+
+    /// 2:30 on a March night doesn't exist where the clocks go forward, but a
+    /// version written that night somewhere else can say so.
+    #[test]
+    fn a_version_from_an_hour_the_clocks_skip_is_listed() {
+        let r = root("skipped");
+        let scene = r.join("manuscript/01-A.md");
+        let dir = dir_for(&r, &scene);
+        fs::create_dir_all(&dir).unwrap();
+        let start = chrono::NaiveDate::from_ymd_opt(2026, 1, 1)
+            .unwrap()
+            .and_hms_opt(0, 30, 0)
+            .unwrap();
+        // None on a computer whose zone has no such night.
+        let skipped = (0..365 * 24)
+            .map(|h| start + chrono::Duration::hours(h))
+            .find(|t| Local.from_local_datetime(t).earliest().is_none());
+        let when = skipped.unwrap_or(start);
+        fs::write(dir.join(format!("{}.md", when.format(STAMP))), "at night\n").unwrap();
+        assert_eq!(versions(&r, &scene).len(), 1, "{when}");
     }
 
     #[test]

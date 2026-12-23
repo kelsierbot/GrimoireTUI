@@ -228,6 +228,11 @@ pub struct App {
     last_attempt: Option<Instant>,
     /// Scenes whose pre-session text is already in history.
     pre_snapshotted: HashSet<PathBuf>,
+    /// Scenes as they were before the session's first change, still waiting
+    /// for room in the history.
+    unkept: HashMap<PathBuf, String>,
+    /// Why earlier versions can't be kept right now, if they can't.
+    no_history: Option<String>,
     /// Undo for scenes that aren't open, so switching back still undoes.
     undo_stash: HashMap<PathBuf, editor::History>,
     /// What was done in the tree — deletes, renames, moves, new things — so
@@ -862,6 +867,8 @@ impl App {
             save_state: SaveState::Clean,
             last_attempt: None,
             pre_snapshotted: HashSet::new(),
+            unkept: HashMap::new(),
+            no_history: None,
             undo_stash: HashMap::new(),
             tree_undo: Vec::new(),
             tree_redo: Vec::new(),
@@ -1173,7 +1180,42 @@ impl App {
                 1 => "saved".into(),
                 n => format!("saved {n} scenes"),
             };
+            if pending > 0 && self.no_history.is_some() {
+                self.say_no_history();
+            }
         }
+    }
+
+    /// The words are safe on disk, but there's no going back to an earlier
+    /// version of them: a writer should know that.
+    fn say_no_history(&mut self) {
+        let why = self.no_history.as_deref().unwrap_or("no room for them");
+        self.msg = format!("saved, but earlier versions can't be kept just now ({why})");
+    }
+
+    /// Keep the scene as it was before this session first changed it, so "how
+    /// it was this morning" is never lost, and a version now and then after.
+    fn keep_versions(&mut self, i: usize) -> Result<()> {
+        let root = self.project.root.clone();
+        let path = self.project.nodes[i].path.clone();
+        if !self.pre_snapshotted.contains(&path) {
+            let before = match self.unkept.remove(&path) {
+                Some(before) => before,
+                None => match fs::read_to_string(&path) {
+                    Ok(before) => before,
+                    Err(_) => return Ok(()),
+                },
+            };
+            if let Err(e) = history::snapshot(&root, &path, &before, None) {
+                // The save writes over the only other copy.
+                self.unkept.insert(path, before);
+                return Err(e);
+            }
+            self.pre_snapshotted.insert(path.clone());
+        }
+        let now = self.project.nodes[i].file_text();
+        history::snapshot(&root, &path, &now, Some(history::GAP))?;
+        Ok(())
     }
 
     /// Write every changed scene, keeping history as it goes. On a failure
@@ -1190,43 +1232,12 @@ impl App {
             self.unsaved_since = None;
             return true;
         }
-        // The version from before this session first touched a scene always
-        // goes into history, so "how it was this morning" is never lost.
+        // A history that can't be written is no reason to hold back the words:
+        // this once stopped every save, and a power cut then took the day.
+        let mut no_history = None;
         for &i in &dirty {
-            let path = self.project.nodes[i].path.clone();
-            let protect = (|| -> Result<()> {
-                if !self.pre_snapshotted.contains(&path) {
-                    let Ok(old) = fs::read_to_string(&path) else {
-                        return Ok(());
-                    };
-                    history::snapshot(&root, &path, &old, None)?;
-                    self.pre_snapshotted.insert(path.clone());
-                }
-                history::snapshot(
-                    &root,
-                    &path,
-                    &self.project.nodes[i].file_text(),
-                    Some(history::GAP),
-                )?;
-                Ok(())
-            })();
-            if let Err(e) = protect {
-                let mut kept = true;
-                for &j in &dirty {
-                    let n = &self.project.nodes[j];
-                    kept &= recovery::keep(&root, &n.path, &n.file_text()).is_ok();
-                }
-                let advice = if kept {
-                    "Drafts are in recovery. Retry Save."
-                } else {
-                    "Keep this desk open and copy your drafts."
-                };
-                self.msg = format!(
-                    "Couldn't keep history for {}: {e}. {advice}",
-                    self.project.nodes[i].title
-                );
-                self.save_state = SaveState::Failed(self.msg.clone());
-                return false;
+            if let Err(e) = self.keep_versions(i) {
+                no_history = Some(project::short_reason(&e));
             }
         }
         let report = self.project.save_dirty();
@@ -1284,6 +1295,11 @@ impl App {
             self.save_state = SaveState::Saved(Instant::now());
             self.unsaved_since = None;
             self.save_resume(false);
+            let news = no_history.is_some() && self.no_history.is_none();
+            self.no_history = no_history;
+            if news {
+                self.say_no_history();
+            }
             return true;
         }
         let mut kept = true;
@@ -2297,27 +2313,65 @@ impl App {
             + with
             + &chars[hit.end..].iter().collect::<String>();
         let text = lines.join("\n");
-        let root = self.project.root.clone();
-        let path = self.project.nodes[i].path.clone();
-        if let Err(e) = history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None) {
-            self.msg = format!(
-                "Couldn't keep history for {}: {e}. Replace stopped before changing any scene.",
-                path.display()
-            );
+        let what = format!("replace one “{query}” with “{with}”");
+        if let Err(problem) = self.change_scenes(what, vec![(i, text)]) {
+            self.msg = problem;
             return;
         }
-        if self.open == Some(i) {
-            self.editor.set_text(&text);
-        }
-        self.project.nodes[i].body = text.clone();
-        self.mark_changed(i);
-        self.commit_saves();
-        self.record(TreeStep::Replaced {
-            what: format!("replace one “{query}” with “{with}”"),
-            scenes: vec![(path, before, text)],
-        });
         let m = self.mod_label();
         self.msg = format!("replaced that one · {m}Z takes it back");
+    }
+
+    /// Put new text in scenes anywhere in the book, as one step to undo. Each
+    /// one goes into its history first, as it is, or nothing changes at all.
+    /// `Err` is what to tell the writer when it didn't all work out.
+    fn change_scenes(&mut self, what: String, planned: Vec<(usize, String)>) -> Result<(), String> {
+        let root = self.project.root.clone();
+        for (i, _) in &planned {
+            let n = &self.project.nodes[*i];
+            if let Err(e) = history::snapshot(&root, &n.path, &n.file_text(), None) {
+                return Err(format!(
+                    "stopped before changing anything: couldn't keep {} in its history first ({})",
+                    n.title,
+                    project::short_reason(&e)
+                ));
+            }
+        }
+        let mut changed = Vec::new();
+        for (i, text) in planned {
+            if self.open == Some(i) {
+                self.editor.set_text(&text);
+            }
+            let n = &mut self.project.nodes[i];
+            let before = std::mem::replace(&mut n.body, text.clone());
+            changed.push((n.path.clone(), before, text));
+            self.mark_changed(i);
+        }
+        let ok = self.commit_saves();
+        let pending: Vec<_> = changed
+            .iter()
+            .filter_map(|(path, _, after)| {
+                let n = self.project.nodes.iter().find(|n| &n.path == path)?;
+                (n.dirty || &n.body != after).then(|| n.title.clone())
+            })
+            .collect();
+        let scenes = changed.len();
+        if scenes > 0 {
+            self.record(TreeStep::Replaced {
+                what,
+                scenes: changed,
+            });
+        }
+        if ok && pending.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "{} saved, {} pending or in conflict copies. {}. {}",
+            scenes - pending.len(),
+            pending.len(),
+            pending.first().map(String::as_str).unwrap_or("Check Save"),
+            self.msg
+        ))
     }
 
     /// Open the scene a hit is in, with the match selected.
@@ -2355,67 +2409,22 @@ impl App {
 
     fn replace_in_book(&mut self, query: &str, with: &str) {
         self.flush();
-        let root = self.project.root.clone();
-        let mut changed = Vec::new();
         let mut planned = Vec::new();
         let mut total = 0;
-        for i in 0..self.project.nodes.len() {
-            if self.project.nodes[i].kind != Kind::Scene
-                || self.project.in_trash(i)
-                || self.project.nodes[i].read_only
-            {
+        for (i, n) in self.project.nodes.iter().enumerate() {
+            if n.kind != Kind::Scene || self.project.in_trash(i) || n.read_only {
                 continue;
             }
-            let before = self.project.nodes[i].body.clone();
-            let (text, n) = search::replace_all(&before, query, with, self.find_opts);
-            if n == 0 {
-                continue;
+            let (text, found) = search::replace_all(&n.body, query, with, self.find_opts);
+            if found > 0 {
+                planned.push((i, text));
+                total += found;
             }
-            // Every scene's version from before goes into its history.
-            let path = self.project.nodes[i].path.clone();
-            if let Err(e) =
-                history::snapshot(&root, &path, &self.project.nodes[i].file_text(), None)
-            {
-                self.msg = format!(
-                    "Couldn't keep history for {}: {e}. Replace stopped before changing any scene.",
-                    path.display()
-                );
-                return;
-            }
-            planned.push((i, path, before, text, n));
         }
-        for (i, path, before, text, n) in planned {
-            if self.open == Some(i) {
-                self.editor.set_text(&text);
-            }
-            self.project.nodes[i].body = text.clone();
-            self.mark_changed(i);
-            changed.push((path, before, text));
-            total += n;
-        }
-        let scenes = changed.len();
-        let ok = self.commit_saves();
-        let pending: Vec<_> = changed
-            .iter()
-            .filter_map(|(path, _, after)| {
-                let n = self.project.nodes.iter().find(|n| &n.path == path)?;
-                (n.dirty || &n.body != after).then(|| n.title.clone())
-            })
-            .collect();
-        if scenes > 0 {
-            self.record(TreeStep::Replaced {
-                what: format!("replace “{query}” with “{with}”"),
-                scenes: changed,
-            });
-        }
-        if !pending.is_empty() || !ok {
-            self.msg = format!(
-                "{} saved, {} pending or in conflict copies. {}. {}",
-                scenes - pending.len(),
-                pending.len(),
-                pending.first().map(String::as_str).unwrap_or("Check Save"),
-                self.msg
-            );
+        let scenes = planned.len();
+        let what = format!("replace “{query}” with “{with}”");
+        if let Err(problem) = self.change_scenes(what, planned) {
+            self.msg = problem;
             return;
         }
         let m = self.mod_label();
@@ -3422,40 +3431,28 @@ impl App {
         }
     }
 
-    fn fix_name(&mut self, variant: &str, name: &str) {
+    pub(crate) fn fix_name(&mut self, variant: &str, name: &str) {
         // What's on the page right now is what gets fixed.
         self.flush();
-        let root = self.project.root.clone();
         let mut total = 0;
-        let mut changed = Vec::new();
-        for i in 0..self.project.nodes.len() {
-            let n = &self.project.nodes[i];
+        let mut planned = Vec::new();
+        for (i, n) in self.project.nodes.iter().enumerate() {
             if n.kind != Kind::Scene || !n.in_manuscript || self.project.in_trash(i) || n.read_only
             {
                 continue;
             }
             let (text, count) = search::replace_word(&n.body, variant, name);
-            if count == 0 {
-                continue;
+            if count > 0 {
+                planned.push((i, text));
+                total += count;
             }
-            let (path, before) = (n.path.clone(), n.body.clone());
-            let _ = history::snapshot(&root, &path, &n.file_text(), None);
-            if self.open == Some(i) {
-                self.editor.set_text(&text);
-            }
-            self.project.nodes[i].body = text.clone();
-            self.mark_changed(i);
-            changed.push((path, before, text));
-            total += count;
         }
-        self.commit_saves();
         // One step, like a replace across the book, so one undo takes the
         // whole fix back.
-        if !changed.is_empty() {
-            self.record(TreeStep::Replaced {
-                what: format!("{variant} → {name}"),
-                scenes: changed,
-            });
+        let what = format!("{variant} → {name}");
+        if let Err(problem) = self.change_scenes(what, planned) {
+            self.msg = problem;
+            return;
         }
         let m = self.mod_label();
         self.msg = format!(
@@ -3973,6 +3970,10 @@ impl App {
         self.pre_snapshotted = std::mem::take(&mut self.pre_snapshotted)
             .into_iter()
             .map(|p| moved(&p).unwrap_or(p))
+            .collect();
+        self.unkept = std::mem::take(&mut self.unkept)
+            .into_iter()
+            .map(|(p, text)| (moved(&p).unwrap_or(p), text))
             .collect();
         // Every node follows, not just the open one: a scene with unsaved
         // words is found again by its new path when the tree is re-read.

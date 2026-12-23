@@ -16,6 +16,8 @@ use ratatui::style::Modifier;
 use std::fs;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod keeping;
+
 struct Desk {
     app: App,
     term: Terminal<TestBackend>,
@@ -4350,30 +4352,6 @@ fn review_restoring_metadata_is_one_undo_step() {
     assert!(d.app.project.nodes[d.app.open.unwrap()].compile);
 }
 
-#[test]
-fn review_failed_history_keeps_original_until_retry() {
-    let root = book("failed-history", true);
-    let scene = first_scene(&root);
-    let old = fs::read_to_string(&scene).unwrap();
-    let mut d = Desk::open(root.clone(), 120, 35);
-    let h = root.join(".grimoire/history");
-    if h.is_dir() {
-        fs::remove_dir_all(&h).unwrap();
-    }
-    fs::write(&h, "blocked").unwrap();
-    d.key(KeyCode::Tab);
-    d.typed("new words");
-    assert!(!d.app.commit_saves());
-    assert_eq!(fs::read_to_string(&scene).unwrap(), old);
-    fs::remove_file(h).unwrap();
-    assert!(d.app.commit_saves());
-    assert!(
-        grimoire_core::history::versions(&root, &scene)
-            .iter()
-            .any(|v| v.text == old)
-    );
-}
-
 fn confirm_book_replace(d: &mut Desk) {
     d.app.open_find_book("oldname".into());
     if let Overlay::FindBook { confirm, with, .. } = &mut d.app.overlay {
@@ -4529,21 +4507,20 @@ fn review_narrow_status_keeps_navigation_and_full_error() {
 }
 
 #[test]
-fn review_later_history_failure_keeps_the_new_draft_pending() {
+fn review_later_history_failure_never_holds_back_the_new_draft() {
     let root = book("late-history", true);
     let scene = first_scene(&root);
     let mut d = Desk::open(root.clone(), 120, 35);
     d.key(KeyCode::Tab);
     d.typed("first");
     assert!(d.app.commit_saves());
-    let original = fs::read_to_string(&scene).unwrap();
     let h = root.join(".grimoire/history");
     fs::rename(&h, root.join(".grimoire/earlier-history")).unwrap();
     fs::write(&h, "unavailable").unwrap();
     d.typed(" second");
-    assert!(!d.app.commit_saves());
-    assert_eq!(fs::read_to_string(scene).unwrap(), original);
-    assert!(d.app.editor.text().contains("second"));
+    assert!(d.app.commit_saves());
+    assert!(fs::read_to_string(scene).unwrap().contains("second"));
+    assert!(d.app.msg.contains("earlier versions"), "{}", d.app.msg);
 }
 
 #[test]
