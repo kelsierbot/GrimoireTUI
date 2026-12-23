@@ -207,7 +207,8 @@ fn step(d: &mut Desk, luck: &mut Luck, outside: &mut Vec<String>) -> String {
             "ticks".into()
         }
         _ => {
-            let what = from_outside(&d.root, luck, outside);
+            let open = d.app.project.root == d.root;
+            let what = from_outside(&d.root, open, luck, outside);
             // Words that go and come back between two looks were never seen;
             // the app can keep only what it had when it looked.
             let took = ["now", "zeros", "else"].iter().any(|w| what.ends_with(w));
@@ -228,8 +229,9 @@ fn wild() -> bool {
 }
 
 /// Another program works in the book's folder. The words that it takes away
-/// itself go on the list.
-fn from_outside(root: &Path, luck: &mut Luck, gone: &mut Vec<String>) -> String {
+/// itself go on the list, and so do all that it touches in a book that isn't
+/// open here: nobody can look after those.
+fn from_outside(root: &Path, open: bool, luck: &mut Luck, gone: &mut Vec<String>) -> String {
     let mut files = Vec::new();
     all_files(&root.join("manuscript"), &mut files);
     files.retain(|p| p.extension().is_some_and(|e| e == "md"));
@@ -241,6 +243,9 @@ fn from_outside(root: &Path, luck: &mut Luck, gone: &mut Vec<String>) -> String 
     let name = file.file_stem().unwrap().to_string_lossy().into_owned();
     let text = fs::read_to_string(&file).unwrap_or_default();
     let folder = file.parent().unwrap().to_path_buf();
+    if !open {
+        gone.push(text.clone());
+    }
     match luck.below(16) {
         6 => {
             let _ = fs::write(&file, "");
