@@ -39,7 +39,7 @@ use crate::codex;
 use crate::manuscript::{Section, commas, numbered, rounded_words, section_of, spell};
 use crate::notes;
 use crate::project::{Kind, Node, Project};
-use crate::prose::{inline, is_scene_break, plain, without_links};
+use crate::prose::{heading, inline, is_scene_break, plain, without_links};
 use crate::submission::{
     ChapterHeading, Contact, FirstParagraph, Format, Manuscript, Paper, Spacing,
 };
@@ -1112,7 +1112,7 @@ fn number_len(s: &str) -> usize {
     0
 }
 
-fn to_roman(mut n: usize) -> String {
+pub(crate) fn to_roman(mut n: usize) -> String {
     const NUMERALS: [(usize, &str); 9] = [
         (100, "C"),
         (90, "XC"),
@@ -1207,9 +1207,7 @@ pub(crate) fn blocks(body: &str) -> Vec<Block<'_>> {
             if is_scene_break(l) {
                 return Some(Block::Break);
             }
-            let hashes = l.bytes().take_while(|&b| b == b'#').count();
-            if (1..=6).contains(&hashes) && l[hashes..].starts_with(' ') {
-                let text = l[hashes..].trim().trim_end_matches('#').trim_end();
+            if let Some((_, text)) = heading(l) {
                 return (!text.is_empty()).then_some(Block::Heading(text));
             }
             if let Some(q) = l.strip_prefix('>') {
@@ -1244,12 +1242,17 @@ pub(crate) fn xml_escape(s: &str) -> String {
 /// A scene's text with a blank line between its paragraphs. In a scene one
 /// line is one paragraph; Markdown needs a blank line to see that, and joins
 /// lines without one. Blank lines already there count as that one. A scene
-/// break inside it is the same `#` as the one between two scenes.
+/// break inside it is the same `#` as the one between two scenes, and a
+/// heading stands below the one of its chapter.
 fn md_paragraphs(s: &str) -> String {
     s.lines()
         .map(str::trim_end)
         .filter(|l| !l.trim().is_empty())
-        .map(|l| if is_scene_break(l) { "\\#" } else { l })
+        .map(|l| match heading(l) {
+            _ if is_scene_break(l) => "\\#".into(),
+            Some((_, text)) if !text.is_empty() => format!("### {text}"),
+            _ => l.to_string(),
+        })
         .collect::<Vec<_>>()
         .join("\n\n")
 }
@@ -4119,9 +4122,59 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    #[test]
+    fn a_heading_in_a_scene_stays_in_its_chapter() {
+        let d = flat_book(
+            "inner",
+            &[
+                ("Chapter One", "It was dark.\n\n# A Song in C#\n\nLa, la.\n"),
+                ("Chapter Two", "## The Letter ##\n\nDear Wren.\n"),
+            ],
+        );
+        for (file, text) in as_read(&d) {
+            assert!(text.contains("A Song in C#"), "{file}: {text}");
+            assert!(text.contains("The Letter"), "{file}: {text}");
+            assert!(!text.contains("The Letter #"), "{file}: {text}");
+        }
+        let md = fs::read_to_string(d.join("exports/the-lantern.md")).unwrap();
+        assert!(md.contains("\n\n### A Song in C#\n\n"), "{md}");
+        assert!(md.contains("\n\n### The Letter\n\n"), "{md}");
+        let draft = crate::import::read(&d.join("exports/the-lantern.md")).unwrap();
+        assert_eq!(draft.chapters(), 2, "{md}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The Word and Markdown files in `d`'s exports as they come in again,
+    /// when an editor sends one back.
+    fn brought_in_again(d: &Path) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for file in fs::read_dir(d.join("exports")).unwrap() {
+            let file = file.unwrap().path();
+            if !matches!(file.extension(), Some(x) if x == "docx" || x == "md") {
+                continue;
+            }
+            let draft = crate::import::read(&file).unwrap();
+            let mut text = vec![draft.title, draft.before];
+            for part in draft.shape.parts {
+                text.extend(part.title);
+                for chapter in part.chapters {
+                    text.push(chapter.title);
+                    text.extend(chapter.scenes.into_iter().flat_map(|s| [s.title, s.body]));
+                }
+            }
+            out.push((format!("{} again", file.display()), text.join("\n")));
+        }
+        assert_eq!(
+            out.len(),
+            3,
+            "the manuscript, the paperback and the Markdown"
+        );
+        out
+    }
+
     /// Every word a writer wrote for the reader is in every file an export
     /// makes, once and in order, whatever stands around it; and no word that
-    /// was only for them.
+    /// was only for them. A file that comes in again has them all, too.
     #[test]
     fn any_words_come_out_as_they_went_in() {
         const SOUNDS: [&str; 16] = [
@@ -4237,7 +4290,8 @@ mod tests {
                 }
             }
             if !want.is_empty() {
-                for (file, text) in as_read(&root) {
+                let files = as_read(&root);
+                for (file, text) in files.into_iter().chain(brought_in_again(&root)) {
                     let got = words(&text);
                     let at = (0..got.len().max(want.len()))
                         .find(|&i| got.get(i).copied() != want.get(i).map(String::as_str));
