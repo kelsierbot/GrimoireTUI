@@ -126,13 +126,13 @@ Any key named along the bottom, of a box or of the screen, can be clicked instea
 
 `Tab` opens the *Replace with* line, and moves between the two.
 
-## The Pomodoro pane
+## The timer's pane
 
 | Key | Does |
 |---|---|
 | `Enter` | start or pause; `Space` too |
 | `r` | reset |
-| `←` `→` | Pomodoro or Visualizer; `h` `l` too |
+| `←` `→` | timer or visualizer; `h` `l` too |
 
 ## The music pane
 
@@ -166,9 +166,9 @@ Any key named along the bottom, of a box or of the screen, can be clicked instea
 | `←` | back to the topics; `h` too |
 | `F1` | close the help |
 
-Type to search every topic. `Esc` clears the search, then closes the help. In a narrow window help opens directly on the current article. The article has the whole box, and `Esc` steps back from it to the topics first.
+Type to search every topic. A click on a topic opens it. `Esc` clears the search, then closes the help. In a narrow window the help opens right on the page you need. That page has the whole box, and `Esc` steps back from it to the topics first.
 
-In filter lists such as help and Notes & TKs, type to extend the filter. Backspace removes its last letter. The arrows navigate the list or article.
+In a list with a search on top, like this help or *Notes to yourself…*, just type to narrow it. `Backspace` takes the last letter away, and the arrows move through what's left.
 
 On the moved-book recovery screen, O opens the folder, Enter retries opening the book, and Q closes the desk.
 

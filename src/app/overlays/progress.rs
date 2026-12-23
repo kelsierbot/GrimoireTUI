@@ -268,8 +268,11 @@ fn chapter_columns(
     let nodes = &app.project.nodes;
     let most = all.iter().map(|c| c.2).max().unwrap_or(0).max(1);
     let longest = all.iter().max_by_key(|c| c.2).filter(|c| c.2 > 0);
+    // A long name gives way, not the number after it.
     let right = longest.map_or(String::new(), |&(_, i, n)| {
-        format!("the longest: {}, {}", nodes[i].title, count(n, "word"))
+        let words = count(n, "word");
+        let name = room.saturating_sub("Each chapter  the longest: , ".len() + words.len());
+        format!("the longest: {}, {words}", truncate(&nodes[i].title, name))
     });
     let mut out = vec![
         kit::heading_with("Each chapter", &right, room, t),

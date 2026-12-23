@@ -153,6 +153,46 @@ fn a_book_that_goes_away_waits_on_the_desk_until_its_back() {
 }
 
 #[test]
+fn the_first_words_say_where_you_are_and_since_when() {
+    use grimoire_core::resume::{self, Resume};
+    let root = book("back-in", true);
+    let file = first_scene(&root);
+    let empty = fs::read_to_string(&file).unwrap();
+    fs::write(&file, format!("{empty}\nIt was a dark night.\n")).unwrap();
+    let scene = resume::relative(&root, &file);
+    let now = chrono::Local::now();
+    for (machine, before, said) in [
+        (
+            resume::machine_name(),
+            0,
+            "last written today at ".to_string(),
+        ),
+        (
+            "laptop".into(),
+            1,
+            "last written on laptop, yesterday at ".into(),
+        ),
+    ] {
+        let when = now - chrono::Duration::days(before);
+        let r = Resume {
+            scene: scene.clone(),
+            line: 0,
+            column: 0,
+            machine,
+            when,
+        };
+        resume::write(&root, &r, "Scene One", "").unwrap();
+        let app = App::with(Project::load(&root).unwrap(), setup(&root)).unwrap();
+        let want = format!("{said}{}", when.format("%-I:%M %P"));
+        assert!(app.msg.starts_with("back in Scene One · "), "{}", app.msg);
+        assert!(app.msg.ends_with(&want), "{} / {want}", app.msg);
+    }
+    // In one piece in the smallest window.
+    let d = Desk::open(root, 80, 24);
+    assert!(d.shows(&d.app.msg), "{}", d.screen());
+}
+
+#[test]
 fn words_kept_while_a_book_was_away_are_offered_when_it_opens_again() {
     // The same place, and another: a stick can get a new letter or name.
     for elsewhere in [false, true] {

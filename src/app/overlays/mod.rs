@@ -3,7 +3,7 @@
 //! side. A child of `app`, so the key handlers work on the App's own state.
 
 use super::*;
-use crate::hint::{hint_line, hint_spans, key_style};
+use crate::hint::{hint_line, key_style};
 use crate::music::State as MusicState;
 use crate::text::{count, thousands, truncate, wrap_words};
 use crate::ui::{centred, pane_block};
@@ -251,14 +251,9 @@ impl App {
             Overlay::Conflicts { .. } => self.on_conflicts_key(key),
             Overlay::Settle { .. } => self.on_settle_key(key),
             Overlay::Help { .. } => self.on_help_key(key),
-            Overlay::StatusMessage {
-                ref text,
-                ref mut scroll,
-            } => {
-                let page =
-                    crate::ui::message_page(text, Rect::new(0, 0, self.screen.0, self.screen.1));
-                let visible = page.0.height.saturating_sub(3).max(1) as usize;
-                let max = page.1.len().saturating_sub(visible);
+            Overlay::StatusMessage { ref mut scroll, .. } => {
+                let HelpFit { max, page, .. } = self.help_fit.get();
+                let visible = page.max(1);
                 *scroll = (*scroll).min(max);
                 match key {
                     Key::Down => *scroll = (*scroll + 1).min(max),
@@ -389,22 +384,36 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         Overlay::Custom { .. } => looks::draw_custom(f, app, area, t),
         Overlay::Help { .. } => help::draw_help(f, app, area, t),
         Overlay::StatusMessage { text, scroll } => {
-            let (box_area, lines) = crate::ui::message_page(text, area);
-            f.render_widget(Clear, box_area);
-            let block = pane_block("STATUS MESSAGE", true, t);
-            let [body, footer] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)])
-                .areas(block.inner(box_area));
-            f.render_widget(block, box_area);
-            let start = (*scroll).min(lines.len().saturating_sub(body.height as usize));
+            let w = area.width.min(78);
+            let lines = crate::ui::message_lines(text, w.saturating_sub(kit::EDGES) as usize);
+            let len = lines.len();
+            let fits = len + 4 <= area.height as usize;
+            let body = kit::Sheet {
+                title: "MESSAGE",
+                says: "",
+                foot: if fits {
+                    "Esc close"
+                } else {
+                    "↑↓ scroll  PgDn a page  Esc close"
+                },
+                width: w,
+                rows: len as u16,
+            }
+            .open(f, app, area, t);
+            let page = body.height as usize;
+            let max = len.saturating_sub(page);
+            app.help_fit.set(HelpFit {
+                max,
+                page,
+                wide: false,
+            });
+            let start = (*scroll).min(max);
             f.render_widget(
                 Paragraph::new(lines.into_iter().skip(start).collect::<Vec<_>>())
                     .style(Style::default().fg(t.text)),
                 body,
             );
-            f.render_widget(
-                hint_line(" ↑↓ scroll   PgUp/PgDn page   Esc close", t),
-                footer,
-            );
+            kit::thumb(f, body, start, len, t);
         }
         Overlay::About => about::draw_about(f, app, area, t),
         Overlay::Donate => about::draw_donate(f, app, area, t),

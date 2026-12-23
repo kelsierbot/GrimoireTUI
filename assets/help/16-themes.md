@@ -1,6 +1,6 @@
 # Themes
 
-`F9` with no box open, or `t` in the outline, opens the themes. There are nineteen, from Grimoire and Lost Forest to Nord, Dracula, Kanagawa, Synthwave '84 and Rainbow, each with its own colours, its own Pomodoro world and its own Visualizer.
+`F9` with no box open, or `t` in the outline, opens the themes. There are nineteen, from Grimoire and Lost Forest to Nord, Dracula, Kanagawa, Synthwave '84 and Rainbow, each with its own colours, its own world for the timer and its own visualizer.
 
 - `↑` `↓` (or `j` `k`) **try each theme on** as you move, so you choose by looking. A click does the same, and a second click keeps it.
 - `Enter` keeps it; `Esc` puts back what you had.

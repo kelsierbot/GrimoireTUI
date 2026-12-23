@@ -3,7 +3,9 @@
 //! the article on its own.
 
 use super::*;
+use crate::app::click::Hit;
 use crate::help::{self, Mark, Run};
+use crate::hint;
 
 /// Below this many columns inside the box, the list and the article take
 /// turns instead of sitting side by side.
@@ -275,21 +277,47 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     };
     let w = area.width.saturating_sub(4).min(118);
     let h = area.height.saturating_sub(2);
-    let box_area = centred(area, w, h);
-    f.render_widget(Clear, box_area);
+    let frame = centred(area, w, h);
+    f.render_widget(Clear, frame);
     let block = pane_block("HELP", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
+    let inner = block.inner(frame);
+    f.render_widget(block, frame);
     if inner.height < 3 || inner.width < 10 {
         return;
     }
-    let [body, foot] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+    kit::way_out(f, app, frame, "HELP", t);
     let found = help::search(query);
     let wide = inner.width >= SIDE_BY_SIDE;
     app.help_fit.set(HelpFit {
         wide,
         ..app.help_fit.get()
     });
+    // The foot: the keys for where you are.
+    let keys = match (*reading, query.is_empty(), wide) {
+        (true, true, true) => "↑↓ scroll  PgDn a page  ← topics  type to search  Esc close",
+        (true, false, true) => "↑↓ scroll  PgDn a page  ← topics  Esc clear the search",
+        (true, _, false) => "↑↓ scroll  PgDn a page  Esc topics",
+        (false, true, true) => "↑↓ topic  Enter read  PgDn scroll  type to search  Esc close",
+        (false, true, false) => "↑↓ topic  Enter read  type to search  Esc close",
+        (false, false, _) => "↑↓ topic  Enter read  Esc clear the search",
+    };
+    let at = Rect {
+        x: inner.x + 1,
+        width: inner.width - 2,
+        ..inner
+    };
+    let foot = hint::foot(keys, at.width as usize, false);
+    let foot_h = (foot.len() as u16).min(inner.height - 2);
+    let [body, rule, keys_at] = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(1),
+        Constraint::Length(foot_h),
+    ])
+    .areas(inner);
+    for (i, row) in foot.iter().take(foot_h as usize).enumerate() {
+        kit::foot_row(f, app, at, keys_at.y + i as u16, row, t);
+    }
+    kit::hairline(f, frame, rule.y, t);
 
     let (list_area, article_area) = if wide {
         let [l, a] =
@@ -302,7 +330,14 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     };
 
     if let Some(l) = list_area {
-        draw_topics(f, l, query, *sel, &found, !*reading, wide, t);
+        draw_topics(f, app, l, &found, wide, t);
+        if wide {
+            // The rule between the two meets the box above and below.
+            let x = l.right() - 1;
+            let joint = |c| Span::styled(c, Style::default().fg(t.accent));
+            f.render_widget(joint("┬"), Rect::new(x, frame.y, 1, 1));
+            f.render_widget(joint("┴"), Rect::new(x, rule.y, 1, 1));
+        }
     }
     if let Some(a) = article_area {
         let topic = if found.contains(sel) || query.is_empty() {
@@ -322,40 +357,28 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         }
     }
 
-    // The footer: the keys for where you are, and whether there's more of
-    // the article below.
-    let hint = match (*reading, query.is_empty(), wide) {
-        (true, _, true) => " ↑↓ PgDn scroll  ← topics  type to search  esc close",
-        (true, _, false) => " ↑↓ PgDn scroll  ← topics  esc back",
-        (false, true, true) => " ↑↓ topic  ↵ read  PgDn scroll  type to search  esc close",
-        (false, true, false) => " ↑↓ topic  ↵ read  type to search  esc close",
-        (false, false, _) => " ↑↓ topic  ↵ read  esc clear the search",
-    };
-    let mut spans = hint_spans(hint, t);
-    let fit = app.help_fit.get();
-    if article_area.is_some() && *scroll < fit.max {
-        let used: usize = spans.iter().map(|s| s.width()).sum();
-        let more = "↓ more ";
-        let gap = (foot.width as usize).saturating_sub(used + more.chars().count());
-        if gap > 0 {
-            spans.push(Span::raw(" ".repeat(gap)));
-            spans.push(Span::styled(more, Style::default().fg(t.accent)));
-        }
+    // Whether there's more of the article below, right under it.
+    if article_area.is_some() && *scroll < app.help_fit.get().max {
+        let more = " ↓ more ";
+        let w = crate::text::width(more) as u16;
+        let at = Rect::new(frame.right().saturating_sub(w + 2), rule.y, w, 1);
+        f.render_widget(Span::styled(more, Style::default().fg(t.accent)), at);
+        app.lands(at, kit::press(KeyCode::PageDown));
     }
-    f.render_widget(Paragraph::new(Line::from(spans)), foot);
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_topics(
-    f: &mut Frame,
-    area: Rect,
-    query: &str,
-    sel: usize,
-    found: &[usize],
-    focused: bool,
-    wide: bool,
-    t: &Theme,
-) {
+/// The topics under a place to type: what's found, the picked one lit. A
+/// click opens the one it's on.
+fn draw_topics(f: &mut Frame, app: &App, area: Rect, found: &[usize], wide: bool, t: &Theme) {
+    let Overlay::Help {
+        query,
+        sel,
+        reading,
+        ..
+    } = &app.overlay
+    else {
+        return;
+    };
     let mut block = Block::default();
     if wide {
         block = block
@@ -364,50 +387,25 @@ fn draw_topics(
     }
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let width = inner.width as usize;
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled(" search ", Style::default().fg(t.dim)),
-            Span::styled(
-                truncate(query, width.saturating_sub(10)),
-                Style::default().fg(t.text),
-            ),
-            Span::styled(
-                if focused { "▏" } else { "" },
-                Style::default().fg(t.accent),
-            ),
-        ]),
-        Line::from(""),
-    ];
-    let room = (inner.height as usize).saturating_sub(lines.len());
-    let at = found.iter().position(|&i| i == sel).unwrap_or(0);
-    let start = (at + 1).saturating_sub(room);
-    for &i in found.iter().skip(start).take(room) {
-        let on = i == sel;
-        let style = if on {
-            Style::default()
-                .fg(t.accent)
-                .bg(t.sel)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(t.text)
-        };
-        let marker = if on { " ▸ " } else { "   " };
-        // The chosen row is lit the whole width of the list.
-        let name = truncate(help::TOPICS[i].name, width.saturating_sub(3));
-        let pad = width.saturating_sub(3 + name.chars().count());
-        lines.push(Line::from(vec![
-            Span::styled(marker, style),
-            Span::styled(format!("{name}{}", " ".repeat(pad)), style),
-        ]));
+    let body = Rect {
+        x: inner.x + 1,
+        width: inner.width.saturating_sub(2),
+        ..inner
+    };
+    kit::Field {
+        buf: query,
+        ghost: "search the help",
+        active: !*reading,
+        ..Default::default()
     }
+    .draw(f, kit::line_of(body, 0), t);
+    let body = kit::below(body, 2);
     if found.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "   no topic matches",
-            Style::default().fg(t.dim),
-        )));
+        return kit::nothing(f, body, "no topic matches", t);
     }
-    f.render_widget(Paragraph::new(lines), inner);
+    let at = found.iter().position(|i| i == sel).unwrap_or(0);
+    let row = |i: usize, on, room| kit::row(on, help::TOPICS[found[i]].name, "", room, t);
+    kit::list(f, app, body, (at, found.len()), Hit::Choose, t, row);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -430,10 +428,10 @@ fn draw_article(
     };
     let mut lines = Vec::new();
     if !wide {
-        lines.push(Line::from(Span::styled(
-            "← topics",
-            Style::default().fg(t.dim),
-        )));
+        lines.push(hint_line("← topics", t));
+        if scroll == 0 {
+            app.lands(kit::line_of(inner, 0), kit::press(KeyCode::Left));
+        }
     }
     lines.extend(lay_out(help::TOPICS[topic].body, inner.width as usize, t));
     let height = inner.height as usize;

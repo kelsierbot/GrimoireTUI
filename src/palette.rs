@@ -295,7 +295,7 @@ fn other_words(action: &Action) -> &'static str {
         Action::SaveCopy => "backup zip archive duplicate save as send",
         Action::MoveHistoryOut => "git sync",
         Action::Themes => "colours colors dark light mode appearance skin",
-        Action::MusicToggle => "songs sound",
+        Action::MusicToggle => "songs sound player play",
         Action::MusicSource => "spotify youtube jellyfin plex setup",
         Action::Spellcheck => "spellcheck spelling typos underline misspelled",
         Action::SpellingLanguage => "language english dictionary british american",

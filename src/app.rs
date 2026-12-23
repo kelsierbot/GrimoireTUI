@@ -1026,8 +1026,8 @@ impl App {
         let told = root.join(".grimoire").join("history-notice");
         if self.history_in_book && !told.exists() {
             self.msg = format!(
-                "writing history is inside this {} folder, where sync can damage it · \
-                 Esc › Move writing history out (your writing is safe either way)",
+                "{} can damage the writing history kept in the book's folder · \
+                 Esc › Books › Move writing history out…",
                 client.label()
             );
             let _ = fs::create_dir_all(root.join(".grimoire"));
@@ -1077,7 +1077,7 @@ impl App {
                 let text = if self.msg.is_empty() {
                     match &self.save_state {
                         SaveState::Failed(s) | SaveState::Waiting(s) => s.clone(),
-                        _ => "No current message.".into(),
+                        _ => "No message right now.".into(),
                     }
                 } else {
                     self.msg.clone()
@@ -2750,28 +2750,25 @@ impl App {
         self.editor.place(r.line, r.column);
         self.focus = Focus::Editor;
         self.last_resume = Some((scene, r.line));
-        let place = self.parents[i]
-            .map(|p| search::place_of(&self.project, &self.parents, p))
-            .unwrap_or_default();
-        let here = resume::machine_name();
-        let who = if r.machine == here {
-            "here".to_string()
+        // The page's title says which chapter, and the caret which line. Only
+        // another computer is worth a name.
+        let who = if r.machine == resume::machine_name() {
+            String::new()
         } else {
-            format!("on {}", r.machine)
+            format!("on {}, ", r.machine)
         };
-        let when = r.when.format("%a %-I:%M %P");
+        let day = crate::picker::in_a_word(r.when, chrono::Local::now().date_naive());
+        let time = r.when.format("%-I:%M %P");
         // A scene with nothing in it was only ever open, never written in.
-        // The scene and when come first, so a narrow status line keeps them.
         let body = &self.project.nodes[i].body;
-        let (did, at) = if body.split_whitespace().next().is_some() {
-            ("last written", format!(" · paragraph {}", r.line + 1))
+        let did = if body.split_whitespace().next().is_some() {
+            "last written"
         } else {
-            ("left open", String::new())
+            "left open"
         };
         self.msg = format!(
-            "resuming {} · {did} {who}, {when}{at}{}{place}",
+            "back in {} · {did} {who}{day} at {time}",
             self.project.nodes[i].title,
-            if place.is_empty() { "" } else { " · " },
         );
     }
 

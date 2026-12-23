@@ -532,7 +532,7 @@ impl Mode {
     /// The name the switcher on the pane's bottom edge gives this view.
     pub fn name(self) -> &'static str {
         match self {
-            Mode::Pomodoro => "pomodoro",
+            Mode::Pomodoro => "timer",
             Mode::Visualizer => "visualizer",
         }
     }

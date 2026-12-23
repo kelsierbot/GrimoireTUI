@@ -666,8 +666,13 @@ pub fn in_folder(dir: &Path) -> String {
 
 /// "today", "yesterday", "Sep 14" or "Sep 14, 2024".
 pub fn day(when: SystemTime, today: chrono::NaiveDate) -> String {
+    in_a_word(chrono::DateTime::<chrono::Local>::from(when), today)
+}
+
+/// "today", "yesterday", "Dec 11", and the year when it was another one.
+pub fn in_a_word(when: chrono::DateTime<chrono::Local>, today: chrono::NaiveDate) -> String {
     use chrono::Datelike;
-    let day = chrono::DateTime::<chrono::Local>::from(when).date_naive();
+    let day = when.date_naive();
     match (today - day).num_days() {
         0 => "today".into(),
         1 => "yesterday".into(),

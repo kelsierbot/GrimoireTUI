@@ -1,6 +1,6 @@
-# Paperback & EPUB
+# Paperback & ebook
 
-The same book compiles for readers as well as agents. Both come from *Export…*, and both go through the same compile as the manuscript: no empty chapters, curly quotes and real dashes, TKs listed first.
+The same book, for readers. Both come from *Esc › Export › Export for readers…*, and both are made with the same care as the manuscript: no empty chapters, curly quotes and real dashes, TKs listed first.
 
 ## Paperback
 
@@ -15,9 +15,9 @@ You get a Word file and, with LibreOffice installed, a print-ready PDF.
 
 *Paperback look…* (in the export box, and in *Esc › Export*) sets the page size, the font, the size of the text, what stands between scenes, and whether a chapter opens with small capitals or one big first letter. `Esc` saves.
 
-## EPUB
+## Ebook
 
-For phones, tablets and e-readers. It gets a contents page, as Kindle and others ask for.
+An EPUB file, for phones, tablets and e-readers. It gets a contents page, as Kindle and others ask for.
 
 *Ebook details…* (in the export box, and in *Esc › Export*) holds what a shop asks about the book. Any row can stay empty, and `Esc` saves.
 

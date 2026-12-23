@@ -22,9 +22,9 @@ Between those are eight groups.
 
 What helps while the words are coming.
 
-- **Focus mode** (`Ctrl-D`): everything but the page goes away, so it's just you and the words. `Ctrl-D` again, or **Leave focus mode**, brings it all back. See *Focus mode & typewriter*.
+- **Focus mode** (`Ctrl-D`): everything but the page goes away, so it's just you and the words. `Ctrl-D` again, or **Leave focus mode**, brings it all back. See *Focus mode*.
 - **Start a sprint…**: a word goal and a number of minutes, and the bottom row keeps count. **Stop the sprint** ends it early. See *Sprints & targets*.
-- **Start the timer** and **Pause the timer** (`F2`): twenty-five minutes of writing, then five of rest. **Reset the timer** (`F3`) sets it back to the start. See *The Pomodoro*.
+- **Start the timer** and **Pause the timer** (`F2`): twenty-five minutes of writing, then five of rest. **Reset the timer** (`F3`) sets it back to the start. See *The timer*.
 - **Read aloud**: reads the scene out loud from where you are, highlighting each sentence. `Space` pauses, `←` `→` skip, `-` `+` change the speed, `Esc` stops. See *Revision*.
 - **Open a scene beside…** (`v` in the outline): another scene next to this one, to read from while you write. See *A scene beside*.
 - **Look up the name here** (`Ctrl-O`): opens the character or place the cursor is on, beside the page. See *The notebook & names*.
@@ -37,7 +37,7 @@ For when there's something to go back over.
 
 - **Find & replace…** (`Ctrl-F`): in this scene. Press `Ctrl-F` twice for the whole book.
 - **Search the whole book…** (`/` in the outline): a word or phrase in every scene and note, with replace. See *Find & replace*.
-- **Notes to yourself…** (`Ctrl-T`): every note and TK in the book, in one list. TK is the editor's mark for "to come": something to fill in later. See *Notes & TKs*.
+- **Notes to yourself…** (`Ctrl-T`): every note and TK in the book, in one list. TK is the editor's mark for "to come": something to fill in later. See *Notes to yourself*.
 - **Next note to yourself**: jumps to the next one after the cursor.
 - **Next scene still in draft**: opens the next scene that isn't marked revised or done.
 - **Show repeated words**: lights up a word you've used again within about forty words of the last time, like "the lamp… the lamp". Little words like *the* and *and*, and your characters' names, are left out. It's easy to miss while you write and easy to fix once you can see it.
@@ -68,7 +68,7 @@ These are for whatever is picked in the outline, and their letters work right th
 
 ## Export
 
-- **Export for readers…**: the book as a Word file, a PDF, an ebook or a paperback. See *Compile*.
+- **Export for readers…**: the book as a Word file, a PDF, an ebook or a paperback. See *Export: the manuscript*.
 - **Manuscript look…** and **Paperback look…**: how the exported pages look.
 - **Ebook details…**: the cover, the description and the rest a shop asks about.
 - **Author details…**: your name and how to reach you, for the title page.

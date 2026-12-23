@@ -467,13 +467,13 @@ fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
         } else {
             String::new()
         };
+        // The counts stand in one column, with one of air before the frame
+        // and one after a name that had to be cut.
         let lead_w = lead.chars().count() + icon.chars().count();
-        let room = width.saturating_sub(lead_w + count.chars().count() + 1);
-        let title = truncate(&n.title, room.max(1));
-        let gap = width
-            .saturating_sub(lead_w + title.chars().count())
-            .saturating_sub(count.chars().count() + 1)
-            .max(1);
+        let free = width.saturating_sub(lead_w + crate::text::width(&count) + 1);
+        let air = usize::from(!count.is_empty());
+        let title = truncate(&n.title, free.saturating_sub(air).max(1));
+        let gap = free.saturating_sub(crate::text::width(&title));
 
         let name_style = match n.kind {
             Kind::Category | Kind::Container => {
@@ -1211,16 +1211,14 @@ fn draw_codex(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
     f.render_widget(Paragraph::new(list), list_area);
 }
 
-pub(crate) fn message_page(text: &str, area: Rect) -> (Rect, Vec<Line<'static>>) {
-    let box_area = centred(area, 78, area.height.saturating_sub(4).max(4));
+pub(crate) fn message_lines(text: &str, width: usize) -> Vec<Line<'static>> {
     let editor = grimoire_core::editor::Editor::from_text(text);
     let chars: Vec<Vec<char>> = editor.lines.iter().map(|s| s.chars().collect()).collect();
-    let lines = editor
-        .layout(box_area.width.saturating_sub(2) as usize)
+    editor
+        .layout(width.max(1))
         .into_iter()
         .map(|r| Line::from(chars[r.line][r.start..r.end].iter().collect::<String>()))
-        .collect();
-    (box_area, lines)
+        .collect()
 }
 
 // ── overlays ─────────────────────────────────────────────────────────
@@ -1261,7 +1259,7 @@ mod tests {
         let inner = LEFT_W - 2;
         let (hits, spans) = view_switch(Mode::Visualizer, inner);
         let text: String = spans.iter().map(|(s, _)| s.as_str()).collect();
-        assert_eq!(text.trim_start_matches('─'), "◂ pomodoro visualizer ▸");
+        assert_eq!(text.trim_start_matches('─'), "◂ timer visualizer ▸");
         assert!(text.chars().count() as u16 <= inner);
         let pad = text.chars().take_while(|c| *c == '─').count() as u16;
         assert!(pad >= 2, "centred on the edge: {text:?}");
@@ -1278,9 +1276,9 @@ mod tests {
                 .map(|h| h.2)
         };
         assert_eq!(at(pad), Some(Mode::Pomodoro), "◂");
-        assert_eq!(at(pad + 2), Some(Mode::Pomodoro), "pomodoro");
-        assert_eq!(at(pad + 11), Some(Mode::Visualizer), "visualizer");
-        assert_eq!(at(pad + 22), Some(Mode::Pomodoro), "▸");
+        assert_eq!(at(pad + 2), Some(Mode::Pomodoro), "timer");
+        assert_eq!(at(pad + 8), Some(Mode::Visualizer), "visualizer");
+        assert_eq!(at(pad + 19), Some(Mode::Pomodoro), "▸");
         assert_eq!(at(pad + 1), None);
     }
 
@@ -1288,6 +1286,6 @@ mod tests {
     fn a_narrow_switcher_drops_names_but_keeps_its_arrows() {
         let (_, spans) = view_switch(Mode::Pomodoro, 14);
         let text: String = spans.iter().map(|(s, _)| s.as_str()).collect();
-        assert_eq!(text.trim_start_matches('─'), "◂ pomodoro ▸");
+        assert_eq!(text.trim_start_matches('─'), "◂ timer ▸");
     }
 }

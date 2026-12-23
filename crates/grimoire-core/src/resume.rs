@@ -15,7 +15,7 @@
 //! ---
 //!
 //! You were writing The Crossing (Act Two › Chapter Fourteen), paragraph 42,
-//! on bazzite — Wednesday 16 September, 9:41 pm.
+//! on bazzite, Wednesday 16 September, 9:41 pm.
 //! ```
 
 use anyhow::Result;
@@ -95,7 +95,7 @@ pub fn write(root: &Path, r: &Resume, title: &str, place: &str) -> Result<()> {
         format!("{title} ({place})")
     };
     let text = format!(
-        "---\nscene: {}\nline: {}\ncolumn: {}\nmachine: {}\nwhen: {}\n---\n\nYou were writing {where_}, paragraph {}, on {} — {}.\n",
+        "---\nscene: {}\nline: {}\ncolumn: {}\nmachine: {}\nwhen: {}\n---\n\nYou were writing {where_}, paragraph {}, on {}, {}.\n",
         r.scene,
         r.line,
         r.column,
@@ -138,7 +138,7 @@ mod tests {
         write(&d, &r, "The Crossing", "Act Two › Chapter Fourteen").unwrap();
         assert_eq!(read(&d), Some(r));
         let text = std::fs::read_to_string(path(&d)).unwrap();
-        assert!(text.contains("You were writing The Crossing (Act Two › Chapter Fourteen), paragraph 42, on bazzite — Wednesday 16 September, 9:41 pm."));
+        assert!(text.contains("You were writing The Crossing (Act Two › Chapter Fourteen), paragraph 42, on bazzite, Wednesday 16 September, 9:41 pm."));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -69,7 +69,7 @@ Here's how it's split up:
 - **Scenes** start at a scene break: `***`, `* * *`, `#`, `~` or an ornament on a line of its own, or a line drawn across the page. A heading one level below the chapters starts a titled scene.
 - *Italics* and **bold** come across. Underlined words come in as italics, which is what an underline means to an editor.
 - A letter or a poem in one of Word's quote styles comes in with `>` in front of each line, so it's still set in from both sides in the finished book.
-- **Comments** in a Word file turn into notes in the text, `%% like this %%`, right after the words they're about. You see them, your readers don't (see *Notes & TKs*).
+- **Comments** in a Word file turn into notes in the text, `%% like this %%`, right after the words they're about. You see them, your readers don't (see *Notes to yourself*).
 - **Suggested edits** in Word come in as if you'd said yes to all of them. Footnotes land under their paragraph. Pictures stay behind in the draft.
 - Anything before the first chapter, like a title page or a list of the chapters, is kept in **Notes**, so it doesn't turn into chapters.
 - An *END* on its own at the very end is left off, since Grimoire's export adds its own.
@@ -104,7 +104,7 @@ Had enough of it? Delete the folder *Alice in Wonderland* from your books folder
 - *Look in another folder…*, the last row, leads to a book that isn't on the list (see *Finding the file*, above).
 - In `Ctrl-K`, type part of a book's name. Every book on the list is there as *Open the book …*.
 
-Your music keeps playing, the Pomodoro keeps counting, and the theme stays just as it is.
+Your music keeps playing, the timer keeps counting, and the theme stays just as it is.
 
 ## Which book opens when Grimoire starts
 

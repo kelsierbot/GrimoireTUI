@@ -408,6 +408,7 @@ fn words_people_know_find_the_row() {
         ("typewriter", "Keep the line in the middle"),
         ("echo", "Show repeated words"),
         ("pomodoro", "Start the timer"),
+        ("music player", "Music"),
         ("pdf", "Export for readers…"),
         ("docx", "Export for readers…"),
         ("epub", "Export for readers…"),

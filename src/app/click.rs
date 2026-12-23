@@ -63,6 +63,18 @@ impl App {
             Overlay::Cork { .. } => (Key::Right, Key::Left),
             _ => (Key::Down, Key::Up),
         };
+        // The help's rows are what its search found, by place.
+        if let Overlay::Help {
+            query, sel, scroll, ..
+        } = &mut self.overlay
+        {
+            if let Some(&topic) = crate::help::search(query).get(i)
+                && topic != *sel
+            {
+                (*sel, *scroll) = (topic, 0);
+            }
+            return;
+        }
         if self.overlay.row_mut().is_none_or(|at| *at == i) {
             return;
         }

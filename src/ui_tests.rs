@@ -384,6 +384,75 @@ fn a_hint_on_the_bottom_row_is_a_key_to_click() {
     assert!(d.menu_open());
 }
 
+/// How many words each row has stands in one straight column, whatever the
+/// names are, with air on both sides.
+#[test]
+fn the_word_counts_stand_in_one_column() {
+    let root = book("counts-column", true);
+    let long = "TheMorningWhenNobodyCameToOpenTheHarbourGate";
+    let wide = "港の門が開かなかった朝のことを誰も話さなかった";
+    let scene = first_scene(&root);
+    let at = |name: &str| scene.with_file_name(name);
+    fs::write(
+        at("50-Long.md"),
+        format!("---\ntitle: \"{long}\"\n---\n\none two\n"),
+    )
+    .unwrap();
+    fs::write(
+        at("51-Wide.md"),
+        format!("---\ntitle: \"{wide}\"\n---\n\none two\n"),
+    )
+    .unwrap();
+    fs::write(at("52-Bare.md"), format!("---\ntitle: \"{long}\"\n---\n")).unwrap();
+    let mut d = Desk::open(root, 120, 40);
+    d.app.icons_on = false;
+    d.draw();
+    let frame = 29;
+    let cells = |y: u16| {
+        let buf = d.term.backend().buffer();
+        (0..=frame)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect::<Vec<_>>()
+    };
+    let named = |words: &str| {
+        (0..40)
+            .find(|&y| cells(y).concat().contains(words))
+            .unwrap_or_else(|| panic!("no {words}: {}", d.screen()))
+    };
+    let mut seen = 0;
+    for y in [
+        named("TheMorningWhen"),
+        named("TheMorningWhen") + 1,
+        named("TheMorningWhen") + 2,
+    ] {
+        let row = cells(y);
+        let row_text = row.concat();
+        assert!(row_text.contains('…'), "the name is cut: {row_text}");
+        assert_eq!(row[frame as usize], "│", "{row_text}");
+        assert_eq!(
+            row[frame as usize - 1],
+            " ",
+            "air before the frame: {row_text}"
+        );
+        if row_text.contains('2') {
+            assert_eq!(row[frame as usize - 2], "2", "{row_text}");
+            assert_eq!(
+                row[frame as usize - 3],
+                " ",
+                "air after the name: {row_text}"
+            );
+            seen += 1;
+        } else {
+            assert_eq!(
+                row[frame as usize - 2],
+                "…",
+                "all the room there is: {row_text}"
+            );
+        }
+    }
+    assert_eq!(seen, 2, "{}", d.screen());
+}
+
 /// A message is never cut in the middle: one too long for the row is laid
 /// over the rows above it, and the numbers and the keys stay where they are.
 #[test]
@@ -1134,10 +1203,7 @@ fn every_theme_draws_its_own_pomodoro_through_the_real_desk() {
 #[test]
 fn the_pane_switches_between_pomodoro_and_visualizer_and_there_is_no_garden() {
     let mut d = Desk::open(book("two-views", true), 140, 42);
-    assert!(
-        d.shows("pomodoro visualizer"),
-        "the switcher names both views"
-    );
+    assert!(d.shows("timer visualizer"), "the switcher names both views");
     assert_eq!(d.app.pane_mode, scene::Mode::Pomodoro);
     for _ in 0..6 {
         if d.app.focus == Focus::Clearing {
@@ -1237,10 +1303,7 @@ fn a_custom_theme_mixes_one_presets_world_with_anothers_visualizer() {
     d.key(KeyCode::Up);
     d.key(KeyCode::Enter);
     assert!(matches!(d.app.overlay, Overlay::Custom { .. }));
-    assert!(
-        d.shows("pomodoro") && d.shows("visualizer"),
-        "the pick rows are listed"
-    );
+    assert!(d.shows("timer visualizer"), "the pick rows are listed");
     // Down past the twelve swatches to the Pomodoro row: the pane shows it.
     for _ in 0..12 {
         d.key(KeyCode::Down);
@@ -1324,7 +1387,7 @@ fn a_synced_book_with_history_inside_offers_to_move_it_out() {
     assert!(
         d.app
             .msg
-            .contains("writing history is inside this Dropbox folder"),
+            .contains("Dropbox can damage the writing history kept in the book's folder"),
         "{}",
         d.app.msg
     );
@@ -1451,7 +1514,7 @@ fn keeping_both_makes_a_scene_after_it_that_counts() {
         .iter()
         .find(|n| n.path == kept)
         .map(|n| n.title.clone());
-    assert_eq!(title.as_deref(), Some("Scene One — Dropbox copy"));
+    assert_eq!(title.as_deref(), Some("Scene One (Dropbox copy)"));
     assert_eq!(d.app.project.total_words(), 5 + 8, "and both count now");
     d.ctrl('z');
     assert!(copy.exists() && !kept.exists());
@@ -1722,14 +1785,15 @@ fn typing_searches_every_topic_and_enter_opens_the_first() {
     let mut d = Desk::open(book("help-search", true), 120, 35);
     d.key(KeyCode::F(1));
     assert!(d.shows("The corkboard"), "every topic listed");
+    assert!(d.shows("search the help"), "a place to type");
     d.typed("shunn");
-    assert!(d.shows("search shunn"));
-    assert!(d.shows("Compile: the manuscript"));
+    assert!(d.shows("shunn█"));
+    assert!(d.shows("Export: the manuscript"));
     assert!(!d.shows("The corkboard"), "topics that don't mention it go");
     assert_eq!(help_topic(&d), Some("compile"));
     // Backspace edits the search.
     d.key(KeyCode::Backspace);
-    assert!(d.shows("search shun"));
+    assert!(d.shows("shun█"));
     d.typed("n");
     d.key(KeyCode::Enter);
     assert!(reading(&d));
@@ -1901,7 +1965,7 @@ fn every_topic_fits_and_scrolls_at_80x24_and_120x35() {
                 "{} at {w}x{h}: End is the end",
                 topic.id
             );
-            let last = d.rows()[h as usize - 4].clone();
+            let last = d.rows()[h as usize - 5].clone();
             assert!(
                 last.trim_end().ends_with("│ │"),
                 "{} at {w}x{h}: {last}",
@@ -1909,6 +1973,100 @@ fn every_topic_fits_and_scrolls_at_80x24_and_120x35() {
             );
             d.key(KeyCode::F(1));
         }
+    }
+}
+
+/// A topic is a link: a click opens it, from its top.
+#[test]
+fn a_click_on_a_topic_opens_it() {
+    let mut d = Desk::open(book("help-click", true), 120, 35);
+    d.key(KeyCode::F(1));
+    d.key(KeyCode::Enter);
+    d.key(KeyCode::PageDown);
+    d.click_on("The corkboard");
+    assert_eq!(help_topic(&d), Some("corkboard"));
+    assert!(reading(&d));
+    assert!(
+        matches!(d.app.overlay, Overlay::Help { scroll: 0, .. }),
+        "a new topic starts at its top"
+    );
+    // What the search leaves is found by where it stands, not by number.
+    d.typed("paperback");
+    d.click_on("Paperback & ebook");
+    assert_eq!(help_topic(&d), Some("paperback"));
+    d.click_on("× ┐");
+    assert!(d.shows("The corkboard"), "first the search is cleared");
+    d.click_on("× ┐");
+    assert_eq!(d.app.overlay, Overlay::None);
+
+    // One at a time, in a narrow window: there and back.
+    let mut d = Desk::open(book("help-click-narrow", true), 60, 20);
+    d.key(KeyCode::F(1));
+    d.key(KeyCode::Left);
+    assert!(!reading(&d));
+    d.click_on("Getting started");
+    assert!(reading(&d) && d.shows("← topics"));
+    d.click_on("← topics");
+    assert!(!reading(&d));
+}
+
+/// A message too long for the bottom row is read whole with F10.
+#[test]
+fn a_long_message_can_be_read_to_its_last_word() {
+    for (w, h) in [(80, 24), (40, 8)] {
+        let mut d = Desk::open(book(&format!("message-box{w}"), true), w, h);
+        let words: Vec<String> = (1..=300).map(|n| format!("word{n}")).collect();
+        d.app.msg = words.join(" ");
+        d.key(KeyCode::F(10));
+        assert!(d.shows("MESSAGE") && d.shows("word1 "));
+        assert!(!d.shows("word300"));
+        for _ in 0..300 {
+            d.key(KeyCode::PageDown);
+        }
+        assert!(d.shows("word300"), "{}", d.rows().join("\n"));
+        // Past the end is still the end, in a larger window too: one step up
+        // moves the text.
+        d.resize(w, h + 6);
+        let end = d.screen();
+        d.key(KeyCode::Up);
+        assert_ne!(d.screen(), end);
+        d.click_on("×");
+        assert_eq!(d.app.overlay, Overlay::None);
+    }
+}
+
+/// Every key of the player is on its box, in a small window as well.
+#[test]
+fn the_player_shows_all_its_keys() {
+    let (mut d, _rx) = music_desk("player-keys");
+    for (w, h) in [(80, 24), (140, 42)] {
+        d.resize(w, h);
+        d.key(KeyCode::F(7));
+        for keys in [
+            "Space pause",
+            "l like",
+            "r repeat",
+            "+/- volume",
+            "Esc close",
+        ] {
+            assert!(d.shows(keys), "{keys}\n{}", d.rows().join("\n"));
+        }
+        // And they never lie over the end of the list.
+        d.app.music.queue = (0..60)
+            .map(|pos| music::Item {
+                title: format!("Song number {pos}"),
+                artist: "The Lanterns".into(),
+                length: "3:14".into(),
+                id: String::new(),
+                pos,
+                current: false,
+                video: false,
+            })
+            .collect();
+        d.key(KeyCode::End);
+        assert!(d.shows("Song number 59"), "{}", d.rows().join("\n"));
+        d.click_on("Esc close");
+        assert_eq!(d.app.overlay, Overlay::None);
     }
 }
 
@@ -2145,13 +2303,13 @@ const EVERY_KEY: &[(&str, &str, &[&str])] = &[
     ("The find bar", "Alt-W", &[]),
     ("The find bar", "Ctrl-E", &[]),
     ("The find bar", "Alt-C", &[]),
-    ("The Pomodoro pane", "Enter", &[]),
-    ("The Pomodoro pane", "Space", &[]),
-    ("The Pomodoro pane", "r", &["Enter"]),
-    ("The Pomodoro pane", "←", &[]),
-    ("The Pomodoro pane", "→", &[]),
-    ("The Pomodoro pane", "h", &[]),
-    ("The Pomodoro pane", "l", &[]),
+    ("The timer's pane", "Enter", &[]),
+    ("The timer's pane", "Space", &[]),
+    ("The timer's pane", "r", &["Enter"]),
+    ("The timer's pane", "←", &[]),
+    ("The timer's pane", "→", &[]),
+    ("The timer's pane", "h", &[]),
+    ("The timer's pane", "l", &[]),
     ("The music pane", "[", &[]),
     ("The music pane", "]", &[]),
     ("The music pane", "←", &[]),
@@ -2224,7 +2382,7 @@ fn desk_for(section: &str) -> (Desk, std::sync::mpsc::Receiver<music::Cmd>) {
             d.typed("the");
         }
         "The corkboard" => d = cork::board_desk("keys-on-the-board", 120, 40),
-        "The Pomodoro pane" => focus_on(&mut d, Focus::Clearing),
+        "The timer's pane" => focus_on(&mut d, Focus::Clearing),
         "The music pane" => focus_on(&mut d, Focus::Music),
         "A note or scene beside" => {
             d.key(KeyCode::Tab);
@@ -2506,6 +2664,25 @@ fn start_a_new_book_also_takes_a_draft() {
     let root = d.app.project.root.clone();
     let _ = fs::remove_dir_all(&root);
     let _ = fs::remove_file(&file);
+}
+
+/// A chapter's name can be long. How many words it has still shows, whole.
+#[test]
+fn the_longest_chapter_keeps_its_number() {
+    for (w, h) in [(80, 24), (120, 35)] {
+        let root = book(&format!("progress-long-name{w}"), true);
+        fs::write(first_scene(&root), "word ".repeat(1234)).unwrap();
+        let mut d = Desk::open(root, w, h);
+        let chapter = d.app.parents[d.app.open.unwrap()].unwrap();
+        d.app.project.nodes[chapter].title =
+            "In which everybody talks at once and nobody, not even the Dormouse, is asleep".into();
+        d.app.run_action(palette::Action::Progress);
+        d.draw();
+        let rows = d.rows();
+        let row = rows.iter().find(|r| r.contains("Each chapter")).unwrap();
+        assert!(row.contains("the longest: In which"), "{w}x{h}: {row}");
+        assert!(row.contains("…, 1,234 words"), "{w}x{h}: {row}");
+    }
 }
 
 #[test]

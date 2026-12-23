@@ -33,8 +33,8 @@ pub const TOPICS: &[Topic] = &[
     topic!("books", "Your books", "26-your-books.md"),
     topic!("outline", "The outline", "02-the-outline.md"),
     topic!("writing", "Writing", "03-writing.md"),
-    topic!("focus", "Focus mode & typewriter", "04-focus-mode.md"),
-    topic!("notes", "Notes & TKs", "05-notes-and-tks.md"),
+    topic!("focus", "Focus mode", "04-focus-mode.md"),
+    topic!("notes", "Notes to yourself", "05-notes-and-tks.md"),
     topic!("spelling", "Spelling", "06-spelling.md"),
     topic!("find", "Find & replace", "07-find-and-replace.md"),
     topic!("notebook", "The notebook & names", "08-the-notebook.md"),
@@ -47,12 +47,12 @@ pub const TOPICS: &[Topic] = &[
     ),
     topic!("revision", "Revision", "12-revision.md"),
     topic!("sprints", "Sprints & targets", "13-sprints-and-targets.md"),
-    topic!("pomodoro", "The Pomodoro", "14-the-pomodoro.md"),
-    topic!("visualizer", "The Visualizer", "15-the-visualizer.md"),
+    topic!("pomodoro", "The timer", "14-the-pomodoro.md"),
+    topic!("visualizer", "The visualizer", "15-the-visualizer.md"),
     topic!("themes", "Themes", "16-themes.md"),
     topic!("music", "Music", "17-music.md"),
-    topic!("compile", "Compile: the manuscript", "18-compile.md"),
-    topic!("paperback", "Paperback & EPUB", "19-paperback-and-epub.md"),
+    topic!("compile", "Export: the manuscript", "18-compile.md"),
+    topic!("paperback", "Paperback & ebook", "19-paperback-and-epub.md"),
     topic!("sync", "Sync & conflicts", "20-sync-and-conflicts.md"),
     topic!("sessions", "Writing sessions", "21-writing-sessions.md"),
     topic!("on-disk", "On disk", "22-on-disk.md"),
@@ -66,9 +66,10 @@ pub fn index(id: &str) -> usize {
     TOPICS.iter().position(|t| t.id == id).unwrap_or(0)
 }
 
-/// The topics a search finds, in order: those whose name matches first, then
-/// those that only mention it. Every word of the query must be there, in any
-/// order, ignoring case. An empty query finds everything.
+/// The topics a search finds, in order: those with a name that matches, then
+/// those with a heading that does, then those that only mention it. Every
+/// word of the query must be there, in any order, ignoring case. An empty
+/// query finds everything.
 pub fn search(query: &str) -> Vec<usize> {
     let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
     if words.is_empty() {
@@ -78,17 +79,18 @@ pub fn search(query: &str) -> Vec<usize> {
         let text = text.to_lowercase();
         words.iter().all(|w| text.contains(w.as_str()))
     };
-    let mut by_name = Vec::new();
-    let mut by_body = Vec::new();
+    let mut found: Vec<(u8, usize)> = Vec::new();
     for (i, t) in TOPICS.iter().enumerate() {
         if has_all(t.name) {
-            by_name.push(i);
+            found.push((0, i));
+        } else if t.body.lines().any(|l| l.starts_with('#') && has_all(l)) {
+            found.push((1, i));
         } else if has_all(&plain(t.body)) {
-            by_body.push(i);
+            found.push((2, i));
         }
     }
-    by_name.extend(by_body);
-    by_name
+    found.sort_unstable();
+    found.into_iter().map(|(_, i)| i).collect()
 }
 
 /// The words of an article without its Markdown marks, for searching.
@@ -299,10 +301,19 @@ mod tests {
     }
 
     #[test]
-    fn search_finds_names_first_then_mentions() {
-        let found = search("typewriter");
-        assert_eq!(TOPICS[found[0]].id, "focus", "the topic named for it first");
-        assert!(found.len() > 1, "and the ones that mention it");
+    fn search_finds_names_first_then_headings_then_mentions() {
+        let first = |words: &str| TOPICS[search(words)[0]].id;
+        assert_eq!(first("corkboard"), "corkboard", "the topic named for it");
+        assert_eq!(first("typewriter"), "focus", "the one with a part about it");
+        assert_eq!(
+            first("pomodoro"),
+            "pomodoro",
+            "and the only one that says it"
+        );
+        assert!(
+            search("typewriter").len() > 1,
+            "and the ones that mention it"
+        );
         assert_eq!(search("").len(), TOPICS.len());
         assert!(search("zzqqxx").is_empty());
     }

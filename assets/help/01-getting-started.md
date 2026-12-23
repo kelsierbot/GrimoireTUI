@@ -19,7 +19,7 @@ There's no book yet the first time, so a page asks how you'd like to begin:
 
 - **The outline**, on the left, headed by the book's title: *How this book works* (a short tour), then acts, chapters and scenes, then the notebook (Characters, Places, Notes, Research) and the rest of the book's sections.
 - **The page**, on the right: the scene you're writing.
-- **The Pomodoro**, under the outline: a timer drawn as a little world. `←` `→` turns it into the Visualizer.
+- **The timer**, under the outline, drawn as a little world. `F2` starts it. `←` `→` turns it into the visualizer.
 - **Music**, below that, when you've turned it on.
 - **The bottom row**. On the left, how far along you are: `10,149 of 80,000 words`, a small bar, and what you've written today. On the right, the keys that help where you are, with help and the menu always last. Click a key and it's pressed. Click the numbers and your progress opens.
 

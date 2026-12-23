@@ -1,4 +1,4 @@
-# Notes & TKs
+# Notes to yourself
 
 Leave yourself notes in the middle of the prose. They stay in the scene's file but **never reach the book**.
 

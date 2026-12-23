@@ -75,12 +75,7 @@ impl Sheet<'_> {
         };
         f.render_widget(Clear, frame);
         f.render_widget(pane_block(self.title, true, t), frame);
-        // The way out for a mouse, where a mouse looks for it.
-        if frame.width > crate::text::width(self.title) as u16 + 12 && frame.height > 2 {
-            let at = Rect::new(frame.right() - 4, frame.y, 3, 1);
-            f.render_widget(Span::styled(" × ", Style::default().fg(t.dim)), at);
-            app.lands(at, press(KeyCode::Esc));
-        }
+        way_out(f, app, frame, self.title, t);
         let inner = Rect {
             x: frame.x + 2.min(frame.width),
             y: frame.y + 1.min(frame.height),
@@ -117,6 +112,16 @@ impl Sheet<'_> {
             inner.width,
             foot_y.saturating_sub(1 + air).saturating_sub(top),
         )
+    }
+}
+
+/// The way out for a mouse, where a mouse looks for it: × at the right end
+/// of a box's top border.
+pub(super) fn way_out(f: &mut Frame, app: &App, frame: Rect, title: &str, t: &Theme) {
+    if frame.width > width(title) as u16 + 12 && frame.height > 2 {
+        let at = Rect::new(frame.right() - 4, frame.y, 3, 1);
+        f.render_widget(Span::styled(" × ", Style::default().fg(t.dim)), at);
+        app.lands(at, press(KeyCode::Esc));
     }
 }
 

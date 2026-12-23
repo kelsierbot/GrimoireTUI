@@ -29,10 +29,10 @@ A date or a year at the start of a name isn't a place in the order. `2024-12-24 
 
 ## Two files made on request
 
-Both are in `Ctrl-K`:
+Both are in *Esc › Export*, and in `Ctrl-K`:
 
-- *Update project map* writes `project.md`: every part, chapter and scene, with word counts and a link to each file, in a marked block Grimoire rewrites each time. Anything you write above or below the block is left alone. From a terminal: `grimoire index`.
-- *Compile manuscript (Markdown)* writes the whole book as one Markdown file, `title-manuscript.md` beside `novel.toml`, through the same compile as Export. From a terminal: `grimoire compile`.
+- *One-page map of the book* writes `project.md`: every part, chapter and scene, with word counts and a link to each file, in a marked block Grimoire rewrites each time. Anything you write above or below the block is left alone. From a terminal: `grimoire index`.
+- *One Markdown file* writes the whole book as `title-manuscript.md`, beside `novel.toml`, with the same care as Export. From a terminal: `grimoire compile`.
 
 ## A scene's frontmatter
 
@@ -57,7 +57,7 @@ Kept in `~/.config/grimoire/`: `settings.toml`, `theme.toml`, `music.toml`, your
 
 Words you write while a book's folder is away (a stick pulled out, a network drive that dropped) wait in a `recovery` folder in Grimoire's data folder: `~/.local/share/grimoire` on Linux, `~/Library/Application Support/grimoire` on a Mac, `%APPDATA%\grimoire` on Windows. They're plain files too, and they go once they're back in the book.
 
-Moving a phone shelf across storage volumes keeps the source books. The new shelf receives complete copies. Shared folders linked inside a book stay at their original paths.
+Move the phone's shelf to other storage and every book is copied there whole; the old copies stay, so nothing gets lost on the way. A shared folder that a book links to stays where it was.
 
 A scene keeps its file permissions when it's saved. If you made it private, its history and its recovery copies are private too. A version displaced during the final save stays beside the scene so you can compare both texts.
 
@@ -73,6 +73,6 @@ Rename book changes the title in novel.toml. The folder keeps its name.
 
 Desk and terminal imports both go to your books folder unless you give the terminal a destination.
 
-The phone uses a safe folder name for each new title. The original title stays on the book.
+On the phone, a new book's folder gets a name that every drive takes. The title itself stays just as you typed it.
 
 After a failed move, read the locations on screen. If the book could not return, the moved folder remains the location to reopen.

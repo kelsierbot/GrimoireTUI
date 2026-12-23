@@ -184,7 +184,7 @@ pub fn export(p: &Project, opts: &ExportOptions) -> Result<Exported> {
     }
     ensure_available(p, opts.parts.as_deref(), &editions)?;
     if !(opts.docx || opts.pdf || opts.epub || opts.markdown || opts.paperback) {
-        bail!("nothing to export — choose Word, PDF, Paperback, EPUB or Markdown");
+        bail!("nothing to export. Choose Word, PDF, Paperback, EPUB or Markdown");
     }
     let mut book = book(p, opts.parts.as_deref(), opts.scope)?;
     if book.pieces.is_empty() {
@@ -710,7 +710,7 @@ pub(crate) fn book<'a>(p: &'a Project, parts: Option<&[usize]>, scope: Scope) ->
     }
     match scope {
         Scope::Chapters { from, to } if from == 0 || to < from => {
-            bail!("chapters run from 1 — give a range like 1–3")
+            bail!("chapters are counted from 1. Give a range like 1-3")
         }
         Scope::Words(0) => bail!("give a number of words for the sample"),
         _ => {}

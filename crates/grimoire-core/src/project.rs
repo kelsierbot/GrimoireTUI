@@ -434,7 +434,9 @@ impl Unavailable {
         } else {
             Unavailable {
                 tag: "offline",
-                why: format!("it can't be read right now — not downloaded, or offline? ({reason})"),
+                why: format!(
+                    "it can't be read right now. Not downloaded yet, or offline? ({reason})"
+                ),
             }
         }
     }
@@ -453,7 +455,7 @@ impl Unavailable {
     pub fn empty() -> Unavailable {
         Unavailable {
             tag: "downloading",
-            why: "it's empty on disk — waiting for it to download".into(),
+            why: "it's empty on disk and hasn't downloaded yet".into(),
         }
     }
 }
@@ -2139,7 +2141,7 @@ pub(crate) fn book_root(dir: &Path) -> Option<PathBuf> {
 pub(crate) fn clash_message(file: &str, other: &Path) -> String {
     let theirs = other.file_name().unwrap_or_default().to_string_lossy();
     format!(
-        "“{file}” would clash with “{theirs}” — Dropbox, Box, Macs and Windows treat names \
+        "“{file}” would clash with “{theirs}”: Dropbox, Box, Macs and Windows treat names \
          that differ only in capitals or accents as one file"
     )
 }
@@ -2536,7 +2538,7 @@ pub fn settle_compared(
             match sync::save_guarded(&original, &theirs, seen)? {
                 SaveOutcome::Written => {}
                 SaveOutcome::Conflict { .. } => anyhow::bail!(
-                    "{} changed on disk just now — read it again first",
+                    "{} changed on disk just now. Compare them again",
                     display_title(&original, None)
                 ),
             }
@@ -2574,7 +2576,7 @@ pub fn settle_compared(
             // Titled as what it is, so the tree tells the two apart.
             if let Ok(before) = fs::read_to_string(&to) {
                 let title = front_title(&before).unwrap_or_else(|| display_title(&original, None));
-                if let Some(after) = front::retitled(&before, &format!("{title} — {label}")) {
+                if let Some(after) = front::retitled(&before, &format!("{title} ({label})")) {
                     write_atomic(&to, &after)?;
                     out.texts.push((to.clone(), before, after));
                 }

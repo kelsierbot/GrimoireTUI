@@ -1418,7 +1418,7 @@ fn soffice() -> Option<(Vec<String>, bool)> {
 pub fn to_pdf(document: &str, pdf: &Path) -> Result<PathBuf> {
     let Some((cmd, sandboxed)) = soffice() else {
         bail!(
-            "no PDF: LibreOffice isn't installed — get it from libreoffice.org (or `flatpak install flathub org.libreoffice.LibreOffice`) and export again, or open {} in Word and save it as PDF",
+            "no PDF: that takes LibreOffice, which isn't installed. Get it free from libreoffice.org (or `flatpak install flathub org.libreoffice.LibreOffice`) and export again, or open {} in Word and save it as PDF",
             pdf.with_extension("docx")
                 .file_name()
                 .unwrap_or_default()

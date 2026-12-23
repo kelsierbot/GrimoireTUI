@@ -1,6 +1,6 @@
-# The Visualizer
+# The visualizer
 
-The Pomodoro's other view (`→` in its pane) is a spectrum analyser for whatever your computer is playing, drawn in your theme's own style: meters, beads, frost, a neon skyline, a rolling wave, a synthwave grid…
+The timer's other view (`→` in its pane) shows the sound of whatever your computer is playing, drawn in your theme's own style: meters, beads, frost, a neon skyline, a rolling wave, a synthwave grid…
 
 It always **names the song** that's playing, in its title or written along the bottom, cut to fit.
 
@@ -14,4 +14,4 @@ It listens to the computer's own output, only while the view is on screen.
 
 If it can't listen, the pane says why in one line, and `←` `→` still move on.
 
-A custom theme can borrow any theme's Visualizer (see *Themes*).
+A custom theme can borrow any theme's visualizer (see *Themes*).

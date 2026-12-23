@@ -36,8 +36,8 @@ It's there to encourage, never to nag. There are no streaks and no days in a row
 
 ## Sprints
 
-*Start a sprint…* (menu or `Ctrl-K`) asks for a number of words and minutes: 500 words and the Pomodoro's length to begin with. Type a number to change it. `Tab` or a click goes to the other one, `Enter` starts and `Esc` cancels.
+*Start a sprint…* (menu or `Ctrl-K`) asks for a number of words and minutes: 500 words and the timer's twenty-five minutes to begin with. Type a number to change it. `Tab` or a click goes to the other one, `Enter` starts and `Esc` cancels.
 
-The Pomodoro starts, and the bottom row counts the sprint: `sprint 212/500 · 14:32`. Reaching the goal says so once, quietly. `F3` (or *Stop the sprint*) ends it early.
+The timer starts, and the bottom row counts the sprint: `sprint 212/500 · 14:32`. Reaching the goal says so once, quietly. `F3` (or *Stop the sprint*) ends it early.
 
 There are no streaks and nothing to keep up with. A sprint is just a sprint.

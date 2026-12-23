@@ -392,7 +392,7 @@ fn keeping_both_makes_the_copy_a_scene_right_after_the_original() {
     let p = Project::load(&d).unwrap();
     let kept = node(&p, "02-Scene-One-Dropbox-copy.md");
     assert!(!kept.parked, "an ordinary scene now");
-    assert_eq!(kept.title, "Scene One — Dropbox copy");
+    assert_eq!(kept.title, "Scene One (Dropbox copy)");
     assert_eq!(p.total_words(), 5 + 3 + 4, "and it counts");
     undo(&d, &s);
     assert_eq!(

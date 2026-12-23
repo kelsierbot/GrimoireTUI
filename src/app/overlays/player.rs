@@ -1,6 +1,7 @@
 //! The music player: now playing, the queue, playlists and search.
 
 use super::*;
+use crate::hint;
 
 impl App {
     pub(super) fn on_player_key(&mut self, key: Key) {
@@ -245,7 +246,7 @@ pub(super) fn draw_player(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         Span::raw("    "),
         Span::styled("SEARCH", style(Tab::Search)),
         Span::raw("    "),
-        Span::styled("tab", key_style(t)),
+        Span::styled("Tab", key_style(t)),
         Span::styled(" switches", dim),
     ]));
     let prompt = |label: &str, buf: &str| {
@@ -275,7 +276,7 @@ pub(super) fn draw_player(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
             ))
         } else {
             Line::from(Span::styled(
-                format!(" playlists matching “{find}” · esc for yours"),
+                format!(" playlists matching “{find}” · Esc for yours"),
                 dim,
             ))
         }),
@@ -283,8 +284,29 @@ pub(super) fn draw_player(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     }
     lines.push(Line::from(""));
 
-    // The list, scrolled to keep the selection in view.
-    let footer = 3;
+    // The keys, as many rows as they take.
+    let keys = match (tab, *typing) {
+        (_, true) => "type the words  Enter search  Esc back",
+        (Tab::Queue, _) => "Enter play this one  / search  Tab playlists",
+        (Tab::Playlists, _) => "Enter play it  a play it next  / find more  Tab search",
+        (Tab::Search, _) => "/ search  Enter play now  a play it next  Tab queue",
+    };
+    let controls = "  Space pause  ←→ 10 seconds  [ ] previous, next  s shuffle  r repeat  +/- volume  l like  Esc close";
+    let keys = if *typing {
+        keys.to_string()
+    } else {
+        format!("{keys}{controls}")
+    };
+    let at = Rect {
+        x: inner.x + 1,
+        width: inner.width.saturating_sub(2),
+        ..inner
+    };
+    let foot = hint::foot(&keys, at.width as usize, false);
+
+    // The list, scrolled to keep the selection in view. Under it, what the
+    // player has to say, and the keys.
+    let footer = 1 + foot.len();
     let room = (inner.height as usize)
         .saturating_sub(lines.len() + footer)
         .max(1);
@@ -338,14 +360,9 @@ pub(super) fn draw_player(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         format!(" {}", app.music.note.clone().unwrap_or_default()),
         accent,
     )));
-    let controls = " space pause  ←→ seek 10s  [ ] prev/next  s shuffle  r repeat  +/- volume  l like  esc close";
-    let keys = match tab {
-        Tab::Queue => " ↵ play this one   ↑↓ choose   / search   tab playlists",
-        Tab::Playlists => {
-            " ↵ play playlist   a play it next   / find playlists   ↑↓ choose   tab search"
-        }
-        Tab::Search => " / search   ↵ play now   a play next   ↑↓ choose   tab queue",
-    };
-    lines.extend([keys, controls].map(|k| hint_line(k, t)));
     f.render_widget(Paragraph::new(lines), inner);
+    let top = inner.bottom().saturating_sub(foot.len() as u16);
+    for (i, row) in foot.iter().enumerate() {
+        kit::foot_row(f, app, at, top + i as u16, row, t);
+    }
 }
