@@ -17,6 +17,7 @@ use ratatui::style::Modifier;
 use std::fs;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod anything;
 mod boxes;
 mod cork;
 mod dragging;

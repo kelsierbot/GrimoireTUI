@@ -23,9 +23,10 @@ use crate::novel_toml::{self, Setting};
 use crate::submission::{Choice, Contact, Manuscript};
 use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
 use crate::walk::Trail;
-use crate::{atomic, names};
+use crate::{atomic, history, names};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use toml::Value;
@@ -434,7 +435,9 @@ impl Unavailable {
         } else {
             Unavailable {
                 tag: "offline",
-                why: format!("it can't be read right now — not downloaded, or offline? ({reason})"),
+                why: format!(
+                    "it can't be read right now, perhaps not downloaded or offline ({reason})"
+                ),
             }
         }
     }
@@ -453,9 +456,22 @@ impl Unavailable {
     pub fn empty() -> Unavailable {
         Unavailable {
             tag: "downloading",
-            why: "it's empty on disk — waiting for it to download".into(),
+            why: "its file is empty just now, as if it hasn't downloaded yet".into(),
         }
     }
+}
+
+/// Is there nothing in this file, or nothing but the zeros that a crash can
+/// leave where the words were?
+fn hollow(bytes: &[u8]) -> bool {
+    bytes.iter().all(|b| *b == 0)
+}
+
+/// How many words a scene's file has. None, when it's no text.
+fn words_in(bytes: &[u8]) -> usize {
+    std::str::from_utf8(bytes).map_or(0, |raw| {
+        crate::notes::count_words(&split_frontmatter(raw).1)
+    })
 }
 
 /// What the disk checks have seen of a scene between one look and the next.
@@ -1235,8 +1251,9 @@ impl Project {
     /// beside it first. A file missing once is given a second look before
     /// it's taken as deleted, a file that can't be read is left as it was
     /// (see [`Unavailable`]), and an empty file where there were words is an
-    /// online-only placeholder, not a scene cut to nothing. Call with the
-    /// editor's text already flushed into the node.
+    /// online-only placeholder, not a scene cut to nothing. Words that another
+    /// program took out go into the scene's history. Call with the editor's
+    /// text already flushed into the node.
     pub fn check_disk(&mut self, i: usize, force: bool) -> Result<DiskChange> {
         if self.nodes[i].kind != Kind::Scene {
             return Ok(DiskChange::Same);
@@ -1257,13 +1274,8 @@ impl Project {
                 return Ok(self.mark_unavailable(i, Unavailable::from_io(&e)));
             }
         };
-        let n = &self.nodes[i];
-        let had_words = n.seen.is_some_and(|s| s.len > 0) || !n.body.trim().is_empty();
-        if bytes.is_empty() && had_words {
-            return Ok(self.mark_unavailable(i, Unavailable::empty()));
-        }
         let fp = Fingerprint::of_bytes(&bytes);
-        if n.seen == Some(fp) {
+        if self.nodes[i].seen == Some(fp) {
             let n = &mut self.nodes[i];
             let back = n.disk.unavailable.take().is_some();
             n.disk.pending = None;
@@ -1273,6 +1285,15 @@ impl Project {
             } else {
                 DiskChange::Same
             });
+        }
+        let n = &self.nodes[i];
+        let had_words = n.seen.is_some_and(|s| s.len > 0) || !n.body.trim().is_empty();
+        if hollow(&bytes) && had_words {
+            let change = self.mark_unavailable(i, Unavailable::empty());
+            if change != DiskChange::Same {
+                self.keep_replaced(i, 0);
+            }
+            return Ok(change);
         }
         // Changed elsewhere. Wait for it to settle unless asked not to.
         if !force && self.nodes[i].disk.pending != Some(stat) {
@@ -1288,12 +1309,59 @@ impl Project {
             self.nodes[i].take_bytes(bytes, Some(stat));
             return Ok(DiskChange::Parked(copy));
         }
+        self.keep_replaced(i, words_in(&bytes));
         self.nodes[i].take_bytes(bytes, Some(stat));
         Ok(if first_read || was_unavailable {
             DiskChange::Available
         } else {
             DiskChange::Adopted
         })
+    }
+
+    /// Another program put something else where scene `i`'s words were, so
+    /// what's here is in no file any more: it goes into the scene's history.
+    /// Always when there are fewer words `now`; now and then ([`history::GAP`])
+    /// while it only grows, as it does when it's written in another editor.
+    fn keep_replaced(&self, i: usize, now: usize) {
+        let n = &self.nodes[i];
+        if n.read_only || n.body.trim().is_empty() {
+            return;
+        }
+        let gap = (now >= n.words()).then_some(history::GAP);
+        let _ = history::snapshot(&self.root, &n.path, &n.file_text(), gap);
+    }
+
+    /// `next` is this book, read again. Where another program took the words
+    /// out of a file and this session hasn't taken that in yet, they are only
+    /// here. An emptied scene keeps them, and what another one said goes into
+    /// its history.
+    pub fn hand_over(&self, next: &mut Project) {
+        let places: HashMap<PathBuf, usize> = (next.nodes.iter().enumerate())
+            .map(|(k, n)| (n.path.clone(), k))
+            .collect();
+        for (i, old) in self.nodes.iter().enumerate() {
+            let Some(k) = places.get(&old.path) else {
+                continue;
+            };
+            let new = &mut next.nodes[*k];
+            if old.dirty || old.kind != Kind::Scene || new.seen == old.seen {
+                continue;
+            }
+            let emptied = old.disk.unavailable == Some(Unavailable::empty());
+            if emptied && new.front.is_none() && hollow(new.body.trim_matches('\n').as_bytes()) {
+                new.put_front(old.front.clone());
+                new.body = old.body.clone();
+                new.seen = old.seen;
+                new.stat = None;
+                new.disk.unavailable = old.disk.unavailable.clone();
+                continue;
+            }
+            let now = if new.read_only { 0 } else { new.words() };
+            // Grimoire's own hand (a name in the links) never halves a scene.
+            if old.disk.pending.is_some() || now * 2 < old.words() {
+                self.keep_replaced(i, now);
+            }
+        }
     }
 
     /// Scene `i`'s file wasn't there just now. iCloud's stub standing in for

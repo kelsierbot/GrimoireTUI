@@ -236,6 +236,48 @@ fn words_left_for_later_are_offered_again_after_a_day_of_writing() {
     assert!(waiting().is_empty());
 }
 
+/// Another program cuts a scene to nothing: a full disk, a crash, a service
+/// that has the file only online. The words are on the desk and nowhere else.
+/// They stay there, and if the file never fills again, the next start offers
+/// them back.
+#[test]
+fn words_of_a_scene_that_was_emptied_come_back() {
+    for back in [false, true] {
+        let root = book(if back { "emptied-back" } else { "emptied" }, true);
+        let scene = first_scene(&root);
+        let was = "---\ntitle: \"Scene One\"\n---\n\nThe lamp went out.\n";
+        fs::write(&scene, was).unwrap();
+        let mut d = Desk::open(root.clone(), 120, 35);
+        fs::write(&scene, "").unwrap();
+        looks(&mut d);
+        // A new file from elsewhere: the whole book is read again.
+        fs::write(scene.with_file_name("09-New.md"), "New.\n").unwrap();
+        looks(&mut d);
+        let nodes = &d.app.project.nodes;
+        assert!(nodes.iter().any(|n| n.path.ends_with("09-New.md")));
+        let n = nodes.iter().find(|n| n.path == scene).unwrap();
+        assert_eq!(n.file_text(), was, "still on the desk");
+        assert_eq!(fs::read_to_string(&scene).unwrap(), "", "not written over");
+        if back {
+            fs::write(&scene, was).unwrap();
+            looks(&mut d);
+        }
+        // No goodbye.
+        d.root = PathBuf::new();
+        drop(d);
+
+        let mut d = Desk::open(root.clone(), 120, 35);
+        assert_eq!(matches!(d.app.overlay, Overlay::Recover { .. }), !back);
+        if !back {
+            d.key(KeyCode::Enter);
+            assert!(d.app.msg.contains("restored 1 scene"), "{}", d.app.msg);
+        }
+        assert_eq!(fs::read_to_string(&scene).unwrap(), was);
+        let p = Project::load(&root).unwrap();
+        assert!(recovery::pending(&p).is_empty());
+    }
+}
+
 /// A scene that can't be changed takes no words back. They aren't "restored",
 /// and they aren't thrown away either.
 #[test]

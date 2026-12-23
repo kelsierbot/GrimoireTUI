@@ -9,7 +9,7 @@
 #![cfg(unix)]
 
 use grimoire_core::project::{self, DiskChange, Project, trash_dir};
-use grimoire_core::{atomic, manuscript, sync};
+use grimoire_core::{atomic, history, manuscript, sync};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -155,6 +155,104 @@ fn an_unreadable_folder_is_a_row_not_a_failure() {
     assert!(p.nodes[c].disk.unavailable.is_some());
     assert!(p.nodes[c].children.is_empty());
     assert!(!p.tree_is_stale(), "no endless re-reading");
+    done(&root);
+}
+
+/// Another program can take the words out of a file: a disk that was full, a
+/// crash, a service that picks the older of two versions. What was here a
+/// moment ago is then in no file at all, so the scene's history has it.
+#[test]
+fn words_another_program_takes_out_are_in_the_history() {
+    let old = "---\ntitle: \"Scene One\"\n---\n\nThe rain had stopped.\n";
+    let cases: [(&str, &[u8]); 4] = [
+        ("cut", b""),
+        ("zeros", &[0; 52]),
+        ("older", b"---\ntitle: \"Scene One\"\n---\n\nThe rain.\n"),
+        ("other", b"\xff\xfe not a text any more"),
+    ];
+    for (tag, bytes) in cases {
+        let (root, one, _) = book(&format!("taken-{tag}"));
+        // A version kept a moment ago is no reason to let these go.
+        history::snapshot(&root, &one, "Something else.\n", None).unwrap();
+        let mut p = Project::load(&root).unwrap();
+        let i = idx(&p, &one);
+        fs::write(&one, bytes).unwrap();
+        for _ in 0..3 {
+            p.check_disk(i, false).unwrap();
+        }
+        assert_eq!(fs::read(&one).unwrap(), bytes, "{tag}: never written over");
+        let kept = history::versions(&root, &one);
+        assert_eq!(kept[0].text, old, "{tag}");
+        assert_eq!(kept.len(), 2, "{tag}: once is enough");
+        let gone = matches!(tag, "cut" | "zeros");
+        assert_eq!(p.nodes[i].disk.unavailable.is_some(), gone, "{tag}");
+        assert_eq!(p.nodes[i].body.contains("had stopped"), gone, "{tag}");
+        done(&root);
+    }
+}
+
+/// The whole book is read again, because a file came, in the moment that a
+/// scene changed elsewhere: what it said is kept then too.
+#[test]
+fn words_that_go_while_the_book_is_read_again_are_in_the_history() {
+    let (root, one, two) = book("taken-again");
+    let old = fs::read_to_string(&one).unwrap();
+    let mut p = Project::load(&root).unwrap();
+    let i = idx(&p, &one);
+    fs::write(&one, "Something else.\n").unwrap();
+    assert_eq!(p.check_disk(i, false).unwrap(), DiskChange::Same);
+    let mut next = Project::load(&root).unwrap();
+    p.hand_over(&mut next);
+    assert_eq!(next.nodes[idx(&next, &one)].body, "Something else.\n");
+    let kept = history::versions(&root, &one);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].text, old);
+    assert!(history::versions(&root, &two).is_empty());
+    // And in the moment before the first look at the disk.
+    let old = fs::read_to_string(&two).unwrap();
+    fs::write(&two, "").unwrap();
+    let mut last = Project::load(&root).unwrap();
+    next.hand_over(&mut last);
+    let kept = history::versions(&root, &two);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].text, old);
+    done(&root);
+}
+
+/// A scene that grows in another editor, saved every few seconds, doesn't
+/// fill its history with every sentence.
+#[test]
+fn a_scene_written_in_another_editor_keeps_a_version_now_and_then() {
+    let (root, one, _) = book("grows");
+    let mut p = Project::load(&root).unwrap();
+    let i = idx(&p, &one);
+    let mut text = fs::read_to_string(&one).unwrap();
+    for n in 0..5 {
+        text.push_str(&format!("And sentence {n} came after it.\n"));
+        fs::write(&one, &text).unwrap();
+        p.check_disk(i, false).unwrap();
+        assert_eq!(p.check_disk(i, false).unwrap(), DiskChange::Adopted);
+    }
+    let kept = history::versions(&root, &one);
+    assert_eq!(kept.len(), 1, "as it was before the first of them");
+    assert!(!kept[0].text.contains("And sentence"));
+    done(&root);
+}
+
+/// A file that was empty from the start (made a moment ago in another editor)
+/// is no placeholder: what's typed in it is saved.
+#[test]
+fn words_typed_in_a_file_made_empty_elsewhere_are_saved() {
+    let (root, one, _) = book("new-empty");
+    fs::write(&one, "").unwrap();
+    let mut p = Project::load(&root).unwrap();
+    let i = idx(&p, &one);
+    p.nodes[i].body = "The first words.\n".into();
+    p.nodes[i].dirty = true;
+    assert_eq!(p.check_disk(i, false).unwrap(), DiskChange::Same);
+    assert_eq!(p.check_disk(i, true).unwrap(), DiskChange::Same);
+    assert_eq!(p.save_dirty().saved, vec![i]);
+    assert_eq!(fs::read_to_string(&one).unwrap(), "The first words.\n");
     done(&root);
 }
 
