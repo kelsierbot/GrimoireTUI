@@ -11,13 +11,17 @@
 //! answer out, and lets everything a person typed through. An answer that
 //! reached the page would be junk in somebody's novel, so once one has
 //! plainly begun it's never let go of as typing, however slowly it arrives.
+//!
+//! Windows' console has ways of its own. It has no word for a paste and types
+//! it, a letter at a time; and it tells when a key is let go. So there
+//! [`Events`] puts the paste together again.
 
 use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::style::Color;
 
 use crate::theme;
@@ -37,6 +41,13 @@ const PAUSE: Duration = Duration::from_millis(500);
 /// The window can change while a book is open (many turn dark at sunset), so
 /// a terminal that has answered once is asked again.
 const AGAIN: Duration = Duration::from_secs(3);
+
+/// This many letters waiting at once were pasted: nobody types as fast.
+const A_PASTE: usize = 12;
+/// How long the next letter of a paste can take.
+const NEXT_LETTER: Duration = Duration::from_millis(15);
+/// A very long paste goes in piece by piece, so the page shows it coming.
+const A_PIECE: Duration = Duration::from_millis(500);
 
 /// What's known about the window.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -94,6 +105,10 @@ pub struct Events {
     /// This terminal has answered before, and when it was last asked.
     answers: bool,
     last_asked: Instant,
+    /// Windows' console: a paste is typed, and keys are let go.
+    console: bool,
+    /// The keys that are down there, by what they typed.
+    down: Vec<char>,
     /// What the window's colour is, once the terminal has said.
     pub ground: Option<Color>,
 }
@@ -115,7 +130,9 @@ impl Events {
                 }
             }
         });
-        Events::over(from)
+        let mut events = Events::over(from);
+        events.console = cfg!(windows);
+        events
     }
 
     fn over(from: Receiver<std::io::Result<Event>>) -> Events {
@@ -127,6 +144,8 @@ impl Events {
             asked: false,
             answers: false,
             last_asked: Instant::now(),
+            console: false,
+            down: Vec::new(),
             ground: None,
         }
     }
@@ -156,10 +175,99 @@ impl Events {
         self.asked = out.write_all(QUESTION).and_then(|()| out.flush()).is_ok();
     }
 
-    /// The next key, click or resize, waiting up to `wait` for one. Hearing
-    /// that the window has changed colour counts as nothing happening, only
-    /// sooner: the desk draws itself again, in colours that suit.
+    /// The next key, click, paste or resize, waiting up to `wait` for one.
+    /// Hearing that the window has changed colour counts as nothing
+    /// happening, only sooner: the desk draws itself again, in colours that
+    /// suit.
     pub fn next(&mut self, wait: Duration) -> Result<std::io::Result<Event>, RecvTimeoutError> {
+        match self.one(wait)? {
+            Ok(Event::Key(k)) if self.console => Ok(Ok(self.paste_from(k))),
+            ev => Ok(ev),
+        }
+    }
+
+    /// The paste that begins with this letter, if there is one. With a page
+    /// drawn for every letter a long paste would stand still for minutes, a
+    /// Tab in it would go to the next pane, and what follows would run there
+    /// as keys.
+    fn paste_from(&mut self, first: KeyEvent) -> Event {
+        let Some(c) = types(&first) else {
+            return Event::Key(first);
+        };
+        let began = Instant::now();
+        let mut keys = vec![first];
+        let mut text = String::from(c);
+        let mut wait = match c {
+            '\t' => NEXT_LETTER,
+            _ => Duration::ZERO,
+        };
+        while began.elapsed() < A_PIECE
+            && let Ok(ev) = self.one(wait)
+        {
+            match &ev {
+                Ok(Event::Key(k)) if types(k).is_some() => {
+                    text.extend(types(k));
+                    keys.push(*k);
+                }
+                _ => {
+                    self.ready.push_front(ev);
+                    break;
+                }
+            }
+            if keys.len() == A_PASTE {
+                // One key held down is no paste, however many it sends.
+                if text.chars().all(|other| other == c) {
+                    break;
+                }
+                wait = NEXT_LETTER;
+            }
+        }
+        if keys.len() > A_PASTE || (keys.len() == A_PASTE && text.chars().any(|other| other != c)) {
+            return Event::Paste(text);
+        }
+        for k in keys.drain(1..).rev() {
+            self.ready.push_front(Ok(Event::Key(k)));
+        }
+        Event::Key(first)
+    }
+
+    /// A key let go is nothing new, except a sign that no key was pressed
+    /// for: one typed by its number (Alt with 0151 is a dash), or one in a
+    /// paste that the keyboard doesn't have, like a curly quote.
+    fn pressed(&mut self, ev: std::io::Result<Event>) -> Option<std::io::Result<Event>> {
+        let k = match &ev {
+            Ok(Event::Key(k)) => *k,
+            Ok(Event::FocusGained | Event::FocusLost) => {
+                self.down.clear();
+                return Some(ev);
+            }
+            _ => return Some(ev),
+        };
+        let up = k.kind == KeyEventKind::Release;
+        let KeyCode::Char(c) = k.code else {
+            return (!up).then_some(ev);
+        };
+        if !up {
+            if !self.down.contains(&c) {
+                self.down.push(c);
+            }
+            return Some(ev);
+        }
+        // With Shift let go first, a key goes up under another name.
+        if !self.down.is_empty() {
+            let i = self.down.iter().position(|&d| d == c).unwrap_or(0);
+            self.down.remove(i);
+            return None;
+        }
+        // The window may have taken the press for itself (Ctrl-Shift-V), and
+        // an accent waits for its letter: never those, they'd be stray.
+        let accent = matches!(c, '¨' | '¯' | '´' | '¸' | '\u{2c2}'..='\u{2ff}' | '΄' | '΅');
+        let sign = !c.is_ascii() && !c.is_alphanumeric() && !accent;
+        sign.then(|| Ok(Event::Key(k.code.into())))
+    }
+
+    /// The same, one key at a time.
+    fn one(&mut self, wait: Duration) -> Result<std::io::Result<Event>, RecvTimeoutError> {
         if self.answers && !self.asked && self.last_asked.elapsed() >= AGAIN {
             self.put_the_question();
         }
@@ -197,6 +305,13 @@ impl Events {
 
     /// One more thing from the terminal.
     fn hear(&mut self, ev: std::io::Result<Event>) {
+        let ev = match self.console {
+            true => match self.pressed(ev) {
+                Some(ev) => ev,
+                None => return,
+            },
+            false => ev,
+        };
         let key = match &ev {
             Ok(Event::Key(k)) if self.asked => *k,
             _ => {
@@ -283,6 +398,19 @@ impl Events {
         } else {
             Heard::No
         }
+    }
+}
+
+/// What a key types, when it does nothing but type.
+fn types(k: &KeyEvent) -> Option<char> {
+    let with = k.modifiers.difference(KeyModifiers::SHIFT);
+    // AltGr arrives as Ctrl and Alt.
+    let alt_gr = with == KeyModifiers::CONTROL | KeyModifiers::ALT;
+    match k.code {
+        KeyCode::Char(c) if with.is_empty() || (alt_gr && !c.is_ascii_alphanumeric()) => Some(c),
+        KeyCode::Enter if with.is_empty() => Some('\n'),
+        KeyCode::Tab if with.is_empty() => Some('\t'),
+        _ => None,
     }
 }
 
@@ -383,6 +511,138 @@ mod tests {
         for k in keys(bytes) {
             tx.send(Ok(Event::Key(k))).unwrap();
         }
+    }
+
+    /// Windows' console, with this pasted into it: every letter is a key that
+    /// goes down and up again, and one that the keyboard doesn't have only
+    /// goes up.
+    fn pasted(tx: &Sender<std::io::Result<Event>>, text: &str) {
+        for c in text.chars() {
+            let code = match c {
+                '\n' => KeyCode::Enter,
+                '\t' => KeyCode::Tab,
+                c => KeyCode::Char(c),
+            };
+            for kind in [KeyEventKind::Press, KeyEventKind::Release] {
+                if c < '\u{a0}' || c.is_alphabetic() || kind == KeyEventKind::Release {
+                    let k = KeyEvent::new_with_kind(code, KeyModifiers::NONE, kind);
+                    tx.send(Ok(Event::Key(k))).unwrap();
+                }
+            }
+        }
+    }
+
+    fn console() -> (Sender<std::io::Result<Event>>, Events) {
+        let (tx, rx) = channel();
+        let mut e = Events::over(rx);
+        e.console = true;
+        (tx, e)
+    }
+
+    fn all(e: &mut Events) -> Vec<Event> {
+        std::iter::from_fn(|| e.next(Duration::ZERO).ok().and_then(Result::ok)).collect()
+    }
+
+    #[test]
+    fn a_paste_typed_by_the_console_is_one_paste() {
+        let (tx, mut e) = console();
+        let text = "\tShe said: “No — never.”\n\n\t« L’été »\u{a0}: nobody’s fault…\n";
+        pasted(&tx, text);
+        tx.send(Ok(Event::Resize(80, 24))).unwrap();
+        pasted(&tx, "\tAnd then it rained.");
+        assert_eq!(
+            all(&mut e),
+            [
+                Event::Paste(text.into()),
+                Event::Resize(80, 24),
+                Event::Paste("\tAnd then it rained.".into())
+            ]
+        );
+        // One of a whole chapter, while it's still being typed.
+        let (tx, mut e) = console();
+        let chapter = "The lamp went out and nobody said a word.\n".repeat(400);
+        let typed = chapter.clone();
+        let typist = std::thread::spawn(move || pasted(&tx, &typed));
+        let mut page = String::new();
+        let mut pieces = 0;
+        while page.len() < chapter.len() {
+            match e.next(Duration::from_secs(5)).unwrap().unwrap() {
+                Event::Paste(text) => page += &text,
+                Event::Key(k) => page.extend(types(&k)),
+                other => panic!("{other:?}"),
+            }
+            pieces += 1;
+        }
+        typist.join().unwrap();
+        assert_eq!(page, chapter);
+        assert!(pieces < 200, "{pieces} pages for one paste");
+    }
+
+    #[test]
+    fn what_somebody_types_stays_typing_on_windows() {
+        let (tx, mut e) = console();
+        // Quick keys while the desk was busy, and keys held down.
+        let typed = "Tuesday\tjj";
+        pasted(&tx, typed);
+        let mut want: Vec<Event> = Vec::new();
+        for c in typed.chars() {
+            let code = match c {
+                '\t' => KeyCode::Tab,
+                c => KeyCode::Char(c),
+            };
+            want.push(Event::Key(code.into()));
+        }
+        let mut hold = |code: KeyCode, mods: KeyModifiers| {
+            for _ in 0..40 {
+                let k = Event::Key(KeyEvent::new(code, mods));
+                tx.send(Ok(k.clone())).unwrap();
+                want.push(k);
+            }
+            let up = KeyEvent::new_with_kind(code, mods, KeyEventKind::Release);
+            tx.send(Ok(Event::Key(up))).unwrap();
+        };
+        hold(KeyCode::Down, KeyModifiers::NONE);
+        hold(KeyCode::Char('k'), KeyModifiers::NONE);
+        hold(KeyCode::Char('z'), KeyModifiers::CONTROL);
+        hold(KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(all(&mut e), want);
+    }
+
+    #[test]
+    fn a_key_let_go_types_only_what_no_key_was_pressed_for() {
+        let (tx, mut e) = console();
+        let send = |c: char, kind: KeyEventKind| {
+            let k = KeyEvent::new_with_kind(KeyCode::Char(c), KeyModifiers::NONE, kind);
+            tx.send(Ok(Event::Key(k))).unwrap();
+        };
+        let (press, release) = (KeyEventKind::Press, KeyEventKind::Release);
+        // Shift let go before the letter; a French 2, which is an é without it.
+        for (down, up) in [('A', 'a'), ('2', 'é'), ('"', '\'')] {
+            send(down, press);
+            send(up, release);
+        }
+        // Two keys that overlap.
+        send('t', press);
+        send('H', press);
+        send('t', release);
+        send('h', release);
+        // An accent on its way to its letter, the key that opened the desk,
+        // and a V whose press the window took: here, and in Moscow.
+        for up in ['^', '´', '¨', '`', '\'', 'g', 'v', 'м'] {
+            send(up, release);
+        }
+        // By their numbers.
+        for up in ['—', '«', '\u{a0}', '“', '…'] {
+            send(up, release);
+        }
+        let typed: String = all(&mut e)
+            .iter()
+            .map(|ev| match ev {
+                Event::Key(k) if k.kind == press => types(k).unwrap(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(typed, "A2\"tH—«\u{a0}“…");
     }
 
     /// Everything that reaches the desk, until there's nothing left to come
