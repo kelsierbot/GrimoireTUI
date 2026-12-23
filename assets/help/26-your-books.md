@@ -70,6 +70,7 @@ Here's how it's split up:
 - **Parts** are headings that start with *Part*, *Book*, *Act* or *Volume* and a number, like *Part Two* or *Book the Third*. Headings one step above the chapters are parts too, whatever you called them. The new book keeps your word for them.
 - **Scenes** start at a scene break: `***`, `* * *`, `#`, `~` or an ornament on a line of its own, or a line drawn across the page. A heading one level below the chapters starts a titled scene.
 - *Italics* and **bold** come across. Underlined words come in as italics, which is what an underline means to an editor.
+- A letter or a poem in one of Word's quote styles comes in with `>` in front of each line, so it's still set in from both sides in the finished book.
 - **Comments** in a Word file turn into notes in the text, `%% like this %%`, right after the words they're about. You see them, your readers don't (see *Notes & TKs*).
 - **Suggested edits** in Word come in as if you'd said yes to all of them. Footnotes land under their paragraph. Pictures stay behind in the draft.
 - Anything before the first chapter, like a title page or a list of the chapters, is kept in **Notes**, so it doesn't turn into chapters.

@@ -1196,27 +1196,51 @@ pub(crate) enum Block<'a> {
     Para(&'a str),
     Heading(&'a str),
     Break,
-    Quote(&'a str),
+    /// Lines set in from the margins, one under the other: a letter, a poem.
+    /// An empty one is the gap between two verses.
+    Quote(Vec<&'a str>),
 }
 
 pub(crate) fn blocks(body: &str) -> Vec<Block<'_>> {
-    body.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .filter_map(|l| {
-            if is_scene_break(l) {
-                return Some(Block::Break);
+    let mut out: Vec<Block> = Vec::new();
+    // Whether an empty line stands above this one.
+    let mut gap = false;
+    for l in body.lines().map(str::trim) {
+        let block = if l.is_empty() {
+            gap = true;
+            continue;
+        } else if is_scene_break(l) {
+            Block::Break
+        } else if let Some((_, text)) = heading(l) {
+            if text.is_empty() {
+                continue;
             }
-            if let Some((_, text)) = heading(l) {
-                return (!text.is_empty()).then_some(Block::Heading(text));
+            Block::Heading(text)
+        } else if l.starts_with('>') {
+            let said = l.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+            let said = heading(said).map_or(said, |(_, text)| text);
+            match out.last_mut() {
+                _ if said.is_empty() => {
+                    gap = true;
+                    continue;
+                }
+                Some(Block::Quote(lines)) => {
+                    if gap {
+                        lines.push("");
+                    }
+                    lines.push(said);
+                    gap = false;
+                    continue;
+                }
+                _ => Block::Quote(vec![said]),
             }
-            if let Some(q) = l.strip_prefix('>') {
-                let q = q.trim_start();
-                return (!q.is_empty()).then_some(Block::Quote(q));
-            }
-            Some(Block::Para(l))
-        })
-        .collect()
+        } else {
+            Block::Para(l)
+        };
+        gap = false;
+        out.push(block);
+    }
+    out
 }
 
 pub(crate) fn xml_escape(s: &str) -> String {
@@ -1241,17 +1265,31 @@ pub(crate) fn xml_escape(s: &str) -> String {
 
 /// A scene's text with a blank line between its paragraphs. In a scene one
 /// line is one paragraph; Markdown needs a blank line to see that, and joins
-/// lines without one. Blank lines already there count as that one. A scene
-/// break inside it is the same `#` as the one between two scenes, and a
-/// heading stands below the one of its chapter.
+/// lines without one. The lines of a poem stay together: two spaces at the
+/// end of one say that the next is a line of its own. A scene break inside it
+/// is the same `#` as the one between two scenes, and a heading stands below
+/// the one of its chapter.
 fn md_paragraphs(s: &str) -> String {
-    s.lines()
-        .map(str::trim_end)
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| match heading(l) {
-            _ if is_scene_break(l) => "\\#".into(),
-            Some((_, text)) if !text.is_empty() => format!("### {text}"),
-            _ => l.to_string(),
+    let quoted = |lines: Vec<&str>| {
+        let mut out = String::new();
+        for (i, line) in lines.iter().enumerate() {
+            out.push_str(if line.is_empty() { ">" } else { "> " });
+            out.push_str(line);
+            out.push_str(match lines.get(i + 1) {
+                None => "",
+                Some(next) if line.is_empty() || next.is_empty() => "\n",
+                Some(_) => "  \n",
+            });
+        }
+        out
+    };
+    blocks(s)
+        .into_iter()
+        .map(|block| match block {
+            Block::Break => "\\#".into(),
+            Block::Heading(text) => format!("### {text}"),
+            Block::Para(text) => text.to_string(),
+            Block::Quote(lines) => quoted(lines),
         })
         .collect::<Vec<_>>()
         .join("\n\n")
@@ -1559,9 +1597,10 @@ fn docx_blocks(body: &str, front: bool, look: &Look, first: &mut bool, out: &mut
                 *first = true;
                 Para::new("SceneBreak", docx_text("#"))
             }
-            Block::Quote(t) => {
+            Block::Quote(lines) => {
                 *first = true;
-                Para::new("Quote", docx_runs(t, look))
+                out.extend(lines.iter().map(|t| Para::new("Quote", docx_runs(t, look))));
+                continue;
             }
         };
         out.push(para);
@@ -2013,8 +2052,19 @@ fn html_blocks(body: &str) -> String {
                 out.push_str("<p class=\"break\">* * *</p>\n");
                 first = true;
             }
-            Block::Quote(t) => {
-                let _ = writeln!(out, "<blockquote><p>{}</p></blockquote>", html_inline(t));
+            Block::Quote(lines) => {
+                out.push_str("<blockquote>\n");
+                let mut gap = false;
+                for t in lines {
+                    if t.is_empty() {
+                        gap = true;
+                        continue;
+                    }
+                    let class = if gap { " class=\"gap\"" } else { "" };
+                    let _ = writeln!(out, "<p{class}>{}</p>", html_inline(t));
+                    gap = false;
+                }
+                out.push_str("</blockquote>\n");
                 first = true;
             }
         }
@@ -2070,12 +2120,14 @@ p.first { text-indent: 0; }
 p.break { margin: 1.2em 0; text-align: center; text-indent: 0; letter-spacing: 0.3em; }
 blockquote { margin: 1em 2em; }
 blockquote p { text-indent: 0; }
+blockquote p.gap { margin-top: 1.4em; }
 .cover { margin: 0; padding: 0; text-align: center; }
 .cover img { max-width: 100%; max-height: 100%; height: 100%; }
 .titlepage { text-align: center; }
 .titlepage h1 { margin: 6em 0 1em; font-size: 2em; }
 .titlepage p.byline { font-size: 1.2em; text-indent: 0; }
 .front p, .back p { text-indent: 0; margin-bottom: 0.6em; }
+.front blockquote p, .back blockquote p { margin-bottom: 0; }
 .front h3, .back h3 { font-size: 1.5em; margin: 2em 0 1em; }
 .contents h1 { margin: 2em 0 1em; font-size: 1.5em; }
 .contents ol { list-style: none; padding: 0; margin: 0 auto; }
@@ -2753,11 +2805,178 @@ mod tests {
                 Block::Heading("A Heading"),
                 Block::Break,
                 Block::Break,
-                Block::Quote("quoted"),
+                Block::Quote(vec!["quoted"]),
                 Block::Para("Last."),
             ]
         );
         assert_eq!(blocks("#hashtag"), vec![Block::Para("#hashtag")]);
+    }
+
+    /// Two verses and what is around them, as a writer types them.
+    const POEM: &str = "She read it aloud.\n\n> The lamp is *low*,\n> the tide is high,\n\n\
+        > and no one comes\n> to ask me why.\n\nThen she folded it.\n> Burn this.\nShe did.\n";
+    const VERSES: [&str; 5] = [
+        "The lamp is low,",
+        "the tide is high,",
+        "",
+        "and no one comes",
+        "to ask me why.",
+    ];
+
+    #[test]
+    fn quoted_lines_that_stand_together_are_one_block() {
+        assert_eq!(
+            blocks(POEM),
+            vec![
+                Block::Para("She read it aloud."),
+                Block::Quote(vec![
+                    "The lamp is *low*,",
+                    "the tide is high,",
+                    "",
+                    "and no one comes",
+                    "to ask me why.",
+                ]),
+                Block::Para("Then she folded it."),
+                Block::Quote(vec!["Burn this."]),
+                Block::Para("She did."),
+            ]
+        );
+        // The sign alone is an empty line too, and there is no gap before the
+        // first line or after the last.
+        for text in [
+            "> a\n>\n> b",
+            "\n>\n> a\n \n>  \n\n>b\n>\n",
+            ">a\n\n\n> > b",
+        ] {
+            assert_eq!(
+                blocks(text),
+                vec![Block::Quote(vec!["a", "", "b"])],
+                "{text:?}"
+            );
+        }
+        assert_eq!(blocks(">\n\n>"), vec![]);
+        assert_eq!(
+            blocks("> a\n***\n> b\n# C\n> d"),
+            vec![
+                Block::Quote(vec!["a"]),
+                Block::Break,
+                Block::Quote(vec!["b"]),
+                Block::Heading("C"),
+                Block::Quote(vec!["d"]),
+            ],
+            "what stands between them parts them"
+        );
+        assert_eq!(
+            blocks("> ## Lost at Sea\n> The *Mary Gray*"),
+            vec![Block::Quote(vec!["Lost at Sea", "The *Mary Gray*"])],
+            "a heading in a cutting has no signs in print"
+        );
+    }
+
+    /// A poem in a scene keeps its lines and its verses in every format.
+    #[test]
+    fn a_poem_keeps_its_lines_and_its_verses() {
+        let d = flat_book("poem", &[("Chapter-One", POEM)]);
+        put(
+            &d,
+            "front-matter/01-Epigraph.md",
+            "---\ncompile: true\n---\n\n> Low lamp,\n> high tide.\n>\n> *Old song*\n",
+        );
+        let p = Project::load(&d).unwrap();
+        let b = book(&p, None, Scope::Whole).unwrap();
+
+        let md = markdown(&b);
+        assert!(
+            md.contains(
+                "She read it aloud.\n\n\
+                 > The lamp is *low*,  \n> the tide is high,\n>\n\
+                 > and no one comes  \n> to ask me why.\n\n\
+                 Then she folded it.\n\n> Burn this.\n\nShe did.\n"
+            ),
+            "{md}"
+        );
+
+        // The manuscript: the same lines in the same style, and an empty one
+        // between the verses.
+        let quoted = |paragraphs: Vec<(String, String)>, style: &str| -> Vec<Vec<String>> {
+            paragraphs
+                .split(|(s, _)| s != style)
+                .filter(|run| !run.is_empty())
+                .map(|run| run.iter().map(|(_, text)| text.clone()).collect())
+                .collect()
+        };
+        let (paragraphs, ..) = docx_of(&d, &all_options());
+        let song = ["Low lamp,", "high tide.", "", "Old song"];
+        let all = quoted(paragraphs, "Quote");
+        assert!(all.contains(&VERSES.map(String::from).to_vec()), "{all:?}");
+        assert!(all.contains(&vec!["Burn this.".to_string()]), "{all:?}");
+
+        // The paperback: no space between lines of one block.
+        let (files, fodt) = paperback_files(&p, None);
+        let part = |name: &str| {
+            let (_, bytes) = files.iter().find(|(n, _)| n == name).unwrap();
+            String::from_utf8(bytes.clone()).unwrap()
+        };
+        let all = quoted(docx_paragraphs(&part("word/document.xml")), "BookQuote");
+        assert!(all.contains(&VERSES.map(String::from).to_vec()), "{all:?}");
+        assert!(all.contains(&song.map(String::from).to_vec()), "{all:?}");
+        let styles = part("word/styles.xml");
+        let quote = styles.split("w:styleId=\"BookQuote\"").nth(1).unwrap();
+        let quote = quote.split("</w:style>").next().unwrap();
+        assert!(quote.contains("<w:contextualSpacing/>"), "{quote}");
+        let quote = fodt.split("style:name=\"BookQuote\"").nth(1).unwrap();
+        let quote = quote.split("</style:style>").next().unwrap();
+        assert!(
+            quote.contains("style:contextual-spacing=\"true\""),
+            "{quote}"
+        );
+        assert_eq!(
+            fodt.matches("\"BookQuote\"></text:p>").count(),
+            2,
+            "one line for each gap"
+        );
+
+        // The ebook: one block, one paragraph for each line.
+        let files = unzip_bytes(&epub(&b).unwrap());
+        let chapter: String = (files.iter())
+            .map(|(_, bytes)| String::from_utf8_lossy(bytes).to_string())
+            .find(|text| text.contains("She read it aloud."))
+            .unwrap();
+        let flat: String = chapter.lines().map(str::trim).collect();
+        assert!(
+            flat.contains(
+                "<blockquote><p>The lamp is <em>low</em>,</p><p>the tide is high,</p>\
+                 <p class=\"gap\">and no one comes</p><p>to ask me why.</p></blockquote>"
+            ),
+            "{flat}"
+        );
+        assert!(flat.contains("<blockquote><p>Burn this.</p></blockquote>"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// What comes out as a poem comes in as one: the manuscript, the
+    /// paperback and the Markdown.
+    #[test]
+    fn a_line_that_starts_with_spaces_is_no_box_of_code_in_markdown() {
+        let body = "\tShe ran.\n    She fell.\n\u{2003}She slept.\n    > Come home.";
+        assert_eq!(
+            md_paragraphs(body),
+            "She ran.\n\nShe fell.\n\nShe slept.\n\n> Come home."
+        );
+    }
+
+    #[test]
+    fn a_poem_comes_in_again_as_it_was() {
+        let d = flat_book("poem-again", &[("Chapter-One", POEM)]);
+        as_read(&d);
+        let same = blocks(POEM);
+        for (file, text) in brought_in_again(&d) {
+            let body = &text[text.find("She read").expect(&file)..];
+            let mut got = blocks(body);
+            got.truncate(same.len());
+            assert_eq!(got, same, "{file}:\n{text}");
+        }
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

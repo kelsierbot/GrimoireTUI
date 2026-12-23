@@ -421,12 +421,17 @@ fn scene_paras(body: &str, layout: &Layout, opening: bool, out: &mut Vec<Para>) 
                 out.push(Para::text(Style::Ornament, &layout.ornament));
                 first = true;
             }
-            Block::Quote(t) => {
-                out.push(Para::new(Style::Quote, spans(t, 0)));
+            Block::Quote(lines) => {
+                quoted(&lines, out);
                 first = true;
             }
         }
     }
+}
+
+/// The lines of a letter or a poem. An empty one is as high as the others.
+fn quoted(lines: &[&str], out: &mut Vec<Para>) {
+    out.extend(lines.iter().map(|t| Para::new(Style::Quote, spans(t, 0))));
 }
 
 /// A page of front or back matter, as the author wrote it.
@@ -436,7 +441,10 @@ fn matter_paras(body: &str, heading: Style, para: Style, out: &mut Vec<Para>) {
             Block::Para(t) => Para::new(para, spans(t, 0)),
             Block::Heading(t) => Para::new(heading, spans(t, 0)),
             Block::Break => Para::text(Style::Ornament, "*"),
-            Block::Quote(t) => Para::new(Style::Quote, spans(t, 0)),
+            Block::Quote(lines) => {
+                quoted(&lines, out);
+                continue;
+            }
         });
     }
 }
@@ -587,6 +595,8 @@ struct Look {
     margin_lr: f64,
     before: f64,
     after: f64,
+    /// No space before or after it next to a line of the same style.
+    together: bool,
     size: f64,
     /// Exact line height.
     line: f64,
@@ -607,6 +617,7 @@ fn look(style: Style, l: &Layout) -> Look {
         margin_lr: 0.0,
         before: 0.0,
         after: 0.0,
+        together: false,
         size,
         line: lead,
         italic: false,
@@ -677,6 +688,7 @@ fn look(style: Style, l: &Layout) -> Look {
             line: size * 0.95 * 1.3,
             before: lead / 2.0,
             after: lead / 2.0,
+            together: true,
             ..base
         },
         Style::BookTitle => centred(Look {
@@ -860,12 +872,17 @@ fn docx_styles(layout: &Layout, lang: &str) -> String {
         let _ = write!(
             ppr,
             "<w:spacing w:before=\"{}\" w:after=\"{}\" w:line=\"{}\" w:lineRule=\"exact\"/>\
-             <w:ind w:left=\"{3}\" w:right=\"{3}\" w:firstLine=\"{4}\"/><w:jc w:val=\"{5}\"/>",
+             <w:ind w:left=\"{3}\" w:right=\"{3}\" w:firstLine=\"{4}\"/>{5}<w:jc w:val=\"{6}\"/>",
             tw(k.before),
             tw(k.after),
             tw(k.line),
             tw(k.margin_lr),
             tw(k.indent),
+            if k.together {
+                "<w:contextualSpacing/>"
+            } else {
+                ""
+            },
             match k.align {
                 "center" => "center",
                 "left" => "left",
@@ -1174,6 +1191,9 @@ fn fodt(b: &Book, pr: &Print, sections: &[Section], pages: usize) -> String {
         }
         if k.align == "justify" {
             para.push_str(" fo:text-align-last=\"start\"");
+        }
+        if k.together {
+            para.push_str(" style:contextual-spacing=\"true\"");
         }
         let mut text = format!("fo:font-size=\"{}\"", pt(k.size));
         if k.italic {
