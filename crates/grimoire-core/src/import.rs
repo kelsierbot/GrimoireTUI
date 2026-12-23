@@ -4,6 +4,7 @@
 //! lands in a scene, and the scene files are ordinary Markdown.
 
 use crate::project::{Shape, ShapeChapter, ShapePart, ShapeScene};
+use crate::prose::is_scene_break;
 use anyhow::{Context, Result, bail};
 use std::io::Read;
 use std::path::Path;
@@ -242,18 +243,6 @@ fn split_frontmatter(text: &str) -> (Option<String>, &str) {
     (front.and_then(|f| crate::front::get(f, "title")), body)
 }
 
-fn is_break(line: &str) -> bool {
-    // Markdown exports escape a lone `#` or `*` as `\#`, `\*`.
-    let unescaped = line.replace('\\', "");
-    let t = unescaped.trim();
-    !t.is_empty()
-        && t.chars().count() <= 12
-        && t.chars()
-            .all(|c| matches!(c, '*' | '#' | '~' | '§' | '⁂' | '•' | '·' | '-' | '—' | '=' | ' '))
-        // A lone dash could be the start of a list; three of anything is a break.
-        && (t.chars().filter(|c| *c != ' ').count() >= 3 || matches!(t, "#" | "§" | "⁂" | "~" | "*"))
-}
-
 /// Paragraphs of Markdown or plain text: blank lines between them, headings
 /// marked with `#` (Markdown only; in plain text a `#` line is a break).
 ///
@@ -282,7 +271,7 @@ fn text_blocks(text: &str, markdown: bool) -> Vec<Block> {
             flush(&mut para, &mut out);
             continue;
         }
-        if is_break(t) {
+        if is_scene_break(t) {
             flush(&mut para, &mut out);
             out.push(Block::Break);
             continue;
@@ -862,7 +851,7 @@ fn docx_blocks(path: &Path) -> Result<Vec<Block>> {
             out.push(match style {
                 Some(0) => Block::Title(plain()),
                 Some(level) => Block::Heading(level, plain()),
-                None if is_break(&text) => Block::Break,
+                None if is_scene_break(&text) => Block::Break,
                 None => Block::Para(text),
             });
         }

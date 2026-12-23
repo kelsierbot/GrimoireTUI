@@ -281,7 +281,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `u` *(in the Trash)* | restore the selected item and show its destination. A top-level item gets its old folder back if needed. A single scene from a deleted chapter goes to the top of its section if its old folder is gone |
 | `i` *(in the tree)* | details: a scene's status, POV, synopsis and word target, and whether it goes in exports; on a note, the other names it's known by (*Esc › Outline › Scene details…* too) |
 | `Ctrl-Z` `Ctrl-Y` *(in the tree and on the corkboard)* | undo · redo a delete, rename, move, new item or changed details: a delete comes back from the trash to where it was |
-| `Alt-↑` `Alt-↓` · `K` `J` | move what's selected up or down: a scene or folder crosses chapters and parts at the ends, a section changes places with its neighbour; dragging a row in the tree does the same |
+| `Alt-↑` `Alt-↓` · `K` `J` | move what's selected up or down: a scene or folder crosses chapters and parts at the ends, a section changes places with its neighbour. With the mouse, drag a row and it lands where you drop it |
 | `H` | the scene's history: every kept version, what changed, restore any |
 | `b` | the corkboard |
 | `/` | find in the whole book |

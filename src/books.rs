@@ -130,31 +130,111 @@ pub fn tally(d: &grimoire_core::import::Draft) -> String {
 
 /// What was typed for a book's folder, as a path: `~/…` and `/…` are taken
 /// as they are, and a plain name goes in the books folder, `home`, where
-/// every book started by name is kept.
+/// every book started by name is kept. A file dropped on the window comes in
+/// the terminal's own writing: see [`as_dropped`].
 pub fn typed_path(books_home: &Path, typed: &str) -> Option<PathBuf> {
-    // A file dragged into the terminal arrives quoted, or with its spaces
-    // escaped.
-    let typed = typed.trim().trim_matches(['\'', '"']);
-    let unescaped = if cfg!(windows) {
-        typed.to_string()
-    } else {
-        typed.replace("\\ ", " ")
+    let place = |words: &str| {
+        if words == "~" {
+            return home();
+        }
+        let below = words.strip_prefix("~/");
+        #[cfg(windows)]
+        let below = below.or_else(|| words.strip_prefix("~\\"));
+        // A whole path takes the place of the books folder.
+        below.map_or_else(|| books_home.join(words), |rest| home().join(rest))
     };
-    let typed = unescaped.as_str();
+    let typed = typed.trim();
     if typed.is_empty() {
         return None;
     }
-    if typed == "~" {
-        return Some(home());
+    // What is there under exactly these words is what was meant: a name can
+    // have quotes and backslashes of its own.
+    let just_so = place(typed);
+    if just_so.exists() {
+        return Some(just_so);
     }
-    if let Some(rest) = typed.strip_prefix("~/") {
-        return Some(home().join(rest));
+    match as_dropped(typed) {
+        Some(words) if words.trim().is_empty() => None,
+        Some(words) => Some(place(&words)),
+        None => Some(just_so),
     }
-    let p = PathBuf::from(typed);
-    if p.is_absolute() {
-        return Some(p);
+}
+
+/// The path in what a terminal writes when a file is dropped on it: in
+/// quotes, with a backslash before each odd sign, or as a `file://` address,
+/// each as the terminal likes. None when it's none of these, so the words are
+/// a name somebody typed.
+fn as_dropped(typed: &str) -> Option<String> {
+    if let Some(address) = typed.strip_prefix("file:/") {
+        return from_address(address);
     }
-    Some(books_home.join(typed))
+    if cfg!(windows) {
+        let inside = |q: char| typed.strip_prefix(q)?.strip_suffix(q);
+        return inside('"').or_else(|| inside('\'')).map(str::to_string);
+    }
+    let mut out = String::new();
+    let mut chars = typed.chars();
+    if !typed.starts_with(['\'', '"']) {
+        // A backslash before a letter is one of the name's own.
+        while let Some(c) = chars.next() {
+            match chars.clone().next() {
+                Some(next) if c == '\\' && !next.is_alphanumeric() => {
+                    out.push(next);
+                    chars.next();
+                }
+                _ => out.push(c),
+            }
+        }
+        return Some(out);
+    }
+    // In quotes from the first sign to the last, or they are the name's own:
+    // 'Tis the Season. A quote in the name is written '\'' or '"'"'.
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => loop {
+                match chars.next()? {
+                    '\'' => break,
+                    c => out.push(c),
+                }
+            },
+            '"' => loop {
+                match chars.next()? {
+                    '"' => break,
+                    '\\' if chars.clone().next().is_some_and(|n| "\"\\$`".contains(n)) => {
+                        out.extend(chars.next());
+                    }
+                    c => out.push(c),
+                }
+            },
+            '\\' => out.push(chars.next()?),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// The path in a `file://` address, given from its second slash on: every
+/// `%20` is a space again.
+fn from_address(rest: &str) -> Option<String> {
+    let path = match rest.strip_prefix('/') {
+        // `file://` and the computer's name, mostly none, before the path.
+        Some(with_host) => &with_host[with_host.find('/')?..],
+        None => return from_address(&format!("//{rest}")),
+    };
+    let mut bytes = Vec::new();
+    let mut left = path.as_bytes();
+    while let [b, more @ ..] = left {
+        let sign = (*b == b'%')
+            .then(|| std::str::from_utf8(more.get(..2)?).ok())
+            .flatten()
+            .and_then(|two| u8::from_str_radix(two, 16).ok());
+        bytes.push(sign.unwrap_or(*b));
+        left = if sign.is_some() { &more[2..] } else { more };
+    }
+    let path = String::from_utf8(bytes).ok()?;
+    // `/C:/Books` is `C:/Books`.
+    let drive = cfg!(windows) && path.as_bytes().get(2) == Some(&b':');
+    Some(if drive { path[1..].to_string() } else { path })
 }
 
 #[cfg(test)]
@@ -241,6 +321,96 @@ mod tests {
                 typed_path(open, "/drafts/My\\ Novel.docx"),
                 Some(PathBuf::from("/drafts/My Novel.docx"))
             );
+        }
+    }
+
+    /// The ways a terminal writes the file that was dropped on it.
+    fn dropped(file: &Path) -> Vec<String> {
+        let path = file.to_str().unwrap().to_string();
+        let forward = path.replace(std::path::MAIN_SEPARATOR, "/");
+        let url: String = forward
+            .bytes()
+            .map(|b| match b {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'.' | b'-' | b'_' | b':' => {
+                    char::from(b).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        let slash = if cfg!(windows) { "/" } else { "" };
+        let mut ways = vec![path.clone(), format!("file://{slash}{url}")];
+        if cfg!(windows) {
+            ways.push(format!("\"{path}\""));
+        } else {
+            ways.push(format!("'{}'", path.replace('\'', "'\\''")));
+            ways.push(
+                path.chars()
+                    .map(|c| match c {
+                        '/' | '.' | '-' | '_' => c.to_string(),
+                        c if c.is_alphanumeric() => c.to_string(),
+                        c => format!("\\{c}"),
+                    })
+                    .collect(),
+            );
+            if !path.contains(['"', '$', '`', '\\']) {
+                ways.push(format!("\"{path}\""));
+            }
+        }
+        ways
+    }
+
+    #[test]
+    fn a_file_dropped_on_the_window_is_found_whatever_its_name() {
+        let dir = std::env::temp_dir().join(format!("grimoire-dropped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut names = vec![
+            "Plain.docx",
+            "My Novel.docx",
+            "It's Raining.docx",
+            "'Tis the Season.docx",
+            "Night (second draft) & notes [v2].docx",
+            "100% #1, really!.docx",
+            "Été à Paris.docx",
+        ];
+        if !cfg!(windows) {
+            names.extend(["He said \"no\" to $5.docx", "AC\\DC.docx", "The Boys'"]);
+        }
+        for name in names {
+            let file = dir.join(name);
+            std::fs::write(&file, "x").unwrap();
+            for way in dropped(&file) {
+                for typed in [way.clone(), format!("{way} "), format!(" {way}")] {
+                    assert_eq!(
+                        typed_path(Path::new("/books"), &typed).as_deref(),
+                        Some(&*file),
+                        "typed as {typed}"
+                    );
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_typed_by_hand_keeps_its_marks() {
+        let home = Path::new("/books");
+        for name in [
+            "'Tis the Season",
+            "The Boys'",
+            "Finch's \"Last\" Stand",
+            "A Winter's Tale",
+            "100% Wool",
+        ] {
+            assert_eq!(typed_path(home, name), Some(home.join(name)), "{name}");
+        }
+        // Quotes around the whole of it are only quotes.
+        assert_eq!(
+            typed_path(home, "\"The Long Night\""),
+            Some(home.join("The Long Night"))
+        );
+        if !cfg!(windows) {
+            assert_eq!(typed_path(home, "AC\\DC"), Some(home.join("AC\\DC")));
         }
     }
 }

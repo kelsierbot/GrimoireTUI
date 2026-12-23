@@ -6,7 +6,7 @@
 //! "Ashen" from "Ashen Reach", which is an ordinary word). Nothing is stored:
 //! the index is rebuilt from the files whenever the tree is read.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::project::{Area, Kind, Project};
 use crate::search;
@@ -183,6 +183,27 @@ pub fn link_at_root(
         }
     }
     None
+}
+
+/// What a reader sees of a link to `target` that says no words of its own:
+/// the title of the note, when the writer pointed at a file.
+pub fn link_name(p: &Project, target: &str) -> String {
+    let path = target.contains('/');
+    let mut there = p.nodes.iter().filter(|n| {
+        n.kind == Kind::Scene
+            && if path {
+                n.path
+                    .strip_prefix(&p.root)
+                    .is_ok_and(|at| at.with_extension("") == Path::new(target))
+            } else {
+                n.path.file_stem().is_some_and(|stem| stem == target)
+            }
+    });
+    match there.next() {
+        Some(n) => n.title.clone(),
+        None if path => crate::titles::of_file(Path::new(target)),
+        None => target.to_string(),
+    }
 }
 
 pub(crate) fn matches_link(entry: &Entry, target: &str) -> bool {
