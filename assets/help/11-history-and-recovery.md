@@ -13,8 +13,7 @@ If the power goes out in the middle of a save, open the book again. Words that d
 Every scene keeps dated copies of itself as you work: at most one every five minutes, plus how it was before today's first change and before anything drastic (a replace across the book, restoring an old version).
 
 - `H` in the outline (or *Scene history* in `Ctrl-K`) shows the scene's history, newest first. `↑` `↓` or a click choose a version, and the page beside it shows what's different: words that are **gone since** are struck through, words that are **new since** are underlined.
-- `PgUp` `PgDn`, or the wheel, read on in a long one.
-- `PgUp` `PgDn` or `Space` scroll the differences.
+- `PgUp` `PgDn`, `Space` or the wheel read on in a long one.
 - `Enter` brings that version back. The words you have now go into the history first, so nothing is lost if you change your mind.
 
 The copies live in `.grimoire/history/`, as plain Markdown.
@@ -41,8 +40,8 @@ On a phone, a local draft keeps your latest typing. The editor saves before swit
 
 If another writer saves during the final file change, their version stays beside the scene as a conflict copy. Both drafts survive. That goes for a network drive or a USB stick too.
 
-Restore brings back the title, export setting and text together. Undo returns all three. If the desk cannot keep the first history copy, it holds your edits and tells you how to retry.
+Restore brings back the title, export setting and text together. Undo returns all three. Restoring an old version, and replacing across the book, only start once every scene they change is safe in its history. If that can't be done, nothing changes and the desk says why.
 
 If the desk closes after a terminal error or a crash, the terminal message tells you whether it kept every unsaved draft in recovery.
 
-If a later history copy fails, the scene save waits too. Retry Save after storage is available. Two desks that keep versions in the same second get separate history entries.
+Ordinary saves never wait for the history. If a version can't be kept (a full disk, a folder Grimoire may not write in), your words are saved all the same, and the desk tells you once that there's no going back to earlier versions just now. It keeps trying, and the text from before today's first change goes in as soon as there's room. Two desks that keep versions in the same second get separate history entries.
