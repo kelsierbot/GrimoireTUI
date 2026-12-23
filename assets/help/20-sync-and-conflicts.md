@@ -12,11 +12,13 @@ While there are any, the bottom row says `⚠ 1 conflict`. Click it to look at t
 
 ## Settling a conflict
 
-*Settle conflicts…* (menu or `Ctrl-K`) lists every copy. Choose one and it opens beside its scene, with how much longer or shorter it is. Then:
+*Settle conflicts…* (menu or `Ctrl-K`) lists every copy, with how much longer or shorter it is than its scene. Choose one, and it opens beside the scene so you can read both. Then pick a way with `↑` `↓` and `Enter`, click it, or press its number:
 
-- `1` **take the copy**: the scene's own words go into its history first;
-- `2` **keep the scene**: the copy goes to the Trash;
-- `3` **keep both**: the copy becomes a scene of its own, right after the original.
+- `1` **Take the copy**: its words go into the scene. The scene's own words are kept in its history.
+- `2` **Keep the scene as it is**: the copy goes to the Trash.
+- `3` **Keep both**: the copy becomes a scene of its own, right after the other one.
+
+If the scene is gone and only the copy is left, you can **Make it the scene**, under the name the scene had, or **Send it to the Trash**.
 
 One `Ctrl-Z` takes it back. Nothing is ever deleted.
 

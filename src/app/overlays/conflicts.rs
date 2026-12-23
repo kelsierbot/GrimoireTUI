@@ -3,10 +3,32 @@
 //! or keep both. Nothing is deleted; every choice undoes with Ctrl-Z.
 
 use super::*;
+use crate::app::click::Hit;
 use grimoire_core::project::Settle;
 
-/// The three ways to settle one, in the order they're offered.
+/// The ways to settle one, in the order they're offered. Where the scene
+/// itself is gone there's no both to keep.
 const CHOICES: [Settle; 3] = [Settle::TakeCopy, Settle::KeepOriginal, Settle::KeepBoth];
+
+fn ways(app: &App, copy: &Path) -> &'static [Settle] {
+    let here = |i: usize| app.project.nodes[i].path == copy;
+    let copy = (0..app.project.nodes.len()).find(|&i| here(i));
+    match copy.and_then(|i| app.original_of(i)) {
+        Some(_) => &CHOICES,
+        None => &CHOICES[..2],
+    }
+}
+
+/// Whose copy it is: "Dropbox copy".
+fn label_of(app: &App, copy: usize) -> &str {
+    let of = app.project.nodes[copy].copy_of.as_ref();
+    of.map_or("copy", |c| c.source.label())
+}
+
+/// What its scene is called, or the copy itself where that's gone.
+fn title_of(app: &App, copy: usize) -> &str {
+    &app.project.nodes[app.original_of(copy).unwrap_or(copy)].title
+}
 
 impl App {
     /// Every conflict copy in the book (the trash's don't count).
@@ -83,6 +105,10 @@ impl App {
     }
 
     pub(super) fn on_settle_key(&mut self, key: Key) {
+        let ways = match &self.overlay {
+            Overlay::Settle { copy, .. } => ways(self, copy),
+            _ => return,
+        };
         let Overlay::Settle {
             copy,
             sel,
@@ -92,7 +118,7 @@ impl App {
         else {
             return;
         };
-        if list_nav(key, sel, CHOICES.len(), RING) {
+        if list_nav(key, sel, ways.len(), RING) {
             return;
         }
         let pick = match key {
@@ -103,7 +129,9 @@ impl App {
         let copy = copy.clone();
         if let Some(i) = pick {
             let seen = (*original_seen, *copy_seen);
-            self.settle_copy(copy, CHOICES[i], seen);
+            if let Some(&how) = ways.get(i) {
+                self.settle_copy(copy, how, seen);
+            }
             return;
         }
         if key == Key::Esc {
@@ -134,16 +162,9 @@ impl App {
             self.msg = "that copy isn't there any more".into();
             return;
         };
-        let label = self.project.nodes[ci]
-            .copy_of
-            .as_ref()
-            .map_or("copy", |c| c.source.label())
-            .to_string();
-        let original = self.original_of(ci);
-        let title = original.map_or_else(
-            || self.project.nodes[ci].title.clone(),
-            |o| self.project.nodes[o].title.clone(),
-        );
+        let label = label_of(self, ci).to_string();
+        let title = title_of(self, ci).to_string();
+        let gone = self.original_of(ci).is_none();
         let seen = displayed.0;
         let Some(of) = &self.project.nodes[ci].copy_of else {
             self.overlay = Overlay::None;
@@ -177,20 +198,28 @@ impl App {
         self.follow_many(&done.moves);
         let m = self.mod_label();
         let (what, said) = match how {
+            Settle::TakeCopy if gone => (
+                format!("put the {label} of {title} in its place"),
+                format!("the {label} is the scene now · {m}Z undoes it"),
+            ),
+            Settle::KeepOriginal if gone => (
+                format!("send the {label} of {title} to the Trash"),
+                format!("the {label} is in the Trash · {m}Z undoes it"),
+            ),
             Settle::TakeCopy => (
                 format!("take the {label} of {title}"),
                 format!(
-                    "{title} has the {label}'s words now, and its own are in its history (H) · {m}Z undoes"
+                    "{title} has the {label}'s words now, and its own are in its history (H) · {m}Z undoes it"
                 ),
             ),
             Settle::KeepOriginal => (
                 format!("keep {title} over its {label}"),
-                format!("kept {title} as it was · the {label} is in the trash · {m}Z undoes"),
+                format!("kept {title} as it was · the {label} is in the Trash · {m}Z undoes it"),
             ),
             Settle::KeepBoth => (
                 format!("keep both versions of {title}"),
                 format!(
-                    "kept both · the {label} is a scene of its own, right after it · {m}Z undoes"
+                    "kept both · the {label} is a scene of its own, right after it · {m}Z undoes it"
                 ),
             ),
         };
@@ -221,15 +250,16 @@ impl App {
 
 /// How much longer or shorter the copy is than its scene, in words.
 fn difference(app: &App, copy: usize) -> String {
-    let theirs = app.project.nodes[copy].words() as i64;
     let Some(orig) = app.original_of(copy) else {
         return "its scene is gone".into();
     };
-    let ours = app.project.nodes[orig].words() as i64;
-    match theirs - ours {
-        0 => "same length".into(),
-        d if d > 0 => format!("{d} word{} longer", if d == 1 { "" } else { "s" }),
-        d => format!("{} word{} shorter", -d, if d == -1 { "" } else { "s" }),
+    let words = |i: usize| app.project.nodes[i].words();
+    let (theirs, ours) = (words(copy), words(orig));
+    let by = count(theirs.abs_diff(ours), "word");
+    match theirs.cmp(&ours) {
+        std::cmp::Ordering::Equal => "same length".into(),
+        std::cmp::Ordering::Greater => format!("{by} longer"),
+        std::cmp::Ordering::Less => format!("{by} shorter"),
     }
 }
 
@@ -245,63 +275,32 @@ pub(super) fn draw_conflicts(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         return;
     };
     let list = app.conflicts();
-    let rows = list
-        .len()
-        .min(area.height.saturating_sub(10) as usize)
-        .max(1);
-    let box_area = centred(area, 78, rows as u16 + 8);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("SETTLE CONFLICTS", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let iw = inner.width as usize;
-
-    let mut lines = vec![
-        Line::from(Span::styled(
-            " Two devices wrote the same scene. Each copy below is the version",
-            Style::default().fg(t.text),
-        )),
-        Line::from(Span::styled(
-            " that lost. Nothing is gone until you choose, and never after.",
-            Style::default().fg(t.dim),
-        )),
-        Line::from(""),
-    ];
-    let start = (*sel + 1).saturating_sub(rows);
-    for (k, &i) in list.iter().enumerate().skip(start).take(rows) {
-        let on = k == *sel;
-        let title = app.original_of(i).map_or_else(
-            || app.project.nodes[i].title.clone(),
-            |o| app.project.nodes[o].title.clone(),
-        );
-        let label = app.project.nodes[i]
-            .copy_of
-            .as_ref()
-            .map_or("copy", |c| c.source.label());
-        let detail = format!("{} · {}", modified(app, i), difference(app, i));
-        let left = format!(" {} {title} · {label}", if on { "▸" } else { " " });
-        let room = iw.saturating_sub(left.chars().count() + 2);
-        lines.push(
-            Line::from(vec![
-                Span::styled(
-                    left,
-                    Style::default().fg(if on { t.accent } else { t.text }),
-                ),
-                Span::styled(
-                    format!("  {}", truncate(&detail, room)),
-                    Style::default().fg(t.dim),
-                ),
-            ])
-            .style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            }),
-        );
+    let body = kit::Sheet {
+        title: "SETTLE CONFLICTS",
+        says: "Two devices wrote in the same scene, so there are two versions of it. Both are safe: nothing goes away until you choose, and you can undo it after.",
+        foot: "↑↓ choose   Enter see both   Esc close",
+        width: 84,
+        rows: list.len().clamp(1, 14) as u16,
     }
-    lines.push(Line::from(""));
-    lines.push(hint_line(" ↑↓ choose   ↵ see both   esc close", t));
-    f.render_widget(Paragraph::new(lines), inner);
+    .open(f, app, area, t);
+    if list.is_empty() {
+        kit::nothing(f, body, "All settled.", t);
+        return;
+    }
+    kit::list(
+        f,
+        app,
+        body,
+        (*sel, list.len()),
+        Hit::Row,
+        t,
+        |k, on, room| {
+            let i = list[k];
+            let name = format!("{} · {}", title_of(app, i), label_of(app, i));
+            let about = format!("{} · {}", modified(app, i), difference(app, i));
+            kit::row(on, &name, &about, room, t)
+        },
+    );
 }
 
 pub(super) fn draw_settle(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
@@ -311,85 +310,70 @@ pub(super) fn draw_settle(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Some(ci) = app.project.nodes.iter().position(|n| &n.path == copy) else {
         return;
     };
-    let label = app.project.nodes[ci]
-        .copy_of
-        .as_ref()
-        .map_or("copy", |c| c.source.label());
-    let title = app.original_of(ci).map_or_else(
-        || app.project.nodes[ci].title.clone(),
-        |o| app.project.nodes[o].title.clone(),
-    );
-    // Low on the screen, so both versions stay readable above it.
-    let w = area.width.saturating_sub(4).min(84);
-    let h = 11u16.min(area.height);
-    let box_area = Rect::new(
-        area.x + (area.width.saturating_sub(w)) / 2,
-        area.bottom().saturating_sub(h + 1),
-        w,
-        h,
-    );
-    f.render_widget(Clear, box_area);
-    let block = pane_block("SETTLE", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let iw = inner.width as usize;
+    let label = label_of(app, ci);
+    let here = app.original_of(ci).is_some();
     let side = app.beside.as_ref().is_some_and(|b| &b.path == copy);
-    let intro = if side {
-        format!(
-            " {title} on the left, the {label} on the right ({}).",
-            difference(app, ci)
-        )
-    } else {
-        format!(" The {label} of {title} ({}).", difference(app, ci))
+    let by = difference(app, ci);
+    let says = match (here, side) {
+        (true, true) => format!("Your scene is on the left, the {label} on the right ({by})."),
+        (true, false) => format!("There's a {label} of this scene ({by})."),
+        (false, _) => {
+            format!("This is the {label}. The scene it was a copy of isn't in the book any more.")
+        }
     };
-    let choices = [
-        (
-            format!("Take the {label}"),
-            "the scene's own words go to its history",
-        ),
-        (
-            "Keep the scene as it is".to_string(),
-            "the copy goes to the trash",
-        ),
-        (
-            "Keep both".to_string(),
-            "the copy becomes a scene of its own, right after it",
-        ),
-    ];
-    let mut lines = vec![
-        Line::from(Span::styled(
-            truncate(&intro, iw),
-            Style::default().fg(t.text),
-        )),
-        Line::from(""),
-    ];
-    for (k, (what, why)) in choices.iter().enumerate() {
-        let on = k == *sel;
-        let lead = format!(" {} {}  {what}", if on { "▸" } else { " " }, k + 1);
-        let room = iw.saturating_sub(lead.chars().count() + 3);
-        lines.push(
-            Line::from(vec![
-                Span::styled(
-                    lead,
-                    Style::default().fg(if on { t.accent } else { t.text }),
-                ),
-                Span::styled(
-                    format!(" · {}", truncate(why, room)),
-                    Style::default().fg(t.dim),
-                ),
-            ])
-            .style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            }),
-        );
+    let take = format!("Take the {label}");
+    let way = |key, name, about| kit::Choice {
+        name,
+        key: Some(key),
+        about,
+    };
+    let ways = if here {
+        vec![
+            way(
+                '1',
+                &take,
+                "Its words become the scene. The scene's own words go into its history.",
+            ),
+            way(
+                '2',
+                "Keep the scene as it is",
+                "The copy goes to the Trash.",
+            ),
+            way(
+                '3',
+                "Keep both",
+                "The copy becomes a scene of its own, right after this one.",
+            ),
+        ]
+    } else {
+        vec![
+            way(
+                '1',
+                "Make it the scene",
+                "It takes the place and the name of the one that's gone.",
+            ),
+            way(
+                '2',
+                "Send it to the Trash",
+                "You can still read it there, or bring it back.",
+            ),
+        ]
+    };
+    // Low on the screen, so both versions stay readable above it.
+    let w = area.width.saturating_sub(4).min(84) - kit::EDGES.min(area.width.saturating_sub(4));
+    let page = Rect::new(
+        area.x + (area.width - w) / 2,
+        area.y,
+        w,
+        area.height.saturating_sub(1),
+    );
+    let body = kit::Sheet {
+        title: &format!("SETTLE · {}", title_of(app, ci).to_uppercase()),
+        says: &says,
+        foot: "↑↓ choose   Enter do it   Esc back",
+        rows: kit::choices_rows(&ways, w),
+        ..Default::default()
     }
-    lines.push(Line::from(""));
-    let m = app.mod_label();
-    lines.push(hint_line(
-        &format!(" ↑↓ choose   ↵ do it   esc back   {m}Z undoes it after"),
-        t,
-    ));
-    f.render_widget(Paragraph::new(lines), inner);
+    .open_low(f, app, area, page, t);
+    kit::choices(f, app, body, *sel, &ways, t);
 }

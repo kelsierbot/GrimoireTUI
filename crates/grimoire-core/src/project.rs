@@ -2446,6 +2446,45 @@ pub fn restore_with_note(root: &Path, trashed: &Path) -> Result<(PathBuf, Option
     Ok((target, note))
 }
 
+/// Put a scene or note that isn't in the book any more back into it, as a
+/// new file that says `text`: in its old folder, or the nearest one above it
+/// that's still there, and under its old name, numbered if that name has been
+/// taken since. Never over a file. `rel` is where it was, from the book's
+/// folder. Returns where it went.
+pub fn bring_back(root: &Path, rel: &Path, text: &str) -> Result<PathBuf> {
+    if !is_here(root) {
+        bail!(AWAY);
+    }
+    let dir = rel
+        .ancestors()
+        .skip(1)
+        .filter(|d| !d.as_os_str().is_empty())
+        .map(|d| root.join(d))
+        .find(|d| d.is_dir())
+        .unwrap_or_else(|| root.join("manuscript"));
+    fs::create_dir_all(&dir).with_context(|| format!("making {} again", dir.display()))?;
+    let stem = rel
+        .file_stem()
+        .context("it has no name to go by")?
+        .to_string_lossy();
+    for n in 1..1000 {
+        let file = match n {
+            1 => format!("{stem}.md"),
+            n => format!("{stem}-{n}.md"),
+        };
+        let path = dir.join(&file);
+        if path.symlink_metadata().is_ok() || crate::names::clash(&dir, &file, None).is_some() {
+            continue;
+        }
+        // Somebody else's file may turn up under the name at this very
+        // moment; then it's the next name's turn.
+        if matches!(sync::save_guarded(&path, text, None)?, SaveOutcome::Written) {
+            return Ok(path);
+        }
+    }
+    bail!("there are too many files called {stem} already")
+}
+
 /// Remove something for good. Only ever reached for what is already in the
 /// trash — everywhere else, deleting moves things there instead.
 pub fn destroy(path: &Path) -> Result<()> {
@@ -2852,6 +2891,16 @@ pub fn settle_compared(
         Settle::KeepOriginal => {
             let to = trash(root, copy)?;
             out.moves.push((copy.to_path_buf(), to));
+        }
+        // The scene is gone: the copy takes its place, and its name.
+        Settle::TakeCopy if original.symlink_metadata().is_err() => {
+            anyhow::ensure!(
+                Fingerprint::read(copy) == copy_seen,
+                "the copy changed. Compare it again"
+            );
+            crate::atomic::publish_new(copy, &original)
+                .with_context(|| format!("putting it in the place of {}", original.display()))?;
+            out.moves.push((copy.to_path_buf(), original.clone()));
         }
         Settle::TakeCopy => {
             let theirs =

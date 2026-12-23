@@ -54,7 +54,7 @@ pub(crate) fn of(path: &Path) -> String {
 
 /// The title a scene's or a note's file name says, for one that has no title
 /// inside.
-pub(crate) fn of_file(path: &Path) -> String {
+pub fn of_file(path: &Path) -> String {
     let name = name_of(path);
     from_name(name.strip_suffix(".md").unwrap_or(&name))
 }

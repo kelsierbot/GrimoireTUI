@@ -1,17 +1,34 @@
 # Writing sessions
 
-Writing sessions keep a snapshot of the book each time you sit down to write, labelled like a diary: *Tuesday evening · Act Two · 1,240 words*, so you can see what changed in any sitting. It needs Git installed.
+Grimoire can keep how the whole book stood each time you stop writing. Each one is named like a line in a diary: *Tuesday evening · Act Two · 1,240 words*. So you can look back at any evening, see what you wrote and what you cut, and bring a scene back the way it was.
+
+It needs Git, a free program that many computers have already. If yours doesn't, Grimoire says so and tells you where to get it.
 
 ## Turning it on
 
-*Writing sessions* in `Ctrl-K` offers to turn it on for this book (`y`). From then on, each session is kept when you quit, or straight away with *Save this session now*.
+Choose *Writing sessions* in the menu or in `Ctrl-K`, and press `Enter` to turn it on for this book. From then on each session is kept when you close the book, or straight away with *Save this session now*.
 
 ## Looking back
 
 *Writing sessions* lists every session, newest first.
 
-- `Enter` (or `→`) shows the scenes that session changed; `Enter` on one shows the words that changed.
-- `←` or `Esc` goes back; `s` saves a session now; `Esc` closes.
+- `Enter` or `→` shows the scenes and notes you worked on in that session, with the words you added or cut in each.
+- `Enter` on one of them shows its text: what you cut is struck through, what you wrote is underlined. `↑` `↓`, `PgUp` and `PgDn` read on, `Home` and `End` go to its first and last line.
+- `←` or `Esc` goes back a step.
+- `s`, in the list, keeps the session you're in now.
+
+The mouse does all of it too: click a row to pick it, and again to open it.
+
+## Bringing a scene back
+
+Open a session, open a scene in it, and look at what changed.
+
+- `Enter` brings the scene back the way it was at the end of that session.
+- `b` brings it back the way it was before it.
+
+The words you have now aren't lost. They go into the scene's history first, and `Ctrl-Z` takes the whole thing back.
+
+It doesn't matter if you've renamed or moved the scene since then: Grimoire finds it. And if the scene isn't in the book any more, it comes back as a scene, in the folder it was in.
 
 ## Where it's kept
 

@@ -468,3 +468,57 @@ fn review_active_move_owns_recovery() {
     assert_eq!(project::restore_stranded(&root).len(), 1);
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Another machine deleted the scene, and only the copy with the words it had
+/// here is left: that copy can be the scene again.
+#[test]
+fn a_copy_whose_scene_is_gone_can_take_its_place() {
+    let d = book("lone-copy");
+    let scene = chapter(&d).join("01-Scene-One.md");
+    let copy = put(
+        &d,
+        "01-Scene-One (Ada's conflicted copy 2026-09-25).md",
+        "Scene One",
+        "The ferry left at noon.",
+    );
+    fs::remove_file(&scene).unwrap();
+    let settled = project::settle(&d, &copy, Settle::TakeCopy, None).unwrap();
+    assert!(text(&scene).contains("left at noon"));
+    assert!(!copy.exists());
+    let p = Project::load(&d).unwrap();
+    assert!(node(&p, "01-Scene-One.md").copy_of.is_none());
+    undo(&d, &settled);
+    assert!(text(&copy).contains("left at noon"));
+    assert!(!scene.exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// Something that isn't in the book any more comes back into it: where it
+/// was, or as near to that as there still is, and never over a file.
+#[test]
+fn a_scene_comes_back_without_touching_another() {
+    let d = book("bring-back");
+    let rel = Path::new("manuscript/01-Act-One/01-Chapter-One/01-Scene-One.md");
+    let words = "---\ntitle: \"Scene One\"\n---\n\nAs it was.\n";
+
+    // Its name is taken: both are there afterwards.
+    let there = text(&d.join(rel));
+    let back = project::bring_back(&d, rel, words).unwrap();
+    assert_eq!(back, chapter(&d).join("01-Scene-One-2.md"));
+    assert_eq!(text(&back), words);
+    assert_eq!(text(&d.join(rel)), there, "the other one stays as it is");
+
+    // Its name is free.
+    fs::remove_file(d.join(rel)).unwrap();
+    assert_eq!(project::bring_back(&d, rel, words).unwrap(), d.join(rel));
+
+    // Its chapter is gone: the act has it then. And if that's gone too, the
+    // manuscript.
+    let gone = Path::new("manuscript/01-Act-One/09-Lost/03-The-Letter.md");
+    let back = project::bring_back(&d, gone, words).unwrap();
+    assert_eq!(back, d.join("manuscript/01-Act-One/03-The-Letter.md"));
+    let gone = Path::new("manuscript/07-Nowhere/01-Lost/03-The-Letter.md");
+    let back = project::bring_back(&d, gone, words).unwrap();
+    assert_eq!(back, d.join("manuscript/03-The-Letter.md"));
+    let _ = fs::remove_dir_all(&d);
+}

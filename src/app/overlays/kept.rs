@@ -205,152 +205,81 @@ pub(super) fn draw_kept(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::Kept { sel, files, bytes } = &app.overlay else {
         return;
     };
-    let rows = app.kept_rows();
-    let width = 66.min(area.width.saturating_sub(2)).max(30);
-    let box_area = centred(area, width, rows.len() as u16 + 14);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("WHERE THIS BOOK IS KEPT", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let iw = inner.width as usize;
-    let dim = Style::default().fg(t.dim);
-    let text = Style::default().fg(t.text);
-
-    let mut lines: Vec<Line> = vec![
-        Line::from(Span::styled(
-            format!(
-                " {}",
-                truncate(&app.project.meta.title, iw.saturating_sub(2))
-            ),
-            Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-        )),
-        Line::from(Span::styled(
-            format!(" {}", short_path(&app.project.root, iw.saturating_sub(2))),
-            text,
-        )),
-        Line::from(""),
-    ];
-    let what = format!(
-        "A folder of plain text files: {} file{}, {}. Every scene is its own file, so any editor can read it.",
-        thousands(*files),
-        if *files == 1 { "" } else { "s" },
-        crate::text::size(*bytes)
-    );
-    for l in wrap_to(&what, iw.saturating_sub(2)) {
-        lines.push(Line::from(Span::styled(format!(" {l}"), dim)));
-    }
-    let location = app.cloud.map_or_else(
-        || "No sync folder recognized.".to_owned(),
-        |c| format!("In a {} folder.", c.label()),
-    );
-    for line in wrap_to(
-        &format!("{location} Sync status unknown."),
-        iw.saturating_sub(2),
-    ) {
-        lines.push(Line::from(Span::styled(format!(" {line}"), dim)));
-    }
+    let wide = area.width.saturating_sub(2).min(74);
+    let room = wide.saturating_sub(kit::EDGES);
     let copies = shelf::copies_dir(&app.books_home);
+
+    // What there is to know, a line for each.
     let last = shelf::newest_copy(&copies, &app.project.meta.title, &app.project.root);
-    lines.push(Line::from(Span::styled(
-        match last {
-            Some((_, when)) => {
-                let dt: chrono::DateTime<chrono::Local> = when.into();
-                format!(" Last copy saved: {}.", when_label(dt).to_lowercase())
-            }
-            None => " No copy has been saved yet.".to_string(),
+    let synced = app.cloud.map_or_else(
+        || "not in a sync folder, as far as Grimoire can tell".to_string(),
+        |c| {
+            let name = c.label();
+            format!("in a {name} folder · only {name} knows if it's up to date")
         },
-        if last.is_some() {
-            dim
-        } else {
-            Style::default().fg(t.warn)
-        },
-    )));
-    lines.push(Line::from(""));
+    );
+    let folder = kit::short_path(&app.project.root, (room as usize).saturating_sub(FACT_W));
+    let facts = [
+        ("Folder", folder),
+        (
+            "Size",
+            format!("{}, {}", count(*files, "file"), crate::text::size(*bytes)),
+        ),
+        ("Synced", synced),
+        (
+            "Last copy",
+            last.as_ref().map_or("none yet".to_string(), |(_, when)| {
+                when_label(chrono::DateTime::<chrono::Local>::from(*when))
+            }),
+        ),
+    ];
 
-    let sel = (*sel).min(rows.len().saturating_sub(1));
-    for (i, row) in rows.iter().enumerate() {
-        let on = i == sel;
-        let label = row.label();
-        let pad = iw.saturating_sub(3 + label.chars().count() + 2);
-        let l = Line::from(vec![
+    let rows = app.kept_rows();
+    let into = format!(
+        "One .zip of everything, named for the book and today, in {}. Keep it somewhere safe or send it: Grimoire on any computer opens it.",
+        books::pretty(&copies)
+    );
+    let home = format!(
+        "Puts this book in {}, with your other books. Nothing in it changes.",
+        books::pretty(&app.books_home)
+    );
+    let ways: Vec<kit::Choice> = rows
+        .iter()
+        .map(|r| kit::Choice {
+            name: r.label(),
+            key: Some(r.key()),
+            about: match r {
+                KeptRow::OpenFolder => "Shows it in your file manager.",
+                KeptRow::SaveCopy => &into,
+                KeptRow::ShowCopies => "Opens the folder your copies are saved in.",
+                KeptRow::MoveHome => &home,
+            },
+        })
+        .collect();
+
+    let body = kit::Sheet {
+        title: "WHERE THIS BOOK IS KEPT",
+        says: "Your book is a folder of plain text files on this computer. Any editor can read them, with or without Grimoire.",
+        foot: "↑↓ choose   Enter do it   Esc close",
+        width: wide,
+        rows: facts.len() as u16 + 1 + kit::choices_rows(&ways, room),
+    }
+    .open(f, app, area, t);
+    for (n, (what, is)) in facts.iter().enumerate() {
+        let none = *what == "Last copy" && last.is_none();
+        let line = Line::from(vec![
+            Span::styled(crate::text::pad(what, FACT_W), Style::default().fg(t.dim)),
             Span::styled(
-                if on { " ▸ " } else { "   " },
-                Style::default().fg(t.accent),
+                truncate(is, (room as usize).saturating_sub(FACT_W)),
+                Style::default().fg(if none { t.warn } else { t.text }),
             ),
-            Span::styled(
-                label,
-                Style::default().fg(if on { t.accent } else { t.text }),
-            ),
-            Span::raw(" ".repeat(pad)),
-            Span::styled(row.key().to_string(), Style::default().fg(t.sun)),
-            Span::raw(" "),
         ]);
-        lines.push(if on {
-            l.style(Style::default().bg(t.sel))
-        } else {
-            l
-        });
+        f.render_widget(line, kit::line_of(body, n as u16));
     }
-    lines.push(Line::from(""));
-    let says = match rows.get(sel) {
-        Some(KeptRow::OpenFolder) => "Shows the book's folder in your file manager.".to_string(),
-        Some(KeptRow::SaveCopy) => format!(
-            "One .zip of everything, named for the book and today, in {}. Keep it somewhere safe or send it: Grimoire on any computer opens it.",
-            books::pretty(&copies)
-        ),
-        Some(KeptRow::ShowCopies) => "Opens the folder your copies are saved in.".to_string(),
-        Some(KeptRow::MoveHome) => format!(
-            "Puts this book in {}, with your other books. Nothing in it changes.",
-            books::pretty(&app.books_home)
-        ),
-        None => String::new(),
-    };
-    let mut said = wrap_to(&says, iw.saturating_sub(2));
-    said.truncate(3);
-    while said.len() < 3 {
-        said.push(String::new());
-    }
-    for l in said {
-        lines.push(Line::from(Span::styled(
-            format!(" {l}"),
-            Style::default().fg(t.dim).add_modifier(Modifier::ITALIC),
-        )));
-    }
-    while lines.len() < (inner.height as usize).saturating_sub(1) {
-        lines.push(Line::from(""));
-    }
-    lines.truncate((inner.height as usize).saturating_sub(1));
-    lines.push(hint_line(" j/k move   ↵ do it   esc close", t));
-    f.render_widget(Paragraph::new(lines), inner);
+    let under = kit::below(body, facts.len() as u16 + 1);
+    let sel = (*sel).min(rows.len().saturating_sub(1));
+    kit::choices(f, app, under, sel, &ways, t);
 }
 
-/// Break `text` into lines no wider than `width`, at spaces.
-fn wrap_to(text: &str, width: usize) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        let len = line.chars().count();
-        if len > 0 && len + 1 + word.chars().count() > width {
-            out.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
-    }
-    if !line.is_empty() {
-        out.push(line);
-    }
-    out
-}
-
-/// `p` as ~/…, cut down from the left to `width` characters.
-fn short_path(p: &Path, width: usize) -> String {
-    let s = books::pretty(p);
-    let n = s.chars().count();
-    if n <= width {
-        s
-    } else {
-        format!("…{}", s.chars().skip(n + 1 - width).collect::<String>())
-    }
-}
+/// The columns the names of the facts take.
+const FACT_W: usize = 11;

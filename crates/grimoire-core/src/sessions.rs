@@ -46,7 +46,7 @@ const FALLBACK_NAME: &str = "Grimoire";
 const FALLBACK_EMAIL: &str = "grimoire@localhost";
 
 /// The message on the commit that starts a book's history.
-const FIRST_LABEL: &str = "Session history begins";
+pub const FIRST_LABEL: &str = "Session history begins";
 
 /// `.grimoire/` is per-machine state and the trash. All of it stays out of the
 /// history except the note of where the writer left off.
@@ -529,6 +529,42 @@ pub fn file_at(root: &Path, hash: &str, rel: &Path) -> Result<Option<String>> {
     let spec = format!("{commit}:{}", git_path(rel)?);
     let blob = cat_blobs(root, &[spec], None)?.into_iter().next().flatten();
     Ok(blob.map(|b| String::from_utf8_lossy(&b).into_owned()))
+}
+
+/// Where a file of that session is in the book now, followed through every
+/// rename and move since. `None` when it isn't in the book any more. Both
+/// paths are relative to the book folder.
+pub fn where_now(root: &Path, hash: &str, rel: &Path) -> Result<Option<PathBuf>> {
+    require_repo(root)?;
+    let commit = resolve_commit(root, hash)?;
+    let was = git_path(rel.strip_prefix(root).unwrap_or(rel))?;
+    // The book as it stands, in an index of its own: looking something up
+    // never touches the one the next session is made from.
+    let index = ScratchIndex::copy_of(root)?;
+    stage_all(root, Some(index.path()))?;
+    let raw = git(
+        root,
+        [
+            "diff-index",
+            "--cached",
+            "-M",
+            "-z",
+            "--name-status",
+            &commit,
+        ],
+    )
+    .index(Some(index.path()))
+    .stdout()?;
+    let now = match parse_name_status(&raw)
+        .into_iter()
+        .find(|e| e.old_path() == was)
+    {
+        // Nothing to say about it: it's just where it was.
+        None => Some(native_path(&was)),
+        Some(e) if e.status == Status::Deleted => None,
+        Some(e) => Some(native_path(&e.path)),
+    };
+    Ok(now.filter(|p| root.join(p).is_file()))
 }
 
 // ---------------------------------------------------------------------------
@@ -1514,6 +1550,38 @@ mod tests {
         assert!(has_writing(&d), "words changed");
         assert!(!has_remote(&d));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A session remembers where a scene was then. Coming back to it, it's
+    /// found wherever it has gone since, or known to be gone.
+    #[test]
+    fn a_scene_is_found_again_wherever_it_went() {
+        let Some(d) = book("where-now") else { return };
+        enable(&d).unwrap();
+        write(&d, A1, &scene(60));
+        commit_session(&d, Local::now()).unwrap().unwrap();
+        let then = sessions(&d, 1).unwrap().remove(0).hash;
+        let now = || where_now(&d, &then, Path::new(&native_path(A1))).unwrap();
+        assert_eq!(now(), Some(native_path(A1)), "still where it was");
+
+        // Renamed, carried into another chapter and worked on since, all of
+        // it after the last session.
+        let moved = "manuscript/02-Act-Two/04-Chapter-Four/02-The-Crossing.md";
+        fs::rename(d.join(native_path(A1)), d.join(native_path(moved))).unwrap();
+        write(&d, moved, &format!("{}\nOne more line.\n", scene(60)));
+        let before = writing(&d);
+        assert_eq!(now(), Some(native_path(moved)));
+        assert_eq!(writing(&d), before, "looking changes nothing");
+        assert!(
+            commit_session(&d, Local::now()).unwrap().is_some(),
+            "nor does it take the next session's changes"
+        );
+
+        // In the Trash is gone, for the book.
+        let trash = d.join(".grimoire/trash/02-The-Crossing.md");
+        fs::rename(d.join(native_path(moved)), trash).unwrap();
+        assert_eq!(now(), None);
+        cleanup(&[&d]);
     }
 
     fn book(tag: &str) -> Option<PathBuf> {

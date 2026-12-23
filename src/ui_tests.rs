@@ -16,6 +16,7 @@ use ratatui::style::Modifier;
 use std::fs;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod boxes;
 mod cork;
 mod keeping;
 mod readers;
@@ -3935,8 +3936,8 @@ fn where_the_book_is_kept_saves_a_copy_that_opens_as_a_book() {
         "{}",
         d.rows().join("\n")
     );
-    assert!(d.shows("My Novel") && d.shows("A folder of plain text files"));
-    assert!(d.shows("No copy has been saved yet"));
+    assert!(d.shows("My Novel") && d.said().contains("a folder of plain text files"));
+    assert!(d.said().contains("Last copy none yet"), "{}", d.said());
     assert!(
         d.shows("Move it to your books folder"),
         "it's kept somewhere else"
@@ -3951,7 +3952,11 @@ fn where_the_book_is_kept_saves_a_copy_that_opens_as_a_book() {
         .collect();
     assert_eq!(copies.len(), 1, "{copies:?}");
     assert!(d.app.msg.starts_with("saved a copy"), "{}", d.app.msg);
-    assert!(d.shows("Last copy saved"), "{}", d.rows().join("\n"));
+    let said = d.said();
+    assert!(
+        said.contains("Last copy") && !said.contains("none yet"),
+        "{said}"
+    );
 
     // The copy, typed into "A book in another folder…", opens as a book of
     // its own in the books folder, with the words in it.
@@ -4337,11 +4342,11 @@ fn review_storage_location_never_claims_a_completed_sync() {
     let mut d = Desk::open(book("sync-location", true), 100, 32);
     d.app.open_kept();
     d.draw();
-    assert!(d.shows("Sync status unknown"), "{}", d.rows().join("\n"));
+    assert!(d.shows("not in a sync folder, as far as"), "{}", d.screen());
     d.app.cloud = Some(grimoire_core::cloud::Client::Dropbox);
     d.draw();
-    assert!(d.shows("Dropbox folder"));
-    assert!(d.shows("Sync status unknown"));
+    assert!(d.shows("in a Dropbox folder"), "{}", d.screen());
+    assert!(d.shows("only Dropbox knows if it's up to date"));
 }
 
 #[test]

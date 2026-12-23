@@ -2,12 +2,34 @@
 
 use super::*;
 
+/// What can become of them. No letters here: only Enter decides.
+const CHOICES: [kit::Choice; 3] = [
+    kit::Choice {
+        name: "Put them back",
+        key: None,
+        about: "Each scene gets these words. What it says now goes into its history.",
+    },
+    kit::Choice {
+        name: "Keep the saved versions",
+        key: None,
+        about: "The scenes stay as they are. These words go to the Trash, where you can still read them.",
+    },
+    kit::Choice {
+        name: "Decide later",
+        key: None,
+        about: "They wait, and Grimoire asks again when you next open the book.",
+    },
+];
+
+/// The most scenes named one by one.
+const NAMED: usize = 8;
+
 impl App {
     pub(super) fn on_recover_key(&mut self, key: Key) {
         let Overlay::Recover { items, sel } = &mut self.overlay else {
             return;
         };
-        if list_nav(key, sel, RECOVER_CHOICES.len(), LIST) {
+        if list_nav(key, sel, CHOICES.len(), LIST) {
             return;
         }
         let choice = *sel;
@@ -23,7 +45,7 @@ impl App {
             }
             Key::Enter | Key::Esc => {
                 self.overlay = Overlay::None;
-                self.msg = "left for now · offered again next time".into();
+                self.msg = "your words wait · Grimoire asks again next time".into();
             }
             _ => {}
         }
@@ -118,7 +140,7 @@ impl App {
         } else if let Err(e) = reloaded {
             format!("couldn't re-read the tree: {e}")
         } else {
-            "kept the saved versions · the recovered words are in the trash".into()
+            "kept the saved versions · the recovered words are in the Trash".into()
         };
     }
 }
@@ -137,81 +159,43 @@ pub(super) fn draw_recover(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::Recover { items, sel } = &app.overlay else {
         return;
     };
-    let h = (items.len() as u16).min(8) + 10;
-    let box_area = centred(area, 70, h);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("RECOVERED WORDS", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let dim = Style::default().fg(t.dim);
-    let mut lines = vec![
-        Line::from(Span::styled(
-            " These changes were never saved last time. They're safe:",
-            Style::default().fg(t.text),
-        )),
-        Line::from(""),
-    ];
-    for it in items.iter().take(8) {
-        let when = it.when.map(|w| {
-            let dt: chrono::DateTime<chrono::Local> = w.into();
-            format!(" · {}", when_label(dt))
-        });
-        lines.push(Line::from(vec![
-            Span::styled(" · ", Style::default().fg(t.dim)),
-            Span::styled(it.title.clone(), Style::default().fg(t.accent)),
-            Span::styled(
-                if it.scene.exists() {
-                    format!(
-                        "  {} words kept, {} in the saved version{}",
-                        thousands(it.recovered_words),
-                        thousands(it.saved_words),
-                        when.unwrap_or_default()
-                    )
-                } else {
-                    // Deleted or renamed since: there's no saved version
-                    // to weigh these against.
-                    format!(
-                        "  {} words kept, and its scene is gone{}",
-                        thousands(it.recovered_words),
-                        when.unwrap_or_default()
-                    )
-                },
-                dim,
-            ),
-        ]));
+    let wide = area.width.saturating_sub(2).min(74);
+    let ways = kit::choices_rows(&CHOICES, wide.saturating_sub(kit::EDGES));
+    // The choices first: a short window names fewer of the scenes.
+    let spare = area.height.saturating_sub(ways + 9).max(1) as usize;
+    let named = match items.len() {
+        n if n <= NAMED.min(spare) => n,
+        _ => NAMED.min(spare).saturating_sub(1),
+    };
+    let more = items.len() - named;
+    let rows = (named + usize::from(more > 0)) as u16;
+    let body = kit::Sheet {
+        title: "RECOVERED WORDS",
+        says: "Grimoire closed last time before these words were saved. They're safe. What should happen with them?",
+        foot: "↑↓ choose   Enter do it   Esc decide later",
+        width: wide,
+        rows: rows + 1 + ways,
     }
-    if items.len() > 8 {
-        lines.push(Line::from(Span::styled(
-            format!("   and {} more", items.len() - 8),
-            dim,
-        )));
+    .open(f, app, area, t);
+    for (n, it) in items.iter().take(named).enumerate() {
+        let words = count(it.recovered_words, "word");
+        // Deleted or renamed since, there's no saved version to weigh these
+        // against.
+        let mut about = if it.scene.exists() {
+            format!("{words}, {} saved", thousands(it.saved_words))
+        } else {
+            format!("{words}, scene gone")
+        };
+        if let Some(when) = it.when {
+            let when = when_label(chrono::DateTime::<chrono::Local>::from(when));
+            about = format!("{about} · {when}");
+        }
+        let line = kit::row(false, &it.title, &about, body.width as usize, t);
+        f.render_widget(line, kit::line_of(body, n as u16));
     }
-    lines.push(Line::from(""));
-    for (i, choice) in crate::app::RECOVER_CHOICES.iter().enumerate() {
-        let on = i == *sel;
-        lines.push(Line::from(vec![
-            Span::styled(
-                if on { " ▸ " } else { "   " },
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(
-                choice.to_string(),
-                if on {
-                    Style::default().fg(t.accent).add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(t.text)
-                },
-            ),
-        ]));
+    if more > 0 {
+        let line = Line::styled(format!("  and {more} more"), Style::default().fg(t.dim));
+        f.render_widget(line, kit::line_of(body, named as u16));
     }
-    lines.push(Line::from(""));
-    lines.push(Line::from(vec![
-        Span::styled(" ↑↓", key_style(t)),
-        Span::styled(" choose   ", dim),
-        Span::styled("↵", key_style(t)),
-        Span::styled(" do it   ", dim),
-        Span::styled("esc", key_style(t)),
-        Span::styled(" decide later", dim),
-    ]));
-    f.render_widget(Paragraph::new(lines), inner);
+    kit::choices(f, app, kit::below(body, rows + 1), *sel, &CHOICES, t);
 }

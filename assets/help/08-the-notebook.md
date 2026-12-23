@@ -23,10 +23,10 @@ Put the cursor on a name and press `Ctrl-O` (*Open the note for the name under t
 
 ## Names that drift
 
-*Esc › Writing tools › Check names…* (or *Check names for near-miss spellings* in `Ctrl-K`) finds spellings one or two letters away from a name in your notebook ("Kaelan" where the note says "Kaelen"), with where each one is.
+*Esc › Writing tools › Check names…* (or *Check names for near-miss spellings* in `Ctrl-K`) finds spellings one or two letters away from a name in your notebook ("Kaelan" where the note says "Kaelen"), with how often each one is there and which scenes it's in. Choose one with `↑` `↓` or a click. Then:
 
 - `Enter` goes to the first place it's used.
-- `f` fixes it everywhere in the manuscript at once.
+- `f` changes it to the name in your notebook, everywhere in the manuscript at once.
 
 Your notebook's names also teach the spellchecker, so they're never underlined.
 

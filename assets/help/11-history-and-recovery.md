@@ -13,7 +13,7 @@ If the power goes out in the middle of a save, open the book again. Words that d
 Every scene keeps dated copies of itself as you work: at most one every five minutes, plus how it was before today's first change and before anything drastic (a replace across the book, restoring an old version).
 
 - `H` in the outline (or *Scene history* in `Ctrl-K`) shows the scene's history, newest first. `↑` `↓` or a click choose a version, and the page beside it shows what's different: words that are **gone since** are struck through, words that are **new since** are underlined.
-- `PgUp` `PgDn`, `Space` or the wheel read on in a long one.
+- `PgUp` `PgDn` or `Space` read on in a long one. It opens at the first change, and `PgUp` goes back from there to the beginning.
 - `Enter` brings that version back. The words you have now go into the history first, so nothing is lost if you change your mind.
 
 The copies live in `.grimoire/history/`, as plain Markdown.
@@ -22,13 +22,13 @@ The copies live in `.grimoire/history/`, as plain Markdown.
 
 If a save fails (a full disk, a file another program has locked) or Grimoire stops unexpectedly, Grimoire tries to keep your words in `.grimoire/recovery/`. Next time the book opens, Grimoire offers them back:
 
-- **Restore them**: the saved versions go into each scene's history first.
-- **Keep the saved versions**: the recovered words go to the Trash, not away.
-- **Decide later**: asked again next time. Write on meanwhile, the words wait for you.
+- **Put them back**: they go into their scenes. What the scenes say now is kept in their history first.
+- **Keep the saved versions**: your scenes stay as they are, and the recovered words go to the Trash, not away.
+- **Decide later**: Grimoire asks again next time. Write on meanwhile, the words wait for you.
 
-Choose with `↑` `↓` and press `Enter`; no other key decides, so a stray keystroke at launch can't lose anything.
+Choose with `↑` `↓` and `Enter`, or click one. No letter decides, so a stray keystroke at launch can't lose anything.
 
-If the scene some of those words belonged to has gone since (deleted, or renamed on another computer), they're still offered. Restoring keeps them in the Trash as a file marked *recovered*, to read, copy from, or bring back with `u`. Of two drafts of one scene, the newer goes back into the scene and the older one goes to the Trash.
+If the scene some of those words belonged to has gone since (deleted, or renamed on another computer), they're still offered. Putting them back then means a file in the Trash marked *recovered*, to read, copy from, or bring back with `u`. Of two drafts of one scene, the newer goes back into the scene and the older one goes to the Trash.
 
 If your words can't be kept anywhere, the desk stays open. Copy your text to another file, or make some room and save again.
 

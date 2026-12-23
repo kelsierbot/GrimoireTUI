@@ -384,6 +384,60 @@ pub(super) fn nothing(f: &mut Frame, body: Rect, words: &str, t: &Theme) {
     f.render_widget(Paragraph::new(said), body);
 }
 
+/// What's left of `body` under its first `n` rows.
+pub(super) fn below(body: Rect, n: u16) -> Rect {
+    let n = n.min(body.height);
+    Rect {
+        y: body.y + n,
+        height: body.height - n,
+        ..body
+    }
+}
+
+/// A row with the key that does it at its right end, in the colour of keys.
+pub(super) fn keyed_row<'a>(on: bool, name: &str, key: &str, room: usize, t: &Theme) -> Line<'a> {
+    let mut line = row(on, name, key, room, t);
+    if !key.is_empty()
+        && let Some(last) = line.spans.last_mut()
+    {
+        last.style = key_style(t);
+    }
+    line
+}
+
+/// One of a few ways to go on: what it's called, the letter that does it at
+/// once (if there is one), and a sentence about what happens then.
+pub(super) struct Choice<'a> {
+    pub name: &'a str,
+    pub key: Option<char>,
+    pub about: &'a str,
+}
+
+/// The rows [`choices`] takes: one for each way, an empty one, and the
+/// longest of the sentences, so a box keeps its size as the pick moves.
+pub(super) fn choices_rows(all: &[Choice], room: u16) -> u16 {
+    let about = all
+        .iter()
+        .map(|c| wrap_words(c.about, room as usize).len())
+        .max();
+    (all.len() + 1 + about.unwrap_or(0)) as u16
+}
+
+/// A few ways to go on: a row for each, its letter at the right end, and
+/// under them what the picked one does.
+pub(super) fn choices(f: &mut Frame, app: &App, body: Rect, sel: usize, all: &[Choice], t: &Theme) {
+    let room = body.width as usize;
+    for (i, c) in all.iter().enumerate() {
+        let key = c.key.map(String::from).unwrap_or_default();
+        let at = line_of(body, i as u16);
+        f.render_widget(keyed_row(i == sel, c.name, &key, room, t), at);
+        app.lands(at, Hit::Row(i));
+    }
+    let about = all.get(sel).map_or("", |c| c.about);
+    let under = below(body, all.len() as u16 + 1);
+    nothing(f, under, about, t);
+}
+
 /// A click that presses `key`.
 pub(super) fn press(key: KeyCode) -> Hit {
     Hit::Key(KeyEvent::new(key, KeyModifiers::NONE))

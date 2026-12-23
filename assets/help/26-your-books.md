@@ -11,10 +11,10 @@ A book isn't one file. It's a **folder of plain text files**: every scene and ev
 *Esc › This book › Where this book is kept…* (or *Where this book is kept* in `Ctrl-K`) shows:
 
 - the folder this book is, how many files it is, and how much room it takes;
-- which sync folder the desk recognizes. Check the provider for upload status;
+- which sync folder it's in, if Grimoire knows one. Whether everything has been uploaded, only the sync app itself can say;
 - when you last saved a copy of it.
 
-From there:
+Under that are the things you can do. Pick one with `↑` `↓` and press `Enter`, click it, or press its letter:
 
 - `o` **opens the folder** in your file manager.
 - `s` **saves a copy**: see below.

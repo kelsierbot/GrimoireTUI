@@ -21,8 +21,9 @@ impl App {
             return;
         }
         match key {
-            Key::PageDown | Key::Char(' ') => *scroll += 10,
-            Key::PageUp => *scroll = scroll.saturating_sub(10),
+            Key::PageDown | Key::PageUp | Key::Char(' ') => {
+                read_on_key(key, scroll, self.reads.get())
+            }
             Key::Enter => {
                 let (scene, text) = (scene.clone(), versions[*sel].text.clone());
                 self.overlay = Overlay::None;
@@ -45,7 +46,6 @@ pub(super) fn draw_history(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     else {
         return;
     };
-    let dim = Style::default().fg(t.dim);
     let current = app
         .project
         .nodes
@@ -102,38 +102,79 @@ pub(super) fn draw_history(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     for y in page.y..page.bottom() {
         f.render_widget(Span::styled("│", line), Rect::new(page.x - 2, y, 1, 1));
     }
-    let gone = Style::default()
-        .fg(t.warn)
-        .add_modifier(Modifier::CROSSED_OUT);
-    let new = Style::default()
-        .fg(t.accent)
-        .add_modifier(Modifier::UNDERLINED);
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled("gone since", gone),
-            Span::styled("   ", dim),
-            Span::styled("new since", new),
-        ]),
-        Line::default(),
-    ];
-    let room = page.height.saturating_sub(HEAD) as usize;
-    if pieces
+    let same = "Just as the scene is now, word for word.";
+    draw_changes(
+        f,
+        app,
+        page,
+        (body, first_change, changed(&pieces)),
+        ["gone since", "new since", same],
+        *scroll,
+        t,
+    );
+}
+
+/// Is there anything different at all?
+pub(super) fn changed(pieces: &[grimoire_core::history::Piece]) -> bool {
+    pieces
         .iter()
-        .all(|p| matches!(p, grimoire_core::history::Piece::Same(_)))
-    {
-        lines[0] = Line::styled("Just as the scene is now, word for word.", dim);
-    }
-    // Opens where the first change is, and never past the end of the text.
-    let top = (first_change.saturating_sub(2) + *scroll).min(body.len().saturating_sub(room));
-    let len = body.len();
-    lines.extend(body.into_iter().skip(top).take(room));
-    f.render_widget(Paragraph::new(lines), page);
-    kit::thumb(f, page, top, len, t);
+        .any(|p| !matches!(p, grimoire_core::history::Piece::Same(_)))
+}
+
+/// What's different between two versions of a scene, laid out by
+/// [`diff_lines`], under the words for its two marks. It opens where the
+/// first change is; `scroll` is how far somebody has read on from there,
+/// down or up.
+pub(super) fn draw_changes(
+    f: &mut Frame,
+    app: &App,
+    page: Rect,
+    (body, first, changed): (Vec<Line>, usize, bool),
+    [gone, new, same]: [&str; 3],
+    scroll: isize,
+    t: &Theme,
+) {
+    let marks = if changed {
+        let struck = Style::default().fg(t.warn);
+        let under = Style::default().fg(t.accent);
+        Line::from(vec![
+            Span::styled(gone, struck.add_modifier(Modifier::CROSSED_OUT)),
+            Span::raw("   "),
+            Span::styled(new, under.add_modifier(Modifier::UNDERLINED)),
+        ])
+    } else {
+        Line::styled(same, Style::default().fg(t.dim))
+    };
+    f.render_widget(marks, kit::line_of(page, 0));
+    let text = kit::below(page, HEAD);
+    let (len, room) = (body.len(), text.height as usize);
+    let last = len.saturating_sub(room);
+    let opens = first.saturating_sub(2).min(last);
+    app.reads
+        .set((-(opens as isize), last as isize - opens as isize));
+    let top = (opens as isize + scroll).clamp(0, last as isize) as usize;
+    let shown: Vec<Line> = body.into_iter().skip(top).take(room).collect();
+    f.render_widget(Paragraph::new(shown), text);
+    kit::thumb(f, text, top, len, t);
+}
+
+/// The keys that read on in a text with changes, never past either end.
+pub(super) fn read_on_key(key: Key, scroll: &mut isize, (up, down): (isize, isize)) {
+    let by = match key {
+        Key::Down | Key::Char('j') => 3,
+        Key::Up | Key::Char('k') => -3,
+        Key::PageDown | Key::Char(' ') => 10,
+        Key::PageUp => -10,
+        Key::Home => up - down,
+        Key::End => down - up,
+        _ => 0,
+    };
+    *scroll = ((*scroll).clamp(up, down) + by).clamp(up, down);
 }
 
 /// The columns the list of versions takes, and the rows over the words.
 const LIST_W: u16 = 38;
-const HEAD: u16 = 2;
+pub(super) const HEAD: u16 = 2;
 
 /// A kept version's length against the scene now, in 16 columns or fewer:
 /// "6 words shorter", "1,204 words longer", "12,345 shorter", "same length".

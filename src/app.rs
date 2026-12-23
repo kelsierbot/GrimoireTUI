@@ -85,15 +85,27 @@ pub enum Focus {
     Music,
 }
 
+/// A scene or note as it was in a session: which session, where the file was
+/// then (from the book's folder), and all that it said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Then {
+    pub hash: String,
+    pub path: PathBuf,
+    pub text: String,
+}
+
+impl Then {
+    /// What it was called.
+    fn title(&self) -> String {
+        let front = project::split_frontmatter(&self.text).0;
+        front
+            .and_then(|f| project::front_scalar(&f, "title"))
+            .unwrap_or_else(|| grimoire_core::titles::of_file(&self.path))
+    }
+}
+
 /// Something done to the book's files from the tree, kept so it can be taken
 /// back.
-/// The recovered-words choices, in the order they're listed.
-pub const RECOVER_CHOICES: [&str; 3] = [
-    "Restore them (the saved versions go into each scene's history)",
-    "Keep the saved versions (the recovered words go to the trash)",
-    "Decide later (offered again next time)",
-];
-
 #[derive(Debug, Clone)]
 enum TreeStep {
     /// Things moved on disk: a delete (to the trash) or a move. Each batch was
@@ -339,6 +351,9 @@ pub struct App {
     /// The sessions list a change was opened from, kept so that closing the
     /// change comes back to the same session and the same row.
     pub sessions_back: Option<Overlay>,
+    /// How far the changes in view can be read on, up and down, from where
+    /// they open. Said by whoever draws them, who knows the room there is.
+    pub(crate) reads: std::cell::Cell<(isize, isize)>,
     /// A search across the book that a match was opened from: what was
     /// looked for, the replacement if one was typed, and the row.
     pub book_find: Option<(String, Option<String>, usize)>,
@@ -538,8 +553,8 @@ pub enum Overlay {
     /// Words that couldn't be saved last time, offered back on launch.
     Recover {
         items: Vec<recovery::Pending>,
-        /// Which choice is highlighted: see [`RECOVER_CHOICES`]. Only Enter
-        /// acts, so a stray key at launch can't decide for you.
+        /// Which choice is highlighted. Only Enter acts, so a stray key at
+        /// launch can't decide for you.
         sel: usize,
     },
     /// Ctrl-T: every `%% note %%` and TK in the book, to jump to.
@@ -601,10 +616,15 @@ pub enum Overlay {
     /// One scene's changes in one session, as a word diff.
     SessionDiff {
         title: String,
-        label: String,
+        /// Which session this is, as a sentence.
+        says: String,
         before: String,
         after: String,
-        scroll: usize,
+        /// Rows read on from the first change, either way.
+        scroll: isize,
+        /// The scene as this session left it, and as it was before: what
+        /// can be brought back.
+        back: [Option<Then>; 2],
     },
     /// Export for readers: formats, which acts, how much, then the result.
     Export {
@@ -692,7 +712,8 @@ pub enum Overlay {
         title: String,
         versions: Vec<history::Version>,
         sel: usize,
-        scroll: usize,
+        /// Rows read on from the first change, either way.
+        scroll: isize,
     },
     /// The music player: what's playing, the queue, playlists, and search.
     Player {
@@ -895,6 +916,7 @@ impl App {
             reading: None,
             cork_back: None,
             sessions_back: None,
+            reads: Default::default(),
             book_find: None,
             looser: 0,
             from_sheet: None,
@@ -1619,7 +1641,7 @@ impl App {
     }
 
     /// Save everything before quitting — and where you were, and the session
-    /// if session history is on. False (with a message) if something couldn't
+    /// if writing sessions are on. False (with a message) if something couldn't
     /// be saved; its words are in recovery either way.
     pub fn try_quit(&mut self) -> bool {
         if self.moved_book.is_some() {
@@ -2092,7 +2114,7 @@ impl App {
                 if !self.sessions_on {
                     self.open_sessions();
                 } else if let Some(label) = self.save_session() {
-                    self.msg = format!("session saved: {label}");
+                    self.msg = format!("kept: {label}");
                 }
             }
             Action::Spellcheck => self.toggle_spellcheck(),
@@ -2807,12 +2829,6 @@ impl App {
         }
     }
 
-    /// Back from a diff to the sessions list (the list is re-read; it's cheap).
-    fn open_sessions_keeping_place(&mut self) {
-        self.overlay = Overlay::None;
-        self.open_sessions();
-    }
-
     pub fn open_sessions(&mut self) {
         if !sessions::git_available() {
             self.msg =
@@ -2832,14 +2848,14 @@ impl App {
                     .flatten()
                     .filter(|l| l.contains(" · "));
                 let backup = if !sessions::has_remote(&root) {
-                    "only on this computer · connect a remote (git remote add origin …) to back sessions up".to_string()
+                    "only on this computer".to_string()
                 } else if self.backup_rx.is_some() {
                     "backing up…".to_string()
                 } else {
                     match (sessions::unpushed(&root), &self.backup_note) {
                         (Some(0), _) => "backed up ✓".to_string(),
                         (_, Some(note)) if note.starts_with("couldn't") => note.clone(),
-                        (None, _) => "not backed up yet · it happens in the background".to_string(),
+                        (None, _) => "not backed up yet, it happens by itself".to_string(),
                         (Some(1), _) => "1 session waiting to back up".to_string(),
                         (Some(n), _) => format!("{n} sessions waiting to back up"),
                     }
@@ -3347,9 +3363,9 @@ impl App {
             }
         };
         let what = if name.trim().is_empty() {
-            plan.noun.clone()
+            format!("create {}", plan.noun)
         } else {
-            name.trim().to_string()
+            format!("create {}", name.trim())
         };
         // Brand new: nothing parked or kept for an older thing at this path
         // (deleted before its history followed it) is this one's.
@@ -4030,7 +4046,7 @@ impl App {
                         None => (Ok(()), None, Some(path.clone())),
                     }
                 };
-                let label = format!("create {what}");
+                let label = what.clone();
                 (
                     result,
                     TreeStep::Created {

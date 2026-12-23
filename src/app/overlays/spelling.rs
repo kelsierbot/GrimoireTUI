@@ -1,6 +1,7 @@
 //! Spelling suggestions for one word, and near-miss spellings of names.
 
 use super::*;
+use crate::app::click::Hit;
 
 /// The rows of the spelling popup after its suggestions.
 const IGNORES: [(Ignore, &str); 3] = [
@@ -55,8 +56,8 @@ fn popup(app: &App, area: Rect) -> Option<Popup> {
     let n = suggestions.len();
     // Suggestions (or "no suggestions"), a rule, the three ignores, a hint.
     let h = (n.max(1) + 1 + IGNORES.len() + 1) as u16 + 2;
-    // Wide enough for its hint row, " ↵ choose  esc close  or keep typing".
-    let w = 40u16.min(area.width);
+    // Wide enough for its bottom row, "Enter choose   Esc close, or keep typing".
+    let w = 44u16.min(area.width);
     let below = word_y + 1;
     let y = if below + h <= area.bottom().saturating_sub(1) {
         below
@@ -216,117 +217,85 @@ pub(super) fn draw_spelling(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     f.render_widget(Clear, p.frame);
     let title = format!("“{}”", truncate(word, 24));
     f.render_widget(pane_block(&title, true, t), p.frame);
-    let dim = Style::default().fg(t.dim);
-    let label_w = p.inner.width.saturating_sub(6) as usize;
-    let mut lines: Vec<Line> = Vec::new();
-    let row = |i: usize, label: &str, key: String, lines: &mut Vec<Line>| {
-        let on = i == *sel;
-        let l = Line::from(vec![
-            Span::styled(
-                if on { " ▸ " } else { "   " },
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(
-                format!("{:<label_w$}", truncate(label, label_w)),
-                Style::default().fg(if on { t.accent } else { t.text }),
-            ),
-            Span::styled(key, Style::default().fg(t.sun)),
-        ]);
-        lines.push(if on {
-            l.style(Style::default().bg(t.sel))
-        } else {
-            l
-        });
+    let body = Rect {
+        x: p.inner.x + 1,
+        width: p.inner.width.saturating_sub(2),
+        ..p.inner
     };
+    let room = body.width as usize;
+    let mut lines: Vec<Line> = Vec::new();
     if suggestions.is_empty() {
-        lines.push(Line::from(Span::styled("   no suggestions", dim)));
+        let none = Line::styled("  No suggestions", Style::default().fg(t.dim));
+        lines.push(none);
     }
     for (i, s) in suggestions.iter().enumerate() {
-        row(i, s, format!("{}", i + 1), &mut lines);
+        let key = (i + 1).to_string();
+        lines.push(kit::keyed_row(i == *sel, s, &key, room, t));
     }
-    lines.push(Line::from(Span::styled(
-        format!(" {}", "─".repeat(p.inner.width.saturating_sub(2) as usize)),
+    lines.push(Line::styled(
+        "─".repeat(room),
         Style::default().fg(t.border),
-    )));
+    ));
     for (k, (scope, label)) in IGNORES.iter().enumerate() {
-        let key = if !inline && *scope == Ignore::Book {
-            "a"
-        } else {
-            ""
-        };
-        row(suggestions.len() + k, label, key.into(), &mut lines);
+        let letter = !inline && *scope == Ignore::Book;
+        let key = if letter { "a" } else { "" };
+        let on = suggestions.len() + k == *sel;
+        lines.push(kit::keyed_row(on, label, key, room, t));
     }
     lines.push(hint_line(
         if *inline {
-            " ↵ choose  esc close  or keep typing"
+            "Enter choose   Esc close, or keep typing"
         } else {
-            " ↵ choose  esc close  F8 next"
+            "Enter choose   Esc close   F8 next"
         },
         t,
     ));
-    f.render_widget(Paragraph::new(lines), p.inner);
+    f.render_widget(Paragraph::new(lines), body);
 }
 
 pub(super) fn draw_names(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::Names { drifts, sel } = &app.overlay else {
         return;
     };
-    let h = (drifts.len() as u16 * 2).min(20) + 6;
-    let box_area = centred(area, area.width.saturating_sub(4).min(90), h);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("NAMES THAT DRIFTED", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let dim = Style::default().fg(t.dim);
-    let mut lines = vec![
-        Line::from(Span::styled(
-            " Spellings one or two letters away from a name in your notebook:",
-            Style::default().fg(t.text),
-        )),
-        Line::from(""),
-    ];
-    for (i, d) in drifts.iter().enumerate().take(10) {
-        let on = i == *sel;
-        let mut scenes: Vec<&str> = Vec::new();
-        for h in &d.hits {
-            let title = h.place.rsplit(" › ").next().unwrap_or(&h.place);
-            if !scenes.contains(&title) {
-                scenes.push(title);
-            }
-        }
-        let row = Line::from(vec![
-            Span::styled(
-                if on { " ▸ " } else { "   " },
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(d.variant.clone(), Style::default().fg(t.warn)),
-            Span::styled(format!(" ×{}", d.hits.len()), dim),
-            Span::styled(" · the ", dim),
-            Span::styled(d.name.section.clone(), dim),
-            Span::styled(" note says ", dim),
-            Span::styled(d.name.name.clone(), Style::default().fg(t.accent)),
-        ]);
-        lines.push(if on {
-            row.style(Style::default().bg(t.sel))
-        } else {
-            row
-        });
-        lines.push(Line::from(Span::styled(
-            format!(
-                "     {}",
-                truncate(&scenes.join(" · "), inner.width.saturating_sub(6) as usize)
-            ),
-            dim,
-        )));
+    // An empty row and two for the scenes the picked one is in.
+    const UNDER: u16 = 3;
+    let body = kit::Sheet {
+        title: "NAMES THAT DRIFTED",
+        says: "These are a letter or two away from a name in your notebook.",
+        foot: "↑↓ choose   Enter go to the first one   f change them all   Esc close",
+        width: 84,
+        rows: drifts.len().clamp(1, 20) as u16 + UNDER,
     }
-    while lines.len() < (inner.height as usize).saturating_sub(1) {
-        lines.push(Line::from(""));
-    }
-    lines.push(hint_line(
-        " ↑↓ choose   ↵ go to the first one   f fix them all   esc close",
+    .open(f, app, area, t);
+    let list = Rect {
+        height: body.height.saturating_sub(UNDER),
+        ..body
+    };
+    kit::list(
+        f,
+        app,
+        list,
+        (*sel, drifts.len()),
+        Hit::Row,
         t,
-    ));
-    f.render_widget(Paragraph::new(lines), inner);
+        |i, on, room| {
+            let d = &drifts[i];
+            let name = format!("{} → {}", d.variant, d.name.name);
+            kit::row(on, &name, &count(d.hits.len(), "time"), room, t)
+        },
+    );
+    let Some(d) = drifts.get(*sel) else {
+        return;
+    };
+    let mut scenes: Vec<&str> = Vec::new();
+    for h in &d.hits {
+        let title = h.place.rsplit(" › ").next().unwrap_or(&h.place);
+        if !scenes.contains(&title) {
+            scenes.push(title);
+        }
+    }
+    let places = format!("In {}", scenes.join(" · "));
+    kit::nothing(f, kit::below(body, list.height + 1), &places, t);
 }
 
 impl App {
@@ -393,51 +362,30 @@ pub(super) fn draw_taught(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::Taught { sel, words } = &app.overlay else {
         return;
     };
-    let room = (area.height as usize).saturating_sub(10).clamp(3, 16);
-    let shown = words.len().clamp(1, room);
-    let box_area = centred(area, 56, shown as u16 + 6);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("WORDS SPELLCHECK WAS TAUGHT", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let dim = Style::default().fg(t.dim);
-    let mut lines: Vec<Line> = vec![
-        Line::from(Span::styled(" Never underlined, because you said so", dim)),
-        Line::from(""),
-    ];
+    let body = kit::Sheet {
+        title: "WORDS SPELLCHECK WAS TAUGHT",
+        says: "These are never underlined, because you said so.",
+        foot: "↑↓ choose   d check it again   Esc close",
+        width: 60,
+        rows: words.len().clamp(2, 16) as u16,
+    }
+    .open(f, app, area, t);
     if words.is_empty() {
-        lines.push(Line::from(Span::styled(
-            " None yet. Always ignore, on a word's spellings, adds one.",
-            Style::default().fg(t.text),
-        )));
+        let none = "None yet. “Always ignore”, on a misspelled word, adds one.";
+        kit::nothing(f, body, none, t);
+        return;
     }
-    let start = (*sel + 1).saturating_sub(shown);
-    for (i, (word, book)) in words.iter().enumerate().skip(start).take(shown) {
-        let on = i == *sel;
-        let wher = if *book { "this book" } else { "every book" };
-        let pad = (inner.width as usize).saturating_sub(4 + word.chars().count() + wher.len());
-        let row = Line::from(vec![
-            Span::styled(
-                if on { " ▸ " } else { "   " },
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(
-                word.clone(),
-                Style::default().fg(if on { t.accent } else { t.text }),
-            ),
-            Span::raw(" ".repeat(pad)),
-            Span::styled(wher, dim),
-            Span::raw(" "),
-        ]);
-        lines.push(if on {
-            row.style(Style::default().bg(t.sel))
-        } else {
-            row
-        });
-    }
-    while lines.len() < (inner.height as usize).saturating_sub(1) {
-        lines.push(Line::from(""));
-    }
-    lines.push(hint_line(" j/k move   d take it back   esc close", t));
-    f.render_widget(Paragraph::new(lines), inner);
+    kit::list(
+        f,
+        app,
+        body,
+        (*sel, words.len()),
+        Hit::Go,
+        t,
+        |i, on, room| {
+            let (word, book) = &words[i];
+            let whose = if *book { "this book" } else { "every book" };
+            kit::row(on, word, whose, room, t)
+        },
+    );
 }
