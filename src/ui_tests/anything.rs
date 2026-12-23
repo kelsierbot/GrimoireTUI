@@ -79,7 +79,7 @@ fn step(d: &mut Desk, luck: &mut Luck, outside: &mut Vec<String>) -> String {
     // folder of whoever runs this.
     let outward = matches!(
         d.app.overlay,
-        Overlay::Sources { .. } | Overlay::BookPath { .. }
+        Overlay::Sources { .. } | Overlay::Pick { .. }
     );
     if outward && !wild {
         d.app.overlay = Overlay::None;
