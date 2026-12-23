@@ -123,7 +123,7 @@ impl App {
             Hit::Door(i) => self.click_door(i),
             Hit::Inside(i) => self.click_inside(i),
             Hit::Do(action) => self.run_action(action),
-            Hit::Hush => self.msg.clear(),
+            Hit::Hush => self.hush(),
             Hit::View(mode) => {
                 self.flush_if_writing();
                 self.focus = Focus::Clearing;
@@ -147,6 +147,7 @@ impl App {
     /// A left click does what's under the pointer, or goes to that pane. A
     /// key that comes back is what the click stands for.
     pub fn on_click(&mut self, x: u16, y: u16) -> Option<KeyEvent> {
+        self.go_on();
         // The spelling popup takes clicks on itself; any other click closes
         // it and goes on as usual.
         if matches!(self.overlay, Overlay::Spelling { .. }) && self.click_spelling(x, y) {

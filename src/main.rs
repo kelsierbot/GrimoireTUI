@@ -860,6 +860,7 @@ fn run(
         app.tick_openers();
         app.tick_pick();
         app.tick_drag();
+        app.tick_message();
         app.music.drain();
         // The player shows its own notes; anywhere else, the status bar does.
         if let Some(n) = app.music.take_fresh_note()
@@ -995,6 +996,10 @@ fn on_moved_page(app: &mut App, ev: Event, confirm_quit: &mut bool) -> bool {
 /// then the focused pane. True when it means leave (everything is saved by
 /// then, or the second Ctrl-Q said to go anyway).
 fn on_key(app: &mut App, k: KeyEvent, confirm_quit: &mut bool) -> bool {
+    // F10 is there to read the message, so it doesn't put it away.
+    if k.code != KeyCode::F(10) {
+        app.go_on();
+    }
     // AltGr arrives as Ctrl+Alt on Windows; what it makes (@, €, ł…) is
     // typing, not a shortcut.
     let k = match k.code {

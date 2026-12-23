@@ -213,6 +213,10 @@ pub struct App {
     pub baseline: usize,
     baseline_date: String,
     pub msg: String,
+    /// Since when that message is up. See [`App::tick_message`].
+    pub(crate) said: Option<crate::status::Said>,
+    /// The last message that was put away, for `F10`.
+    pub(crate) last_msg: String,
     pub quit: bool,
     // All edits were saved before the move. Keep the old desk suspended until
     // the surviving book can be reopened, so no timer writes to its old path.
@@ -883,6 +887,8 @@ impl App {
             baseline,
             baseline_date: today_string(),
             msg: String::new(),
+            said: None,
+            last_msg: String::new(),
             quit: false,
             moved_book: None,
             edit_width: 60,
@@ -1087,6 +1093,7 @@ impl App {
                 let text = if self.msg.is_empty() {
                     match &self.save_state {
                         SaveState::Failed(s) | SaveState::Waiting(s) => s.clone(),
+                        _ if !self.last_msg.is_empty() => self.last_msg.clone(),
                         _ => "No message right now.".into(),
                     }
                 } else {

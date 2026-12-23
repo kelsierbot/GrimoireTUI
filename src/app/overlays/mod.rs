@@ -115,6 +115,7 @@ impl App {
     /// Words pasted or dropped on the window: into the box that's up, when it
     /// has somewhere for them, and onto the page when there's no box.
     pub fn on_paste(&mut self, text: &str) {
+        self.go_on();
         if matches!(self.overlay, Overlay::None) {
             self.paste(text);
         } else if self.overlay_takes_text() {

@@ -34,7 +34,7 @@ These shortcuts work with the desk in focus. An open box has its own keys.
 | `F7` | the music player |
 | `F8` | spelling suggestions |
 | `F9` | themes |
-| `F10` | read the whole of a message that's too long for the bottom |
+| `F10` | read the whole of a message that's too long for the bottom, or the last one again |
 
 ## The outline
 

@@ -455,6 +455,60 @@ fn the_word_counts_stand_in_one_column() {
     assert_eq!(seen, 2, "{}", d.screen());
 }
 
+/// The first evening: once there was time to read it, the greeting makes room
+/// for the word count and "saved". A message that has only just come stays,
+/// however fast somebody types, one that nobody has seen waits, and F10 has
+/// the last one still.
+#[test]
+fn a_message_makes_room_once_there_was_time_to_read_it() {
+    let mut d = Desk::open(book("message-read", false), 100, 30);
+    let up = |d: &Desk, words: &str| d.status().contains(words);
+    // The running program between two keys, `seconds` after the message came.
+    let after = |d: &mut Desk, seconds: u64| {
+        d.app.tick_message();
+        let said = d.app.said.as_mut().expect("a message is up");
+        said.at = said.at.checked_sub(Duration::from_secs(seconds)).unwrap();
+        d.app.tick_message();
+        d.draw();
+    };
+    assert!(up(&d, "a new book · start typing"), "{}", d.status());
+    after(&mut d, 20);
+    assert!(up(&d, "a new book"), "nobody was there: {}", d.status());
+    d.typed("I");
+    assert!(!up(&d, "a new book"), "{}", d.status());
+    assert!(up(&d, "1 of 80,000 words"), "{}", d.status());
+    // Somebody who types at once and then looks down sees it go by itself.
+    d.app.msg = "a scene came in from the other computer".into();
+    after(&mut d, 1);
+    d.typed("t rained");
+    assert!(up(&d, "came in from"), "no time to read it: {}", d.status());
+    after(&mut d, 20);
+    assert!(!up(&d, "came in from"), "{}", d.status());
+    assert!(up(&d, "2 of 80,000 words"), "{}", d.status());
+    assert!(up(&d, "sav"), "{}", d.status());
+    // It isn't lost: F10 has it, and doesn't put a message away either.
+    d.key(KeyCode::F(10));
+    assert!(d.said().contains("a scene came in from"), "{}", d.screen());
+    d.key(KeyCode::Esc);
+    d.app.msg = "copied 2 words".into();
+    after(&mut d, 20);
+    d.key(KeyCode::F(10));
+    assert_eq!(d.app.msg, "copied 2 words");
+    d.key(KeyCode::Esc);
+    // A paste and a click are going on, too.
+    for go_on in [
+        |d: &mut Desk| d.app.on_paste(" all day"),
+        |d: &mut Desk| d.click_on("rained"),
+    ] {
+        d.app.msg = "copied 2 words".into();
+        after(&mut d, 0);
+        go_on(&mut d);
+        assert_eq!(d.app.msg, "copied 2 words", "only just said");
+        after(&mut d, 20);
+        assert_ne!(d.app.msg, "copied 2 words");
+    }
+}
+
 /// A message is never cut in the middle: one too long for the row is laid
 /// over the rows above it, and the numbers and the keys stay where they are.
 #[test]

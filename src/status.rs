@@ -1,7 +1,7 @@
 //! The bottom row: how the book stands on the left, what to press on the
 //! right, with the help and the way out always last. A message takes the
-//! left side until the next key, and one too long for it is written over the
-//! rows above, so no message is ever cut in the middle.
+//! left side until the writer goes on, and one too long for it is written over
+//! the rows above, so no message is ever cut in the middle.
 
 use crate::app::click::Hit;
 use crate::app::{App, Focus, Overlay, SaveState};
@@ -15,7 +15,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Clear;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The most rows a long message takes over the desk. `F10` shows the rest.
 const MESSAGE_ROWS: usize = 4;
@@ -41,6 +41,61 @@ impl Piece {
 
     fn width(&self) -> usize {
         self.spans.iter().map(Span::width).sum()
+    }
+}
+
+/// The message that's up: when it came, and whether the writer has gone on
+/// since, with a key, a click or a paste.
+pub(crate) struct Said {
+    words: String,
+    pub(crate) at: Instant,
+    gone_on: bool,
+}
+
+impl Said {
+    /// It was up long enough to read: a moment to see it, and a fifth of a
+    /// second for each word.
+    fn read(&self) -> bool {
+        let words = self.words.split_whitespace().count() as u64;
+        self.at.elapsed() >= Duration::from_millis(2000 + 200 * words)
+    }
+}
+
+impl App {
+    /// Once there was time to read it and the writer has gone on, a message
+    /// gives the row back to the word count and "saved". With nobody at the
+    /// desk it waits.
+    pub(crate) fn tick_message(&mut self) {
+        match &self.said {
+            Some(said) if said.words == self.msg => {
+                if said.gone_on && said.read() {
+                    self.hush();
+                }
+            }
+            _ => {
+                self.said = (!self.msg.is_empty()).then(|| Said {
+                    words: self.msg.clone(),
+                    at: Instant::now(),
+                    gone_on: false,
+                });
+            }
+        }
+    }
+
+    /// The writer goes on: a key, a click or a paste, before it does anything.
+    pub(crate) fn go_on(&mut self) {
+        if let Some(said) = &mut self.said {
+            said.gone_on = true;
+        }
+        self.tick_message();
+    }
+
+    /// Put the message away. `F10` still has it.
+    pub(crate) fn hush(&mut self) {
+        self.said = None;
+        if !self.msg.is_empty() {
+            self.last_msg = std::mem::take(&mut self.msg);
+        }
     }
 }
 

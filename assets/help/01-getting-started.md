@@ -23,7 +23,7 @@ There's no book yet the first time, so a page asks how you'd like to begin:
 - **Music**, below that, when you've turned it on.
 - **The bottom row**. On the left, how far along you are: `10,149 of 80,000 words`, a small bar, and what you've written today. On the right, the keys that help where you are, with help and the menu always last. Click a key and it's pressed. Click the numbers and your progress opens.
 
-A narrow window shows fewer keys, and always help and the menu. When Grimoire has something to tell you, it says so on the left of the bottom row, and a long message borrows a few rows more. The next key or a click puts it away. `F10` opens one that's longer still.
+A narrow window shows fewer keys, and always help and the menu. When Grimoire has something to tell you, it says so on the left of the bottom row, and a long message borrows a few rows more. Just go on writing: once there was time to read it, it makes room for your word count again. A click puts it away right now. `F10` opens one that's longer still, and brings back the last one if you missed it.
 
 ## Getting around
 
