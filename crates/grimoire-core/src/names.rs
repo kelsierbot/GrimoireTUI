@@ -71,8 +71,6 @@ pub fn is_reserved(name: &str) -> bool {
     RESERVED.iter().any(|r| r.eq_ignore_ascii_case(base))
 }
 
-/// At most `max` bytes of `s`, on a character boundary, at the last dash in
-/// the second half if there is one, so a word isn't cut in two.
 /// The longest file name nearly every disk takes, in bytes, and the longest
 /// that every disk takes (an encrypted home on Linux is the tight one).
 const ROOM: [usize; 2] = [255, 143];
@@ -99,6 +97,8 @@ pub(crate) fn squeezed<T>(
     }
 }
 
+/// At most `max` bytes of `s`, on a character boundary, at the last dash in
+/// the second half if there is one, so a word isn't cut in two.
 pub(crate) fn cut(s: &str, max: usize) -> String {
     if s.len() <= max {
         return s.to_string();
@@ -177,8 +177,67 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     }
     #[cfg(not(unix))]
     {
-        matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+        if matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y) {
+            return true;
+        }
+        // A RAM disk, or a cloud's own drive letter, may not know a file's
+        // real name, or give back the one it was asked for.
+        #[cfg(windows)]
+        if matches!((file_number(a), file_number(b)), (Some(x), Some(y)) if x == y) {
+            return true;
+        }
+        false
     }
+}
+
+/// What tells one file or folder of a Windows drive from every other: its
+/// drive, its number there, its length and when it was made and written.
+/// `None` when the drive gives files no number, so two of them never look like
+/// one.
+#[cfg(windows)]
+fn file_number(path: &Path) -> Option<[u64; 5]> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, GetFileInformationByHandle,
+    };
+    // Asks for no right to the contents, and opens a folder too.
+    let file = fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .ok()?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return None;
+    }
+    let whole = |high: u32, low: u32| u64::from(high) << 32 | u64::from(low);
+    let number = whole(info.nFileIndexHigh, info.nFileIndexLow);
+    (number != 0).then(|| {
+        [
+            u64::from(info.dwVolumeSerialNumber),
+            number,
+            whole(info.nFileSizeHigh, info.nFileSizeLow),
+            whole(
+                info.ftCreationTime.dwHighDateTime,
+                info.ftCreationTime.dwLowDateTime,
+            ),
+            whole(
+                info.ftLastWriteTime.dwHighDateTime,
+                info.ftLastWriteTime.dwLowDateTime,
+            ),
+        ]
+    })
+}
+
+/// Whether its folder lists `path` under exactly this name. A disk that sees
+/// no difference between capitals also opens it under others.
+pub(crate) fn listed(path: &Path) -> bool {
+    path.parent()
+        .and_then(|dir| fs::read_dir(dir).ok())
+        .is_some_and(|all| {
+            all.flatten()
+                .any(|e| Some(e.file_name().as_os_str()) == path.file_name())
+        })
 }
 
 /// Two paths that name the same thing once both are in composed form. A Mac

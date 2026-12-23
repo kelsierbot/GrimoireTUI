@@ -2322,6 +2322,11 @@ pub fn rename_with_dictionary(
             sync::copies_of(path)
         };
         fs::rename(path, &target).with_context(|| format!("renaming {}", path.display()))?;
+        // A USB stick on Linux says yes to a change of capitals alone and
+        // keeps the old ones: it takes them by way of another name.
+        if crate::names::listed(path) && !crate::names::listed(&target) {
+            rename_all(&[(path.to_path_buf(), target.clone())])?;
+        }
         renamed.push((path.to_path_buf(), target.clone()));
         // Its conflict copies follow it under the new name.
         let new_stem = target

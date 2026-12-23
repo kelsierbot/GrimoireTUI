@@ -119,6 +119,11 @@ fn renaming_a_note_to_a_neighbours_name_in_other_capitals_is_refused() {
     // A note may change the capitals of its own name.
     let p = project::rename(&notes.join("Wren.md"), "WREN").unwrap();
     assert_eq!(name(&p), "WREN.md");
+    assert!(
+        listed(&notes).contains(&"WREN.md".to_string()),
+        "the disk has the new capitals too: {:?}",
+        listed(&notes)
+    );
     assert!(fs::read_to_string(&p).unwrap().contains("A courier."));
     fs::remove_dir_all(&d).unwrap();
 }
