@@ -1,7 +1,20 @@
 ---
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import '../styles/global.css';
-import THEMES from '../themes.json';
+import themes from '../themes.json';
 import sitePackage from '../../package.json';
+
+// Browsers and Cloudflare keep a picture for hours. The mark at the end of
+// its address is made from the picture itself, so a new picture shows at once.
+const marked = (path) => {
+  const mark = createHash('sha256').update(readFileSync(`public${path}`)).digest('hex');
+  return `${path}?v=${mark.slice(0, 8)}`;
+};
+const shot = (name) => marked(`/shots/${name}.webp`);
+const THEMES = themes.map((t) => ({
+  ...t, desk: shot(`themes/${t.slug}`), timer: shot(`themes/pomodoro-${t.slug}`),
+}));
 
 const REPO = 'https://github.com/kelsierbot/GrimoireTUI';
 
@@ -50,7 +63,7 @@ const DEFAULT_THEME = 'Rainbow';
     <meta name="theme-color" content="#15121f" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://grimoiretui.com/" />
-    <meta property="og:image" content="https://grimoiretui.com/og.png" />
+    <meta property="og:image" content={`https://grimoiretui.com${marked('/og.png')}`} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -147,7 +160,7 @@ const DEFAULT_THEME = 'Rainbow';
               with anything, even <code>cat</code>.
             </p>
             <figure class="shot">
-              <img id="hero" src="/shots/themes/rainbow.webp" width="1320" height="916" loading="eager"
+              <img id="hero" src={shot('themes/rainbow')} width="1320" height="916" loading="eager"
                 alt="Grimoire in the Rainbow theme: the book's outline at the left, the timer and the music under it, and the page being written at the right" />
               <figcaption>01: the desk, in <span id="hero-theme">Rainbow</span>: the outline, the timer, the music, the page</figcaption>
             </figure>
@@ -157,7 +170,7 @@ const DEFAULT_THEME = 'Rainbow';
               <button class="link-btn" type="button" data-open-picker>pick a theme</button>.
             </p>
             <figure class="shot">
-              <img src="/shots/demo.webp" width="1200" height="833" loading="lazy"
+              <img src={shot('demo')} width="1200" height="833" loading="lazy"
                 alt="Half a minute with Grimoire: the welcome page, an example book opening, a sentence being written, the menu, the corkboard, the Progress page, the themes changing live, and focus mode" />
               <figcaption>half a minute with Grimoire, from the first start to focus mode</figcaption>
             </figure>
@@ -167,7 +180,7 @@ const DEFAULT_THEME = 'Rainbow';
               an example: all of <em>Alice in Wonderland</em>, yours to poke at.
             </p>
             <figure class="shot">
-              <img src="/shots/welcome.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('welcome')} width="1320" height="916" loading="lazy"
                 alt="The first start: a small tower on green hills under a few stars, and under it the ways in: start a new book, bring in a draft, look at an example book, open a book you already have" />
               <figcaption>02: the first start</figcaption>
             </figure>
@@ -205,7 +218,7 @@ const DEFAULT_THEME = 'Rainbow';
               there's autosave, recovery, history for every scene, and a trash you can undo from.
             </p>
             <figure class="shot">
-              <img src="/shots/history.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('history')} width="1320" height="916" loading="lazy"
                 alt="A scene and its history: the kept versions with their times at the left, and at the right what is new since the picked one" />
               <figcaption>03: a scene's history. Bring a version back, and the words you have now are kept too</figcaption>
             </figure>
@@ -267,12 +280,12 @@ const DEFAULT_THEME = 'Rainbow';
               </tbody>
             </table>
             <figure class="shot">
-              <img src="/shots/menu.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('menu')} width="1320" height="916" loading="lazy"
                 alt="The Esc menu: eight groups at the left, what Revise holds at the right, and a sentence underneath that says what the picked row does" />
               <figcaption>04: the menu. Type to look for something, in your own words</figcaption>
             </figure>
             <figure class="shot">
-              <img src="/shots/focus.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('focus')} width="1320" height="916" loading="lazy"
                 alt="Focus mode in the Kanagawa theme: only the prose, centred" />
               <figcaption>05: focus mode</figcaption>
             </figure>
@@ -294,7 +307,7 @@ const DEFAULT_THEME = 'Rainbow';
               streaks, no days in a row, and a quiet week is just a short bar.
             </p>
             <figure class="shot">
-              <img src="/shots/progress.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('progress')} width="1320" height="916" loading="lazy"
                 alt="The Progress page: words today and this week, the pace lately, the day it all adds up to, each week as a bar and how long each chapter is" />
               <figcaption>06: Progress</figcaption>
             </figure>
@@ -304,12 +317,12 @@ const DEFAULT_THEME = 'Rainbow';
               in the book.
             </p>
             <figure class="shot">
-              <img src="/shots/board.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('board')} width="1320" height="916" loading="lazy"
                 alt="The corkboard: the scenes of Act One as cards under their chapters, each with a short summary, its status, its point of view and its word count" />
               <figcaption>07: the corkboard</figcaption>
             </figure>
             <figure class="shot">
-              <img src="/shots/help.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('help')} width="1320" height="916" loading="lazy"
                 alt="The help inside Grimoire: the topics on the left, Writing open on the right" />
               <figcaption>08: the help, opened from the page</figcaption>
             </figure>
@@ -331,7 +344,7 @@ const DEFAULT_THEME = 'Rainbow';
               Markdown, choose what goes in, and press <kbd>x</kbd>.
             </p>
             <figure class="shot">
-              <img src="/shots/export.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('export')} width="1320" height="916" loading="lazy"
                 alt="The export box: what to make, which acts go in, and how each kind looks" />
               <figcaption>09: the export box</figcaption>
             </figure>
@@ -340,7 +353,7 @@ const DEFAULT_THEME = 'Rainbow';
               <strong>William Shunn's standard manuscript format</strong>.
             </p>
             <figure class="shot">
-              <img src="/shots/manuscript.webp" width="3005" height="1330" loading="lazy"
+              <img src={shot('manuscript')} width="3005" height="1330" loading="lazy"
                 alt="The first three pages of a compiled manuscript: a title page with contact block and word count, Act One and Chapter One on the opening page, a page with a centred # scene break" />
               <figcaption>10: a manuscript for agents and editors</figcaption>
             </figure>
@@ -353,7 +366,7 @@ const DEFAULT_THEME = 'Rainbow';
               <li>Times or Courier, Letter or A4, and a PDF through LibreOffice</li>
             </ul>
             <figure class="shot">
-              <img src="/shots/paperback.webp" width="1700" height="1310" loading="lazy"
+              <img src={shot('paperback')} width="1700" height="1310" loading="lazy"
                 alt="A spread from a 6x9 paperback: a left page with the author's running head facing a chapter opener with a small-caps lead-in" />
               <figcaption>11: a print-ready paperback, 5×8 to 6×9</figcaption>
             </figure>
@@ -375,7 +388,7 @@ const DEFAULT_THEME = 'Rainbow';
               can lose your words.
             </p>
             <figure class="shot">
-              <img src="/shots/conflicts.webp" width="1320" height="916" loading="lazy"
+              <img src={shot('conflicts')} width="1320" height="916" loading="lazy"
                 alt="Settling a Dropbox conflict copy: the scene on the left, the copy on the right, and the choice to take the copy, keep the scene or keep both" />
               <figcaption>12: two devices wrote one scene; nothing was lost</figcaption>
             </figure>
@@ -408,7 +421,7 @@ const DEFAULT_THEME = 'Rainbow';
               night.
             </p>
             <figure class="shot">
-              <img src="/shots/pomodoros.webp" width="1632" height="1198" loading="lazy"
+              <img src={shot('pomodoros')} width="1632" height="1198" loading="lazy"
                 alt="Nineteen small timer scenes, one per theme: a tower, snowy peaks, a castle, cats, the great wave, a neon grid and more" />
               <figcaption>13: every theme's timer, mid-session</figcaption>
             </figure>
@@ -417,7 +430,7 @@ const DEFAULT_THEME = 'Rainbow';
               computer is playing, drawn in the theme's own style, with the song's name on it.
             </p>
             <figure class="shot">
-              <img src="/shots/visualizers.webp" width="1632" height="1198" loading="lazy"
+              <img src={shot('visualizers')} width="1632" height="1198" loading="lazy"
                 alt="Nineteen music visualizers, one per theme: meters, beads, frost, a neon skyline, a rolling wave, a synthwave grid" />
               <figcaption>14: every theme's visualizer</figcaption>
             </figure>
@@ -858,12 +871,11 @@ const DEFAULT_THEME = 'Rainbow';
           if (meta) meta.setAttribute('content', t.bg);
           nameEl.textContent = t.name;
           heroTheme.textContent = t.name;
-          const src = `/shots/themes/${t.slug}.webp`;
-          if (!hero.src.endsWith(src)) hero.src = src;
+          if (!hero.src.endsWith(t.desk)) hero.src = t.desk;
           hero.alt = `Grimoire in the ${t.name} theme: the book's outline at the left, the timer and the music under it, and the page being written at the right`;
           pomo.hidden = !rainbow;
           pomoImg.hidden = rainbow;
-          if (!rainbow) pomoImg.src = `/shots/themes/pomodoro-${t.slug}.webp`;
+          if (!rainbow) pomoImg.src = t.timer;
           chips.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === t.name)));
           rows.forEach((b) => b.classList.toggle('current', b.dataset.theme === t.name));
           if (keep) {
