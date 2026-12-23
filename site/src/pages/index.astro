@@ -9,7 +9,7 @@ import sitePackage from '../../package.json';
 // its address is made from the picture itself, so a new picture shows at once.
 const marked = (path) => {
   const mark = createHash('sha256').update(readFileSync(`public${path}`)).digest('hex');
-  return `${path}?v=${mark.slice(0, 8)}`;
+  return `${path}?v=${mark.slice(0, 10)}`;
 };
 const shot = (name) => marked(`/shots/${name}.webp`);
 const THEMES = themes.map((t) => ({
