@@ -24,39 +24,9 @@ pub struct Entry {
 
 /// `aliases: [Kae, the Ferryman]` or a YAML list under `aliases:`.
 pub fn aliases(front: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut in_list = false;
-    for line in front.lines() {
-        if in_list {
-            if let Some(item) = line.trim_start().strip_prefix("- ") {
-                let v = item.trim().trim_matches(['"', '\'']);
-                if !v.is_empty() {
-                    out.push(v.to_string());
-                }
-                continue;
-            }
-            in_list = false;
-        }
-        let Some((k, v)) = line.split_once(':') else {
-            continue;
-        };
-        if k.trim() != "aliases" && k.trim() != "alias" {
-            continue;
-        }
-        let v = v.trim();
-        if v.is_empty() {
-            in_list = true;
-        } else {
-            let inner = v.trim_start_matches('[').trim_end_matches(']');
-            out.extend(
-                inner
-                    .split(',')
-                    .map(|s| s.trim().trim_matches(['"', '\'']).to_string())
-                    .filter(|s| !s.is_empty()),
-            );
-        }
-    }
-    out
+    let mut names = crate::front::list(front, "aliases");
+    names.extend(crate::front::list(front, "alias"));
+    names
 }
 
 /// Every note in the notebook, with the names that mean it. `ordinary` says

@@ -163,17 +163,19 @@ impl App {
                     }
                     Field::InExports => false,
                     Field::Aliases => {
-                        let list: Vec<String> = aliases
-                            .split(',')
-                            .map(|a| a.trim().to_string())
-                            .filter(|a| !a.is_empty())
-                            .collect();
                         let was = node
                             .front
                             .as_deref()
                             .map(grimoire_core::codex::aliases)
                             .unwrap_or_default();
-                        let new = was != list;
+                        let list: Vec<String> = aliases
+                            .split(',')
+                            .map(|a| a.trim().to_string())
+                            .filter(|a| !a.is_empty())
+                            .collect();
+                        // As the box showed them: a name with a comma in it is
+                        // left alone until somebody types here.
+                        let new = aliases.trim() != was.join(", ") && was != list;
                         if new {
                             node.set_meta_list("aliases", &list);
                         }

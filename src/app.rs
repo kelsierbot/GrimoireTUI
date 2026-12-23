@@ -1580,12 +1580,6 @@ impl App {
             return;
         }
         self.tree_stale = false;
-        let open_was = self.open.map(|i| {
-            (
-                self.project.nodes[i].path.clone(),
-                self.project.nodes[i].seen,
-            )
-        });
         if let Err(e) = self.reload_tree() {
             self.msg = format!("couldn't re-read the book: {e}");
             self.reload_failed = Some(Instant::now());
@@ -1593,14 +1587,12 @@ impl App {
             return;
         }
         self.reload_failed = None;
-        let Some((path, seen)) = open_was else {
-            return;
-        };
-        if self.open.is_some() {
-            return;
-        }
-        // The open scene went. If the same words turn up somewhere else, it
-        // was moved or renamed there: follow it.
+    }
+
+    /// The open scene isn't at `path` any more. If the same words turn up
+    /// somewhere else, it was moved or renamed there: follow it. Otherwise it
+    /// closes, or the next words would be typed into nothing.
+    fn follow_or_close(&mut self, path: &Path, seen: Option<sync::Fingerprint>) {
         let moved = seen.and_then(|fp| {
             self.project
                 .nodes
@@ -1617,7 +1609,7 @@ impl App {
                 );
             }
             None => {
-                self.undo_stash.remove(&path);
+                self.undo_stash.remove(path);
                 self.editor = Editor::from_text("");
                 if self.focus == Focus::Editor {
                     self.focus = Focus::Tree;
@@ -3747,7 +3739,10 @@ impl App {
             .filter(|n| n.kind != Kind::Scene)
             .map(|n| (n.path.clone(), n.expanded))
             .collect();
-        let open_path = self.open.map(|i| self.project.nodes[i].path.clone());
+        let open_was = self.open.map(|i| {
+            let n = &self.project.nodes[i];
+            (n.path.clone(), n.seen)
+        });
         let root = self.project.root.clone();
         let stranded = project::restore_stranded(&root);
         if !stranded.is_empty() {
@@ -3774,7 +3769,9 @@ impl App {
             }
         }
         self.parents = self.project.parents();
-        self.open = open_path.and_then(|p| self.project.nodes.iter().position(|n| n.path == p));
+        self.open = open_was
+            .as_ref()
+            .and_then(|(p, _)| self.project.nodes.iter().position(|n| n.path == *p));
         for old in unsaved {
             if let Some(i) = self.project.nodes.iter().position(|n| n.path == old.path) {
                 let n = &mut self.project.nodes[i];
@@ -3797,6 +3794,11 @@ impl App {
         }
         self.refresh_visible();
         self.refresh_names();
+        if let Some((path, seen)) = open_was
+            && self.open.is_none()
+        {
+            self.follow_or_close(&path, seen);
+        }
         Ok(())
     }
 
@@ -4431,6 +4433,13 @@ impl App {
     }
 
     pub fn on_editor_key(&mut self, key: Key) {
+        // An empty page has nowhere to put a word: say so, don't swallow it.
+        if self.open.is_none() {
+            if matches!(key, Key::Char(_) | Key::Enter) {
+                self.msg = "no scene is open · pick one in the outline and press Enter".into();
+            }
+            return;
+        }
         // With undo, a selection behaves the way it does everywhere else:
         // typing replaces it and Backspace or Delete removes it. Anything else
         // just lets go of it.

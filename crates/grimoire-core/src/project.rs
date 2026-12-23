@@ -15,6 +15,8 @@
 //! Scene metadata lives in YAML frontmatter, which we preserve verbatim so
 //! Obsidian and anything else can read and write it without us mangling it.
 
+use crate::front::{self, eol_of, get as front_get, one_line};
+pub use crate::front::{get as front_scalar, set as set_front, set_list as set_front_list};
 use crate::novel_toml::{self, Setting};
 use crate::submission::{Choice, Contact, Manuscript};
 use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
@@ -568,8 +570,11 @@ impl Node {
         // A parked copy is there to be read and merged by hand, never
         // compiled into the book beside the scene it came from.
         self.compile = !self.parked
-            && get("compile")
-                .is_none_or(|v| !matches!(v.to_lowercase().as_str(), "false" | "no" | "0"));
+            && get("compile").is_none_or(|v| {
+                // "false # not yet" is still no.
+                let word = v.split_whitespace().next().unwrap_or("").to_lowercase();
+                !matches!(word.as_str(), "false" | "no" | "off" | "0")
+            });
         self.title = display_title(&self.path, front.as_deref());
         self.front = front;
     }
@@ -609,7 +614,8 @@ impl Node {
     /// exactly as it was, and keep the fields read from it in step.
     pub fn set_meta(&mut self, key: &str, value: &str) {
         self.front = Some(set_front(self.front.as_deref(), key, value));
-        let v = (!value.trim().is_empty()).then(|| value.trim().to_string());
+        let v = one_line(value);
+        let v = (!v.is_empty()).then_some(v);
         match key {
             "pov" => self.pov = v,
             "status" => self.status = v,
@@ -635,6 +641,10 @@ impl Node {
             }
             out.push_str("---");
             out.push_str(eol);
+            out.push_str(eol);
+        } else if front::split(&self.body).0.is_some() {
+            // First words between two rules would be read back as front
+            // matter, off the page and out of the book. Not under a blank line.
             out.push_str(eol);
         }
         out.push_str(&self.body);
@@ -1436,58 +1446,13 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<()> {
 /// fences may end in CRLF (a Windows checkout); the block keeps its own line
 /// endings, so writing it back changes nothing.
 pub fn split_frontmatter(raw: &str) -> (Option<String>, String) {
-    let (front, body) = frontmatter_parts(raw);
+    let (front, body) = front::split(raw);
     let body = if front.is_some() {
         trim_blank_lines(body)
     } else {
         body
     };
     (front.map(str::to_owned), body.to_owned())
-}
-
-pub(crate) fn frontmatter_parts(raw: &str) -> (Option<&str>, &str) {
-    let s = raw.strip_prefix("\u{feff}").unwrap_or(raw);
-    let Some(rest) = s
-        .strip_prefix("---\n")
-        .or_else(|| s.strip_prefix("---\r\n"))
-    else {
-        return (None, s);
-    };
-    // Find the closing fence at the start of a line.
-    let mut offset = 0usize;
-    for line in rest.split_inclusive('\n') {
-        let trimmed = line.trim_end_matches(['\n', '\r']);
-        if trimmed == "---" {
-            let front = &rest[..offset];
-            let mut key_seen = false;
-            for row in front.lines() {
-                if row.trim().is_empty() || row.trim_start().starts_with('#') {
-                    continue;
-                }
-                if key_seen && (row.starts_with(char::is_whitespace) || row.starts_with("- ")) {
-                    continue;
-                }
-                if row.split_once(':').is_some_and(|(key, value)| {
-                    !key.is_empty()
-                        && key
-                            .chars()
-                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
-                        && (value.is_empty() || value.starts_with(char::is_whitespace))
-                }) {
-                    key_seen = true;
-                } else {
-                    return (None, s);
-                }
-            }
-            if !key_seen {
-                return (None, s);
-            }
-            let body = &rest[offset + line.len()..];
-            return (Some(front), body);
-        }
-        offset += line.len();
-    }
-    (None, s)
 }
 
 /// `s` without the empty lines at its start, LF or CRLF.
@@ -1501,154 +1466,6 @@ fn trim_blank_lines(mut s: &str) -> &str {
             return s;
         }
     }
-}
-
-/// The line ending `text` uses, judged by its first line: CRLF or LF.
-fn eol_of(text: &str) -> &'static str {
-    match text.find('\n') {
-        Some(i) if text[..i].ends_with('\r') => "\r\n",
-        _ => "\n",
-    }
-}
-
-/// Pull a scalar value out of a raw frontmatter block. Deliberately naive —
-/// we only read a few known keys and never rewrite the block.
-fn front_get(front: &str, key: &str) -> Option<String> {
-    for line in front.lines() {
-        let Some((k, v)) = line.split_once(':') else {
-            continue;
-        };
-        if k.trim() == key {
-            let v = unquote(v.trim());
-            let v = v.trim();
-            if v.is_empty() {
-                return None;
-            }
-            return Some(v.to_string());
-        }
-    }
-    None
-}
-
-/// A YAML scalar as written: one surrounding pair of quotes taken off, and
-/// what [`set_front`] escaped inside double quotes (`\"`, `\\`) put back.
-/// Quotes that belong to the value itself stay.
-fn unquote(v: &str) -> String {
-    let pair = |q: char| v.len() >= 2 && v.starts_with(q) && v.ends_with(q);
-    if pair('"') {
-        let inner = &v[1..v.len() - 1];
-        let mut out = String::with_capacity(inner.len());
-        let mut chars = inner.chars();
-        while let Some(c) = chars.next() {
-            if c == '\\' {
-                match chars.next() {
-                    Some(e @ ('"' | '\\')) => out.push(e),
-                    Some(other) => {
-                        out.push('\\');
-                        out.push(other);
-                    }
-                    None => out.push('\\'),
-                }
-            } else {
-                out.push(c);
-            }
-        }
-        out
-    } else if pair('\'') {
-        v[1..v.len() - 1].replace("''", "'")
-    } else {
-        v.to_string()
-    }
-}
-
-/// [`front_get`] for the rest of the crate.
-pub fn front_scalar(front: &str, key: &str) -> Option<String> {
-    front_get(front, key)
-}
-
-fn escape_scalar(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-/// Set `key: value` in a frontmatter block. The first line for that key is
-/// replaced; if there isn't one, it goes at the end. Nothing else changes — not
-/// the order, the comments, or keys Grimoire has never heard of.
-pub fn set_front(front: Option<&str>, key: &str, value: &str) -> String {
-    let value = value.trim();
-    let needs_quotes = value.contains(':')
-        || value.contains('#')
-        || value.starts_with([
-            '"', '\'', '[', '{', '-', '&', '*', '!', '|', '>', '%', '@', '`',
-        ]);
-    let line = if value.is_empty() {
-        format!("{key}:")
-    } else if needs_quotes {
-        format!("{key}: \"{}\"", escape_scalar(value))
-    } else {
-        format!("{key}: {value}")
-    };
-    let eol = eol_of(front.unwrap_or(""));
-    let mut out = String::new();
-    let mut done = false;
-    for l in front.unwrap_or("").lines() {
-        let is_key =
-            !l.starts_with([' ', '\t']) && l.split_once(':').is_some_and(|(k, _)| k.trim() == key);
-        if is_key && !done {
-            out.push_str(&line);
-            done = true;
-        } else {
-            out.push_str(l);
-        }
-        out.push_str(eol);
-    }
-    if !done {
-        out.push_str(&line);
-        out.push_str(eol);
-    }
-    out
-}
-
-/// Set `key` to a list, written the way Obsidian writes one (`- item` under
-/// the key), replacing the key and any list that was under it. An empty list
-/// takes the key out.
-pub fn set_front_list(front: Option<&str>, key: &str, items: &[String]) -> String {
-    let eol = eol_of(front.unwrap_or(""));
-    let mut out = String::new();
-    let mut skipping = false;
-    let mut placed = false;
-    let block = || -> String {
-        if items.is_empty() {
-            return String::new();
-        }
-        let mut b = format!("{key}:{eol}");
-        for i in items {
-            b.push_str(&format!("  - {}{eol}", i.replace(['\r', '\n'], " ")));
-        }
-        b
-    };
-    for l in front.unwrap_or("").lines() {
-        let indented = l.starts_with([' ', '\t']) || l.trim_start().starts_with("- ");
-        if skipping && indented {
-            continue;
-        }
-        skipping = false;
-        let is_key =
-            !l.starts_with([' ', '\t']) && l.split_once(':').is_some_and(|(k, _)| k.trim() == key);
-        if is_key {
-            skipping = true;
-            if !placed {
-                out.push_str(&block());
-                placed = true;
-            }
-            continue;
-        }
-        out.push_str(l);
-        out.push_str(eol);
-    }
-    if !placed {
-        out.push_str(&block());
-    }
-    out
 }
 
 /// `01-the-archive.md` -> `The Archive`, unless frontmatter names it.
@@ -1951,8 +1768,8 @@ pub fn scaffold_with(root: &Path, title: Option<&str>, shape: &Shape) -> Result<
                 write_new(
                     &path,
                     &format!(
-                        "---\ntitle: \"{}\"\npov:\nstatus: {}\nsynopsis:\n{target}---\n\n{body}{}",
-                        escape_scalar(&scene.title),
+                        "---\ntitle: {}\npov:\nstatus: {}\nsynopsis:\n{target}---\n\n{body}{}",
+                        front::quoted(&scene.title),
                         scene.status,
                         if body.is_empty() { "" } else { "\n" }
                     ),
@@ -2234,8 +2051,8 @@ fn write_new(path: &Path, body: &str) -> Result<()> {
 /// whatever is already there. Nothing existing is renamed, so links from
 /// Obsidian or anywhere else keep working. Returns the new path.
 pub fn create(dir: &Path, name: &str, folder: bool) -> Result<PathBuf> {
-    let name = name.trim();
-    let name = if name.is_empty() { "Untitled" } else { name };
+    let name = one_line(name);
+    let name = if name.is_empty() { "Untitled" } else { &name };
     // The folder can be missing from a book that's there. A missing book isn't
     // made again around it.
     if !dir.exists() && book_root(dir).is_none() {
@@ -2258,10 +2075,10 @@ pub fn create(dir: &Path, name: &str, folder: bool) -> Result<PathBuf> {
         anyhow::bail!("{} already exists", path.display());
     }
     // The title is kept exactly as typed; only the filename is tidied.
-    let title = escape_scalar(name);
+    let title = front::quoted(name);
     write_atomic(
         &path,
-        &format!("---\ntitle: \"{title}\"\npov:\nstatus: draft\nsynopsis:\n---\n\n"),
+        &format!("---\ntitle: {title}\npov:\nstatus: draft\nsynopsis:\n---\n\n"),
     )?;
     Ok(path)
 }
@@ -2282,7 +2099,7 @@ pub fn rename_with_dictionary(
     name: &str,
     ordinary: &dyn Fn(&str) -> bool,
 ) -> Result<(PathBuf, Vec<PathBuf>)> {
-    let name = name.trim();
+    let name = &one_line(name);
     if name.is_empty() {
         anyhow::bail!("it needs a name");
     }
@@ -2370,7 +2187,7 @@ pub fn rename_with_dictionary(
     // A file that isn't UTF-8 keeps its bytes: renamed, never rewritten.
     if !folder
         && let Ok(raw) = fs::read_to_string(&target)
-        && let Some(updated) = retitle(&raw, name)
+        && let Some(updated) = front::retitled(&raw, name)
     {
         anyhow::ensure!(
             matches!(
@@ -2408,30 +2225,6 @@ fn clash_message(file: &str, other: &Path) -> String {
         "“{file}” would clash with “{theirs}” — Dropbox, Box, Macs and Windows treat names \
          that differ only in capitals or accents as one file"
     )
-}
-
-/// Swap the `title:` line inside a frontmatter block. `None` when there is no
-/// block or no title in it — then the filename is already the name.
-fn retitle(raw: &str, name: &str) -> Option<String> {
-    let (front, body) = split_frontmatter(raw);
-    let front = front?;
-    let eol = eol_of(raw.strip_prefix('\u{feff}').unwrap_or(raw));
-    let mut done = false;
-    let mut out = String::new();
-    for line in front.lines() {
-        if !done
-            && line
-                .split_once(':')
-                .is_some_and(|(k, _)| k.trim() == "title")
-        {
-            out.push_str(&format!("title: \"{}\"{eol}", escape_scalar(name)));
-            done = true;
-        } else {
-            out.push_str(line);
-            out.push_str(eol);
-        }
-    }
-    done.then(|| format!("---{eol}{out}---{eol}{eol}{body}"))
 }
 
 /// Why nothing is written while [`is_here`] says no.
@@ -3131,7 +2924,7 @@ pub fn settle_compared(
             // Titled as what it is, so the tree tells the two apart.
             if let Ok(before) = fs::read_to_string(&to) {
                 let title = front_title(&before).unwrap_or_else(|| display_title(&original, None));
-                if let Some(after) = retitle(&before, &format!("{title} — {label}")) {
+                if let Some(after) = front::retitled(&before, &format!("{title} — {label}")) {
                     write_atomic(&to, &after)?;
                     out.texts.push((to.clone(), before, after));
                 }
