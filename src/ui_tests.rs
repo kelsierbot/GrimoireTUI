@@ -20,6 +20,7 @@ use unicode_segmentation::UnicodeSegmentation;
 mod boxes;
 mod cork;
 mod dragging;
+mod finding;
 mod keeping;
 mod menu;
 mod new_book;

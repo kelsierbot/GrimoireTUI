@@ -68,6 +68,27 @@ fn quote_opens(before: Option<char>, after: Option<char>) -> bool {
     opens_after(before)
 }
 
+/// The curly quote that a typed `"` or `'` stands for, between the text that is
+/// `before` it and the text `after` it.
+pub(crate) fn curly(typed: char, before: &str, after: &[char]) -> char {
+    let before = before.chars().rev().find(|&c| !is_mark(c));
+    let behind = || after.iter().copied().skip_while(|&c| is_mark(c));
+    let opens = quote_opens(before, behind().next());
+    if typed == '"' {
+        return if opens { '“' } else { '”' };
+    }
+    let word: String = behind().take_while(|c| c.is_alphanumeric()).collect();
+    let elided = ELIDED.contains(&word.to_lowercase().as_str())
+        // '90s, '08
+        || (word.len() >= 2 && word.chars().take(2).all(|d| d.is_ascii_digit()));
+    let apostrophe = before.is_some_and(char::is_alphanumeric) && !word.is_empty();
+    if opens && !elided && !apostrophe {
+        '‘'
+    } else {
+        '’'
+    }
+}
+
 /// `line` with book typography. Borrowed when there's nothing to change.
 pub fn line(text: &str, hyphen: SpacedHyphen) -> Cow<'_, str> {
     if !text.chars().any(|c| matches!(c, '"' | '\'' | '-' | '.')) {
@@ -75,45 +96,14 @@ pub fn line(text: &str, hyphen: SpacedHyphen) -> Cow<'_, str> {
     }
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len() + 8);
-    // The last character written that wasn't a Markdown mark.
-    let prev_real = |out: &String| out.chars().rev().find(|&c| !is_mark(c));
-    let next_real = |from: usize| chars[from..].iter().copied().find(|&c| !is_mark(c));
 
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         match c {
-            '"' => {
-                let before = prev_real(&out);
-                let after = next_real(i + 1);
-                out.push(if quote_opens(before, after) {
-                    '“'
-                } else {
-                    '”'
-                });
-                i += 1;
-            }
-            '\'' => {
-                let before = prev_real(&out);
-                let after = next_real(i + 1);
-                let word_after: String = chars[i + 1..]
-                    .iter()
-                    .skip_while(|c| is_mark(**c))
-                    .take_while(|c| c.is_alphanumeric())
-                    .collect();
-                let opens = quote_opens(before, after);
-                let elided = opens
-                    && (ELIDED.contains(&word_after.to_lowercase().as_str())
-                        // '90s, '08
-                        || (word_after.len() >= 2
-                            && word_after.chars().take(2).all(|d| d.is_ascii_digit())));
-                let apostrophe = before.is_some_and(char::is_alphanumeric)
-                    && after.is_some_and(char::is_alphanumeric);
-                out.push(if elided || apostrophe || !opens {
-                    '’'
-                } else {
-                    '‘'
-                });
+            '"' | '\'' => {
+                let quote = curly(c, &out, &chars[i + 1..]);
+                out.push(quote);
                 i += 1;
             }
             '-' if chars.get(i + 1) == Some(&'-') => {
