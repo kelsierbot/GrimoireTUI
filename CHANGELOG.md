@@ -1,5 +1,99 @@
 # Changelog
 
+## 0.10.0 · The easy one
+
+Every screen was tried as three people: somebody who has never opened a
+terminal, somebody with a finished Word draft, and somebody who writes a
+little every day. Wherever one of them stopped and wondered, something
+changed. Then came a long hunt for bugs, about 140 of them, starting with
+the ones that could cost you words.
+
+Your books open just as they were, and the keys you know still work.
+
+### Getting started
+
+- **A quiet welcome page** instead of a full desk. Start a new book, bring
+  in a draft, look at an example, or open a book you already have. Nothing
+  is made on your disk until you choose.
+- **Start a new book** is one box: its name, its shape, and whether the big
+  pieces are acts, parts or books, with a picture of the outline you'll get.
+  It opens on the first scene, ready to type.
+- **Bring in a draft** finds the file for you. The box lists the Word,
+  Markdown and text files in Documents, Desktop, Downloads and your synced
+  folders, newest first. Type a few letters, click one, or drop a file on
+  the window. *Open another book…* works the same way.
+- **An example book** to look around in: all of *Alice's Adventures in
+  Wonderland*, with a notebook and a short list of things to try. It's under
+  *Esc › Help* whenever you want it.
+
+### The desk
+
+- **One menu.** `Esc` opens a box with eight groups and a search that knows
+  the words you'd use: *word count*, *backup*, *dark mode*. Every row says
+  what it does. Right-click the outline and the menu opens on it.
+- **A bottom row you can read**: the book's words, today's words, *saved*,
+  and the three keys that lead to everything else. A message steps aside
+  once you've had time to read it, and `F10` brings the last one back.
+- **Clicks work** in nearly every list and box, the way back is always in the
+  same corner, and it all fits a small window.
+- **Goals can have a date.** Write *March 1* or *12 weeks* and Grimoire works
+  out how many words a day that takes. The progress page shows your weeks,
+  your pace and how long each chapter is.
+- **The corkboard** has room for more of what happens on each card, and
+  `Ctrl-Z` takes back whatever you did on it.
+- **How your exports look** is set inside the app, all of it: the paperback's
+  type and chapter openings and the ebook's description join the manuscript's
+  look and your author details. No file to edit.
+- **Writing sessions** can bring back a single scene, even one that was
+  renamed, moved or deleted since.
+
+### Your words are safer
+
+- If the drive with your book goes away while you write, your words stay on
+  the page and are saved as soon as they can be. Saving used to fail on many
+  USB sticks and network drives. It works there now.
+- If another program empties a scene or writes over it while your book is
+  open, the words you had are in the scene's history. A scene that is still
+  empty the next time gets them offered back.
+- An export never replaces a file you've worked in. The Word document with
+  your editor's comments stays beside the new one, with the day in its name.
+- On Windows a paste arrives whole, curly quotes and all. It used to come in
+  letter by letter, and a Tab in it could turn the rest into keys.
+- Undo goes back much further in a long scene, and redo no longer loses the
+  newest words. Undoing a rename puts every link back as it was.
+- A dragged row lands where you drop it, and a title keeps its question
+  mark, its colon and its number.
+
+### Drafts in, books out
+
+- A Word draft brings its comments along as notes, and no longer loses text
+  boxes, drop caps, numbered headings or line breaks. One broken footnote
+  doesn't turn the whole file away.
+- Poems and letters keep their lines, with a gap between the verses, in the
+  Word document, the paperback and the ebook.
+- Find knows that `'` and `’` are the same, and a replacement gets the quotes
+  your draft uses.
+- Reading aloud reads the story and leaves your notes out. If the voice
+  stops working, Grimoire says so.
+- In a very long book, finding your characters' names across all the scenes
+  takes a tenth of a second instead of three.
+
+### New names
+
+The menu uses plainer words now. The old names still find their rows when
+you type them.
+
+- *Compile to Markdown* is **One Markdown file**
+- *Update the project map* is **One-page map of the book**
+- *Notes & TKs* is **Notes to yourself…**
+- *Echo words* is **Show repeated words**
+- *Find in this scene* is **Find & replace…**
+- *Typewriter scrolling* is **Keep the line in the middle**
+- The *Pomodoro* is just **the timer**
+
+A new book is split into acts unless you pick something else. Books you
+already have keep their own word.
+
 ## 0.9.3 · Find your books and keep your place
 
 - If a book cannot open after a move, Grimoire tries to put it back. If that fails too, the desk pauses writing and shows both folders. Press `O` to see the moved book or `Enter` to try again.

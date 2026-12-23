@@ -35,7 +35,7 @@ and everything else was built around it.
 
 ## Install
 
-**[Download Grimoire 0.9.3](https://github.com/kelsierbot/GrimoireTUI/releases/tag/v0.9.3)**
+**[Download Grimoire 0.10.0](https://github.com/kelsierbot/GrimoireTUI/releases/tag/v0.10.0)**
 
 **Windows**: open PowerShell or Command Prompt and paste:
 
@@ -836,7 +836,7 @@ remote-control sources.
 
 ## Status
 
-Grimoire 0.9.3 includes the features described here. See the [changelog](CHANGELOG.md) for the changes in each release.
+Grimoire 0.10.0 includes the features described here. See the [changelog](CHANGELOG.md) for the changes in each release.
 
 Limits: spellcheck is English only, and Spotify isn't supported on Windows.
 
