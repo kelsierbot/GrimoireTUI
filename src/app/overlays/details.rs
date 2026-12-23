@@ -174,21 +174,26 @@ impl App {
                     }
                 }
                 Field::Aliases => {
-                    let list: Vec<String> = aliases
-                        .split(',')
-                        .map(|a| a.trim().to_string())
-                        .filter(|a| !a.is_empty())
-                        .collect();
                     let was = node
                         .front
                         .as_deref()
                         .map(grimoire_core::codex::aliases)
                         .unwrap_or_default();
-                    if was != list {
-                        node.set_meta_list("aliases", &list);
-                        true
-                    } else {
+                    // As the box showed them: a name with a comma in it is
+                    // left alone until somebody types here.
+                    if aliases.trim() == was.join(", ") {
                         false
+                    } else {
+                        let list: Vec<String> = aliases
+                            .split(',')
+                            .map(|a| a.trim().to_string())
+                            .filter(|a| !a.is_empty())
+                            .collect();
+                        let differ = was != list;
+                        if differ {
+                            node.set_meta_list("aliases", &list);
+                        }
+                        differ
                     }
                 }
             };

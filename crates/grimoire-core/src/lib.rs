@@ -16,6 +16,7 @@ mod dice;
 pub mod editor;
 pub mod export;
 pub mod export_print;
+mod front;
 pub mod history;
 pub mod import;
 pub mod letters;

@@ -41,7 +41,7 @@ The lines between `---` at the top of a scene:
 - `target`: the scene's word target.
 - `compile: false`: keep it in the outline but out of exports.
 
-A note can have `aliases` too. Grimoire only changes the one line it means to, so Obsidian and anything else can keep fields of their own there.
+A note can have `aliases` too. Grimoire only changes the one field it means to, so Obsidian and anything else can keep fields of their own there. A synopsis that runs over several lines is fine, and so is a remark of yours after a `#`.
 
 ## novel.toml
 

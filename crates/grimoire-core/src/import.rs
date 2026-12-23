@@ -238,11 +238,8 @@ fn decode(raw: &[u8]) -> String {
 /// list under a key) is front matter; prose between two `---` lines is the
 /// story, and stays.
 fn split_frontmatter(text: &str) -> (Option<String>, &str) {
-    let (front, body) = crate::project::frontmatter_parts(text);
-    (
-        front.and_then(|f| crate::project::front_scalar(f, "title")),
-        body,
-    )
+    let (front, body) = crate::front::split(text);
+    (front.and_then(|f| crate::front::get(f, "title")), body)
 }
 
 fn is_break(line: &str) -> bool {
