@@ -2,17 +2,20 @@
 
 ## Word targets
 
-*Esc › This book › Goals…* sets how many words the book is aiming for and how many a day. Type the numbers, or start from a preset:
+*Esc › This book › Goals…* holds what you're aiming for, in four rows. Go from one to the next with `↑↓`, `Tab` or a click, and type:
 
-- **A month of drafting**: 50,000 words, about 1,667 a day for thirty days.
-- **A short story**: 5,000 words, 500 a day.
-- **A novel**: 80,000 words, 1,000 a day.
+- **The whole book**: how many words the finished draft should have. 80,000 to begin with.
+- **Done by**: a day you'd like to be finished, if there is one. Write it the way you'd say it: `March 1`, `1 March 2027`, `2027-03-01`, `12 weeks`, `in 3 months`. The line below says which day that is and how many words a day it takes from here. Empty is fine, and most books are happier without one.
+- **Each day**: how many words make a good day. With a date it's worked out for you, and you can still write your own.
+- **Start from**: numbers to begin with, one `←→` or click away. *A novel* is 80,000 words, 1,000 a day. *A short story* is 5,000 words, 500 a day. *A month of drafting* is 50,000 words in thirty days, today the first of them, so 1,667 a day.
 
-They're kept in the book's `novel.toml`, so you can change them there too:
+`Enter` keeps them, `Esc` leaves them as they were.
 
-- **The book**: `target_words` in `novel.toml` (80,000 to begin with). The bottom row shows how far along you are, like `10,149 of 80,000 words`, with a small bar.
-- **Each day**: `daily_target` in `novel.toml`. *today* in the bottom row is what the book has grown by since midnight. It goes below zero after a day of cutting, and turns to the accent colour once you reach the day's target.
-- **A scene**: `target:` in its frontmatter. The page's title then shows the scene's progress, like `Scene One · 812 / 1,500`, and the corkboard shows it on the card.
+The bottom row shows where you are: `10,149 of 80,000 words` with a small bar, and *today*, which is what the book has grown by since midnight. It goes below zero after a day of cutting, and turns to the accent colour once you reach the day's number.
+
+A single scene can have a target of its own, in *Scene details…* (`i` in the outline). The page's title then shows how far along the scene is, and so does its card on the corkboard.
+
+The goals are kept in the book's `novel.toml` (`target_words`, `finish_by`, `daily_target`), and a scene's in its own file (`target`).
 
 Notes and TKs never count.
 
@@ -20,10 +23,14 @@ Notes and TKs never count.
 
 *Esc › Writing tools › Progress…* (or a click on the numbers at the bottom left, or `Ctrl-K` › *Progress*) shows how the book is coming along:
 
-- The book's words against its goal, as a bar.
-- **Each week**: what you wrote in each of the last eight weeks, as bars.
-- **Your pace**: about how many words a week you've written lately, and roughly when you'll reach your goal at that pace.
-- **Today**: what you've written so far, against what you aim for in a day.
+- **The book** against its goal, as a bar.
+- **Today** and **this week**: what you've written, against what you aim for in a day.
+- **Lately**: about how many words a week you write, once there are enough to say.
+- **The goal**: roughly when you'll reach it at that pace. With a date of your own, how many words a day get you there by then.
+- **Each week**: the last eight weeks, as bars.
+- **Each chapter**: how long every chapter is, side by side, with the one you're writing in the accent colour. A quick way to see which one runs long. In a small window it makes room for the rest.
+
+`g` changes the goals.
 
 It's there to encourage, never to nag. There are no streaks and no days in a row, and a quiet week is just a short bar. Grimoire starts keeping the record the first time you write with this version, one line a day in the book's hidden `.grimoire` folder, so the weeks fill in as you go.
 

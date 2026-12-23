@@ -46,6 +46,68 @@ pub(crate) fn edit(
     true
 }
 
+/// A number typed on a row, kept in threes as it grows ("80,000"), with the
+/// caret between the same digits. The first digit typed on a `fresh` one takes
+/// its place, the way typing over something picked does.
+pub(crate) fn number(
+    buf: &mut String,
+    caret: &mut Option<usize>,
+    key: Key,
+    most: usize,
+    fresh: &mut bool,
+) -> bool {
+    if *fresh && matches!(key, Key::Char(c) if c.is_ascii_digit()) {
+        buf.clear();
+        *caret = None;
+    }
+    let chars: Vec<char> = buf.chars().collect();
+    let at = caret.unwrap_or(chars.len()).min(chars.len());
+    // The commas come and go, so the place is kept as the digits after it.
+    let mut after = chars[at..].iter().filter(|c| c.is_ascii_digit()).count();
+    let mut digits: String = chars.iter().filter(|c| c.is_ascii_digit()).collect();
+    let here = digits.len() - after;
+    match key {
+        Key::Char(c) if c.is_ascii_digit() => {
+            if digits.len() < most {
+                digits.insert(here, c);
+            }
+        }
+        Key::Backspace if here > 0 => {
+            digits.remove(here - 1);
+        }
+        Key::Delete if after > 0 => {
+            digits.remove(here);
+            after -= 1;
+        }
+        Key::Backspace | Key::Delete => {}
+        Key::Left => after = (after + 1).min(digits.len()),
+        Key::Right => after = after.saturating_sub(1),
+        Key::Home => after = digits.len(),
+        Key::End => after = 0,
+        _ => return false,
+    }
+    *fresh = false;
+    *buf = in_threes(&digits);
+    *caret = buf
+        .char_indices()
+        .rev()
+        .filter(|(_, c)| c.is_ascii_digit())
+        .take(after)
+        .last()
+        .map(|(i, _)| i);
+    true
+}
+
+/// "80000" as "80,000"; anything that isn't a plain number stays as it is.
+pub(crate) fn in_threes(buf: &str) -> String {
+    figure(buf).map_or_else(|| buf.to_string(), crate::text::thousands)
+}
+
+/// The number in a field, commas and all; `None` when there isn't one.
+pub(crate) fn figure(buf: &str) -> Option<usize> {
+    buf.replace(',', "").trim().parse().ok()
+}
+
 /// The box's words with the caret drawn in them, in at most `room` columns:
 /// the view slides along so the caret always shows. At the end the caret is
 /// the block it always was; inside the words it sits on its letter.
@@ -127,6 +189,33 @@ mod tests {
             edit(&mut buf, &mut caret, *k, 60, |_| true);
         }
         (buf, caret)
+    }
+
+    #[test]
+    fn a_number_keeps_its_commas_and_the_caret_its_place() {
+        use Key::{Backspace, Char, Delete, End, Home, Left, Right};
+        let (mut buf, mut caret, mut fresh) = ("80,000".to_string(), None, true);
+        let mut press = |keys: &[Key]| {
+            for &k in keys {
+                number(&mut buf, &mut caret, k, 7, &mut fresh);
+            }
+            let mut shown = buf.clone();
+            shown.insert(caret.unwrap_or(buf.len()), '|');
+            shown
+        };
+        assert_eq!(press(&[Left]), "80,00|0", "an arrow keeps what's there");
+        assert_eq!(press(&[Char('5')]), "800,05|0");
+        assert_eq!(press(&[Left, Left, Backspace]), "80,|050");
+        assert_eq!(press(&[Home, Delete]), "|50", "no noughts in front");
+        assert_eq!(press(&[Right, Char('1'), Char('2'), Char('3')]), "51,23|0");
+        assert_eq!(press(&[End, Char('4'), Char('5')]), "5,123,045|");
+        assert_eq!(press(&[Char('6'), Char('x')]), "5,123,045|", "seven digits");
+
+        // Typing over one that was just come to takes its place.
+        let (mut buf, mut caret, mut fresh) = ("80,000".to_string(), None, true);
+        number(&mut buf, &mut caret, Char('9'), 7, &mut fresh);
+        number(&mut buf, &mut caret, Char('0'), 7, &mut fresh);
+        assert_eq!((buf.as_str(), caret, fresh), ("90", None, false));
     }
 
     #[test]

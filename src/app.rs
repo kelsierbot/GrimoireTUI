@@ -466,11 +466,14 @@ pub enum Overlay {
         compile: bool,
         aliases: String,
     },
-    /// The book's word goal and a day's: two numbers to type, or a preset.
+    /// The book's word goal, a day to be done by and a day's words: typed, or
+    /// one of a few to start from.
     Goals {
         sel: usize,
         book: String,
+        by: String,
         day: String,
+        fresh: bool,
     },
     /// Reading the scene aloud: the sentence being read is highlighted, and
     /// the keys pause, skip and stop.
@@ -1960,10 +1963,7 @@ impl App {
                     others: self.other_books(),
                 }
             }
-            Action::Progress => {
-                self.note_day(true);
-                self.overlay = Overlay::Progress;
-            }
+            Action::Progress => self.open_progress(),
             Action::ReadAloud => self.start_reading(),
             Action::Details => self.open_details(),
             Action::SpellingLanguage => self.next_spelling_language(),
@@ -1972,13 +1972,7 @@ impl App {
             Action::Paste => self.paste_clipboard(),
             Action::SelectAll => self.select_all(),
             Action::Restore => self.restore_selected(),
-            Action::Goals => {
-                self.overlay = Overlay::Goals {
-                    sel: 0,
-                    book: self.project.meta.target_words.to_string(),
-                    day: self.project.meta.daily_target.to_string(),
-                }
-            }
+            Action::Goals => self.open_goals(),
             Action::Voices => self.open_voices(),
             Action::TaughtWords => self.open_taught(),
             Action::WhereKept => self.open_kept(),

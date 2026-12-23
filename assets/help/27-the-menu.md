@@ -31,7 +31,7 @@ Whichever row is highlighted says what it does, just under the list. `?` opens t
 - **Move up** (`K`) and **Move down** (`J`): the scene or folder you're on, one place. You can also drag rows with the mouse.
 - **Scene history…** (`H`): every saved version of the scene, to compare or bring back. See *History & recovery*.
 - **Search the whole book…** (`/`): a word or phrase in every scene and note, with replace. See *Find & replace*.
-- **Goals…**: how many words the book is aiming for, and each day. Presets include a month of drafting (50,000 words).
+- **Goals…**: how many words the book is aiming for, a day to be done by if you like, and how many words make a good day.
 - **Writing sessions…**: your sittings, like a diary, each one to look back at. See *Writing sessions*.
 - **Save this session now**: keeps the sitting so far, without waiting until you quit.
 - **Compile to Markdown**: the whole manuscript as one Markdown file in the book's folder.
@@ -54,7 +54,7 @@ Some of these want a scene open, so they show up once you're in one.
 - **Turn echo words on**: lights up a word you've used again within about forty words of the last time, like "the lamp… the lamp". Little words like *the* and *and*, and your characters' names, are left out. It's easy to miss while you write and easy to fix once you can see it. The same row turns it off.
 - **Check names…**: finds names spelled two ways, like Oren and Orin. See *The notebook & names*.
 - **Start a sprint…**: a word goal and a number of minutes, and the status bar keeps count. See *Sprints & targets*.
-- **Progress…**: your words each week, your pace lately, and roughly when you'll reach your goal. No streaks, ever.
+- **Progress…**: your words each week, how long each chapter is, your pace lately, and roughly when you'll reach your goal. No streaks, ever.
 - **Start the timer** (`F2`) and **Reset the timer** (`F3`): the Pomodoro. See *The Pomodoro*.
 - **Read aloud**: reads the scene out loud from where you are, highlighting each sentence. `Space` pauses, `←` `→` skip, `-` `+` change the speed, `Esc` stops. See *Revision*.
 - **Music player…** (`F7`): while music is on.

@@ -184,7 +184,7 @@ impl App {
             Overlay::Taught { .. } => self.on_taught_key(key),
             Overlay::Kept { .. } => self.on_kept_key(key),
             Overlay::Progress => match key {
-                Key::Char('g') => self.run_action(Action::Goals),
+                Key::Char('g') => self.open_goals(),
                 Key::Esc | Key::Enter | Key::Char('q' | ' ') => self.overlay = Overlay::None,
                 _ => {}
             },

@@ -565,12 +565,23 @@ pub fn save(root: &Path, byline: &str, contact: &Contact, look: &Manuscript) -> 
     crate::atomic::write_text(&path, &text)
 }
 
-/// Write the book's goal and a day's into novel.toml, leaving everything
-/// else in it as it was.
-pub fn save_goals(root: &Path, book: usize, day: usize) -> Result<()> {
+/// Write the book's goal, a day's and the date to be done by into novel.toml,
+/// leaving everything else in it as it was.
+pub fn save_goals(
+    root: &Path,
+    book: usize,
+    day: usize,
+    by: Option<chrono::NaiveDate>,
+) -> Result<()> {
     let (path, old) = read_settings(root)?;
-    let text = put_key(&old, "target_words", &book.to_string());
-    let text = put_key(&text, "daily_target", &day.to_string());
+    let mut text = put_key(&old, "target_words", &book.to_string());
+    text = put_key(&text, "daily_target", &day.to_string());
+    // A book that never had a date doesn't get an empty one.
+    let had = toml::from_str::<toml::Table>(&old).is_ok_and(|t| t.contains_key("finish_by"));
+    if by.is_some() || had {
+        let date = by.map_or(String::new(), |d| d.to_string());
+        text = put_key(&text, "finish_by", &format!("\"{date}\""));
+    }
     toml::from_str::<toml::Table>(&text).context("the new novel.toml didn't read back")?;
     crate::atomic::write_text(&path, &text)
 }
@@ -597,6 +608,39 @@ mod tests {
         assert_eq!(m.spacing, Spacing::OneAndHalf);
         assert_eq!(m.chapter_heading, ChapterHeading::Caps);
         assert_eq!(m.ending, Ending::TheEnd);
+    }
+
+    #[test]
+    fn a_date_to_be_done_by_is_kept_and_taken_back_and_never_added_on_its_own() {
+        let dir = std::env::temp_dir().join(format!("grimoire-goal-date-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("novel.toml");
+        let old = "title = \"Salt\"\npart_label = \"Part\" # mine\n\n[ebook]\nlanguage = \"fr\"\n";
+        std::fs::write(&file, old).unwrap();
+        let read = || std::fs::read_to_string(&file).unwrap();
+        let by = || crate::project::Project::load(&dir).unwrap().meta.finish_by;
+
+        // No date asked for, none written.
+        save_goals(&dir, 70_000, 900, None).unwrap();
+        assert!(!read().contains("finish_by"), "{}", read());
+        assert_eq!(by(), None);
+
+        let march = chrono::NaiveDate::from_ymd_opt(2027, 3, 1).unwrap();
+        save_goals(&dir, 70_000, 900, Some(march)).unwrap();
+        assert_eq!(by(), Some(march));
+        let now = read();
+        assert!(now.contains("part_label = \"Part\" # mine"), "{now}");
+        assert!(now.contains("[ebook]\nlanguage = \"fr\""), "{now}");
+        assert!(
+            now.find("finish_by").unwrap() < now.find("[ebook]").unwrap(),
+            "a setting of the book, not of its ebook: {now}"
+        );
+
+        // Taken back, and the rest still reads.
+        save_goals(&dir, 70_000, 900, None).unwrap();
+        assert_eq!(by(), None);
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

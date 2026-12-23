@@ -29,6 +29,9 @@ pub struct ProjectMeta {
     pub draft: String,
     pub target_words: usize,
     pub daily_target: usize,
+    /// The day the writer would like to be done, if there is one.
+    #[serde(deserialize_with = "lenient_date")]
+    pub finish_by: Option<chrono::NaiveDate>,
     /// What this book calls its largest division: "Part", or "Act", or "Book".
     /// Names new ones, and the app says it back to you everywhere.
     pub part_label: String,
@@ -61,6 +64,21 @@ where
         .ok()
         .and_then(|v| v.try_into().ok())
         .unwrap_or_default())
+}
+
+/// `"2027-03-01"`, or the same without quotes. Anything else is no date.
+fn lenient_date<'de, D>(d: D) -> std::result::Result<Option<chrono::NaiveDate>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let date = match toml::Value::deserialize(d) {
+        Ok(toml::Value::String(s)) => s,
+        Ok(toml::Value::Datetime(t)) => t.to_string(),
+        _ => return Ok(None),
+    };
+    Ok(date
+        .get(..10)
+        .and_then(|day| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()))
 }
 
 /// `[ebook]` in novel.toml. Every field is optional; an EPUB is valid
@@ -132,6 +150,7 @@ impl Default for ProjectMeta {
             draft: String::new(),
             target_words: 80_000,
             daily_target: 1_000,
+            finish_by: None,
             part_label: "Part".into(),
             sections: Vec::new(),
             contact: crate::submission::Contact::default(),
@@ -3352,6 +3371,31 @@ pub fn leading_number(path: &Path) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_date_to_be_done_by_is_read_quoted_or_bare_and_a_strange_one_is_no_date() {
+        let by = |line: &str| {
+            toml::from_str::<ProjectMeta>(&format!("title = \"Salt\"\n{line}\n"))
+                .unwrap_or_else(|e| panic!("{line}: {e}"))
+                .finish_by
+                .map(|d| d.to_string())
+        };
+        assert_eq!(
+            by("finish_by = \"2027-03-01\"").as_deref(),
+            Some("2027-03-01")
+        );
+        assert_eq!(by("finish_by = 2027-03-01").as_deref(), Some("2027-03-01"));
+        for strange in [
+            "",
+            "finish_by = \"\"",
+            "finish_by = \"soon\"",
+            "finish_by = \"früh im März\"",
+            "finish_by = 3",
+            "finish_by = [1]",
+        ] {
+            assert_eq!(by(strange), None, "{strange}");
+        }
+    }
+
     #[test]
     fn review_note_rename_resolves_old_title_and_ambiguous_alias() {
         let root =

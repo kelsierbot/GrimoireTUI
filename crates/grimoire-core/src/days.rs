@@ -4,7 +4,7 @@
 //! here and nothing to keep up with: a day without writing is just a day.
 
 use anyhow::Result;
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::{Datelike, Duration, Months, NaiveDate};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +116,91 @@ pub fn arrives(
     (days <= 3 * 365).then(|| today + Duration::days(days))
 }
 
+/// Words a day, today counted, that bring `words` to `goal` by the end of
+/// `by`. `None` when the goal is reached or the date has gone by.
+pub fn a_day(words: usize, goal: usize, by: NaiveDate, today: NaiveDate) -> Option<usize> {
+    let left = goal.checked_sub(words).filter(|&l| l > 0)?;
+    let days = usize::try_from((by - today).num_days() + 1).ok()?;
+    (days > 0).then(|| left.div_ceil(days))
+}
+
+const MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
+/// A date the way somebody types it: "March 1", "1 march 2027", "2027-03-01",
+/// or a while from today, "12 weeks". Without a year it's the next one to
+/// come, and a month by itself is its last day. `None` for anything else.
+/// "3/1" is March in one country and January in the next, so it isn't read.
+pub fn read_date(words: &str, today: NaiveDate) -> Option<NaiveDate> {
+    let words = words.trim().to_lowercase().replace([',', '.'], " ");
+    if let Ok(date) = NaiveDate::parse_from_str(words.trim(), "%Y-%m-%d") {
+        return Some(date);
+    }
+    let words: Vec<&str> = words
+        .split_whitespace()
+        .filter(|w| !matches!(*w, "in" | "by" | "the" | "of" | "from" | "now"))
+        .collect();
+    if let [n, unit] = words[..]
+        && let Ok(n) = n.parse::<u32>()
+        && n <= 5000
+    {
+        match unit.trim_end_matches('s') {
+            "day" => return today.checked_add_signed(Duration::days(n.into())),
+            "week" => return today.checked_add_signed(Duration::weeks(n.into())),
+            "month" => return today.checked_add_months(Months::new(n)),
+            "year" => return today.checked_add_months(Months::new(n.checked_mul(12)?)),
+            _ => {}
+        }
+    }
+    let (mut month, mut day, mut year) = (None, None, None);
+    for w in words {
+        let number = w.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let rest = &w[number.len()..];
+        if number.is_empty() {
+            let named = MONTHS
+                .iter()
+                .position(|m| w.len() >= 3 && m.starts_with(w))? as u32;
+            if month.replace(named + 1).is_some() {
+                return None;
+            }
+        } else if number.len() == 4 && rest.is_empty() {
+            if year.replace(number.parse::<i32>().ok()?).is_some() {
+                return None;
+            }
+        } else if !matches!(rest, "" | "st" | "nd" | "rd" | "th")
+            || day.replace(number.parse::<u32>().ok()?).is_some()
+        {
+            return None;
+        }
+    }
+    let month = month?;
+    let on = |year: i32| match day {
+        Some(day) => NaiveDate::from_ymd_opt(year, month, day),
+        None => NaiveDate::from_ymd_opt(year, month, 1)?
+            .checked_add_months(Months::new(1))?
+            .pred_opt(),
+    };
+    match year {
+        Some(year) => on(year),
+        // February 29 may be some years away.
+        None => (0..8)
+            .filter_map(|n| on(today.year() + n))
+            .find(|&date| date >= today),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,5 +260,58 @@ mod tests {
             "already there"
         );
         assert_eq!(pace(&[], d("2026-10-01")), None);
+    }
+
+    #[test]
+    fn a_date_is_read_the_way_people_write_it() {
+        let today = d("2026-12-22");
+        let read = |s: &str| read_date(s, today).map(|d| d.to_string());
+        for (words, date) in [
+            ("2027-03-01", "2027-03-01"),
+            ("March 1", "2027-03-01"),
+            ("1 march", "2027-03-01"),
+            ("by the 1st of March", "2027-03-01"),
+            ("Mar 1, 2028", "2028-03-01"),
+            ("sept. 30", "2027-09-30"),
+            ("Dec 22", "2026-12-22"),
+            ("dec 21", "2027-12-21"),
+            ("march", "2027-03-31"),
+            ("february 2028", "2028-02-29"),
+            ("feb 29", "2028-02-29"),
+            ("30 days", "2027-01-21"),
+            ("12 weeks from now", "2027-03-16"),
+            ("in 3 months", "2027-03-22"),
+            ("1 year", "2027-12-22"),
+        ] {
+            assert_eq!(read(words).as_deref(), Some(date), "{words}");
+        }
+        for words in [
+            "",
+            "soon",
+            "3/1",
+            "march 32",
+            "feb 30 2027",
+            "1 2 march",
+            "march april",
+            "ma",
+            "2027",
+            "12",
+            "99999999999 days",
+            "4000000000 years",
+            "1x march",
+        ] {
+            assert_eq!(read(words), None, "{words}");
+        }
+    }
+
+    #[test]
+    fn the_words_a_day_that_make_a_date_count_today() {
+        let today = d("2026-12-22");
+        assert_eq!(a_day(10_000, 80_000, d("2027-03-01"), today), Some(1000));
+        // Rounded up, or the last day falls short.
+        assert_eq!(a_day(0, 100, d("2026-12-24"), today), Some(34));
+        assert_eq!(a_day(0, 100, today, today), Some(100));
+        assert_eq!(a_day(0, 100, d("2026-12-21"), today), None, "gone by");
+        assert_eq!(a_day(100, 100, d("2027-03-01"), today), None, "reached");
     }
 }

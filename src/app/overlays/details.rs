@@ -57,7 +57,7 @@ impl App {
             status: n.status.clone().unwrap_or_default(),
             pov: get("pov"),
             synopsis: get("synopsis"),
-            target: get("target"),
+            target: line::in_threes(&get("target")),
             compile: n.compile,
             aliases,
         };
@@ -115,7 +115,7 @@ impl App {
                 *compile = !*compile;
             }
             _ if field == Field::Target => {
-                line::edit(target, &mut self.caret, key, 7, |c| c.is_ascii_digit());
+                line::number(target, &mut self.caret, key, 7, &mut false);
             }
             _ => {
                 if let Some(t) = text {
@@ -160,7 +160,10 @@ impl App {
                 Field::Status => set(node, "status", status.as_str()),
                 Field::Pov => set(node, "pov", pov.as_str()),
                 Field::Synopsis => set(node, "synopsis", synopsis.as_str()),
-                Field::Target => set(node, "target", target.as_str()),
+                Field::Target => {
+                    let was = line::in_threes(node.meta("target").unwrap_or_default().trim());
+                    was != target && set(node, "target", &target.replace(',', ""))
+                }
                 Field::InExports => {
                     if node.compile != compile {
                         node.set_meta("compile", if compile { "true" } else { "false" });

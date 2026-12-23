@@ -47,31 +47,15 @@ impl App {
         else {
             return;
         };
-        let field: &mut String = match *sel {
-            0 => &mut *words,
-            _ => &mut *minutes,
-        };
         match key {
-            Key::Char(c) if c.is_ascii_digit() => {
-                if *fresh {
-                    field.clear();
-                    *fresh = false;
-                }
-                if field.len() < 5 {
-                    field.push(c);
-                }
-            }
-            Key::Backspace => {
-                *fresh = false;
-                field.pop();
-            }
             Key::Tab | Key::BackTab | Key::Up | Key::Down => {
                 *sel = 1 - *sel;
                 *fresh = true;
+                self.caret = None;
             }
             Key::Enter => {
-                let goal = words.parse::<usize>().unwrap_or(0);
-                let mins = minutes.parse::<u64>().unwrap_or(0);
+                let goal = line::figure(words).unwrap_or(0);
+                let mins = line::figure(minutes).unwrap_or(0) as u64;
                 if goal == 0 || mins == 0 {
                     self.msg = "a sprint needs some words and some minutes".into();
                     return;
@@ -80,7 +64,10 @@ impl App {
                 self.start_sprint(goal, Duration::from_secs(mins * 60));
             }
             Key::Esc => self.overlay = Overlay::None,
-            _ => {}
+            _ => {
+                let field = if *sel == 0 { words } else { minutes };
+                line::number(field, &mut self.caret, key, 5, fresh);
+            }
         }
     }
 }

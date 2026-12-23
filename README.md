@@ -330,12 +330,13 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   one, or your computer's own (the Mac and Windows voices, Speech Dispatcher or
   eSpeak on Linux). `-` and `+` make it slower or faster while it reads, and
   it remembers. Nothing leaves your computer.
-- **Goals.** *Esc › This book › Goals…* sets the book's word goal and a day's,
-  with presets: a month of drafting (50,000 words), a short story, a novel.
+- **Goals.** *Esc › This book › Goals…* sets how long the book should be, a day
+  to be done by if there is one ("March 1", "12 weeks"), and what that makes a
+  day. Or start from a novel, a short story, or a month of drafting.
 - **Progress.** Click the word count at the bottom left (or *Esc › Writing
-  tools › Progress…*) for your words each week, your pace lately, and roughly
-  when you'll reach your goal. It's there to cheer you on: no streaks, no days
-  in a row, and a quiet week is just a short bar.
+  tools › Progress…*) for your words each week, how long each chapter is, your
+  pace lately, and roughly when you'll reach your goal. It's there to cheer you
+  on: no streaks, no days in a row, and a quiet week is just a short bar.
 - **Revision passes.** *Next scene still in draft* walks the book by status;
   *Echo words* lights a word used again within forty words.
 - **Details.** `i` on a scene in the outline sets its status, POV, synopsis
