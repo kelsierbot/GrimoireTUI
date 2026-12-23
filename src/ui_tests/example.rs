@@ -272,3 +272,37 @@ fn no_room_for_the_example_is_said_and_nothing_is_lost() {
     assert!(matches!(d.app.overlay, Overlay::Welcome { .. }));
     assert!(d.app.no_book());
 }
+
+/// Carroll made words up, and the first page names keys. None of them is a
+/// mistake, so none of them is underlined as one, whichever English somebody
+/// checks with.
+#[test]
+fn nothing_in_the_example_is_marked_as_misspelt() {
+    use grimoire_core::spell::{Language, Speller, book_words, names_from_titles};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("example");
+    let book = Project::load(&root).unwrap();
+    let names: Vec<String> = book
+        .nodes
+        .iter()
+        .filter(|n| n.area.is_notebook())
+        .map(|n| n.title.clone())
+        .collect();
+    let mut marked = Vec::new();
+    for language in Language::ALL {
+        let mut speller = Speller::for_language(language);
+        speller.add_words(names_from_titles(&names));
+        speller.add_words(book_words(&root));
+        for page in &book.nodes {
+            let lines: Vec<String> = page.body.lines().map(String::from).collect();
+            let notes = grimoire_core::notes::line_spans(&lines);
+            for (line, spans) in lines.iter().zip(&notes) {
+                let found = speller.misspellings(line);
+                for (a, b) in App::misspellings_outside_marks(found, spans) {
+                    let word: String = line.chars().skip(a).take(b - a).collect();
+                    marked.push(format!("{language:?}: {word} in {}", page.title));
+                }
+            }
+        }
+    }
+    assert!(marked.is_empty(), "{marked:#?}");
+}

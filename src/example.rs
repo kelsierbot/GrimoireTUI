@@ -39,6 +39,7 @@ const FILES: &[(&str, &str)] = carried![
     "characters/14-Knave-of-Hearts.md",
     "characters/15-Gryphon.md",
     "characters/16-Mock-Turtle.md",
+    "dictionary.txt",
     "front-matter/01-Manuscript-Format/01-Title-Page.md",
     "front-matter/02-Paperback/01-Title-Page.md",
     "front-matter/02-Paperback/02-Copyright.md",
