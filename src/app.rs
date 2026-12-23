@@ -22,7 +22,7 @@ use grimoire_core::editor::{self, Editor};
 use grimoire_core::export;
 use grimoire_core::history;
 use grimoire_core::manuscript;
-use grimoire_core::project::{self, Area, DiskChange, Kind, Project};
+use grimoire_core::project::{self, Area, DiskChange, Kind, Project, ProjectMeta};
 use grimoire_core::recovery;
 use grimoire_core::resume;
 use grimoire_core::search;
@@ -2848,20 +2848,12 @@ impl App {
         };
     }
 
-    /// Write the byline, contact block and look to novel.toml, and take them
-    /// up. False (with a message) if novel.toml couldn't be changed.
-    pub(crate) fn save_submission(
-        &mut self,
-        byline: String,
-        contact: grimoire_core::submission::Contact,
-        look: grimoire_core::submission::Manuscript,
-    ) -> bool {
-        match grimoire_core::submission::save(&self.project.root, &byline, &contact, &look) {
+    /// Write what's different in `now` into novel.toml, and take it up.
+    /// False, with a message, when the file couldn't be changed.
+    pub(crate) fn save_meta(&mut self, now: ProjectMeta) -> bool {
+        match grimoire_core::novel_toml::save(&self.project.root, &self.project.meta, &now) {
             Ok(()) => {
-                let m = &mut self.project.meta;
-                m.author = byline;
-                m.contact = contact;
-                m.manuscript = look;
+                self.project.meta = now;
                 true
             }
             Err(e) => {

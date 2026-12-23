@@ -96,19 +96,17 @@ fn sample_book(tag: &str, typo: bool) -> PathBuf {
         .join("\n");
     fs::write(&toml, meta).unwrap();
     // A title page's contact block — plainly fictional.
-    grimoire_core::submission::save(
-        &root,
-        "Avery Marlowe",
-        &grimoire_core::submission::Contact {
-            legal_name: "Avery M. Marlowe".into(),
-            address: vec!["12 Harbour Road".into(), "Saltmarsh".into()],
-            phone: "555-0142".into(),
-            email: "avery@example.com".into(),
-            agent: Vec::new(),
-        },
-        &grimoire_core::submission::Manuscript::default(),
-    )
-    .unwrap();
+    let was = crate::project::Project::load(&root).unwrap().meta;
+    let mut now = was.clone();
+    now.author = "Avery Marlowe".into();
+    now.contact = grimoire_core::submission::Contact {
+        legal_name: "Avery M. Marlowe".into(),
+        address: vec!["12 Harbour Road".into(), "Saltmarsh".into()],
+        phone: "555-0142".into(),
+        email: "avery@example.com".into(),
+        agent: Vec::new(),
+    };
+    grimoire_core::novel_toml::save(&root, &was, &now).unwrap();
     fs::create_dir_all(root.join(".grimoire")).unwrap();
     fs::write(root.join(".grimoire/progress.toml"), "").unwrap();
 

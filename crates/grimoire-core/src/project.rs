@@ -15,15 +15,17 @@
 //! Scene metadata lives in YAML frontmatter, which we preserve verbatim so
 //! Obsidian and anything else can read and write it without us mangling it.
 
+use crate::novel_toml::{self, Setting};
+use crate::submission::{Choice, Contact, Manuscript};
 use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
 use crate::{atomic, names};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use toml::Value;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProjectMeta {
     pub title: String,
     pub author: String,
@@ -31,7 +33,6 @@ pub struct ProjectMeta {
     pub target_words: usize,
     pub daily_target: usize,
     /// The day the writer would like to be done, if there is one.
-    #[serde(deserialize_with = "lenient_date")]
     pub finish_by: Option<chrono::NaiveDate>,
     /// What this book calls its largest division: "Part", or "Act", or "Book".
     /// Names new ones, and the app says it back to you everywhere.
@@ -40,52 +41,30 @@ pub struct ProjectMeta {
     /// rearranged. Missing ones follow in the usual order; the trash is last.
     pub sections: Vec<String>,
     /// The title page's contact block (`[contact]`).
-    #[serde(deserialize_with = "crate::submission::lenient_contact")]
-    pub contact: crate::submission::Contact,
+    pub contact: Contact,
     /// How the submission manuscript looks (`[manuscript]`).
-    #[serde(deserialize_with = "crate::submission::lenient_manuscript")]
-    pub manuscript: crate::submission::Manuscript,
+    pub manuscript: Manuscript,
     /// `[ebook]`: what the EPUB says about itself.
-    #[serde(deserialize_with = "lenient_table")]
     pub ebook: EbookMeta,
     /// `[paperback]`: how the print edition is laid out.
-    #[serde(deserialize_with = "lenient_table")]
     pub paperback: PaperbackMeta,
 }
 
-/// A table that can't be read as its type (a typo, a number where text
-/// belongs) is taken as its defaults — never a reason to lose the rest of
-/// novel.toml, title and all.
-fn lenient_table<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::de::DeserializeOwned + Default,
-{
-    Ok(toml::Value::deserialize(d)
-        .ok()
-        .and_then(|v| v.try_into().ok())
-        .unwrap_or_default())
+impl<'de> Deserialize<'de> for ProjectMeta {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        Value::deserialize(d).map(|v| ProjectMeta::from_value(&v))
+    }
 }
 
 /// `"2027-03-01"`, or the same without quotes. Anything else is no date.
-fn lenient_date<'de, D>(d: D) -> std::result::Result<Option<chrono::NaiveDate>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let date = match toml::Value::deserialize(d) {
-        Ok(toml::Value::String(s)) => s,
-        Ok(toml::Value::Datetime(t)) => t.to_string(),
-        _ => return Ok(None),
-    };
-    Ok(date
-        .get(..10)
-        .and_then(|day| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()))
+fn day(v: &Value, key: &str) -> Option<chrono::NaiveDate> {
+    let words = novel_toml::words(v, key)?;
+    chrono::NaiveDate::parse_from_str(words.get(..10)?, "%Y-%m-%d").ok()
 }
 
 /// `[ebook]` in novel.toml. Every field is optional; an EPUB is valid
 /// without any of them.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct EbookMeta {
     /// BCP 47, e.g. `en`, `en-GB`, `fr`. Empty means `en`.
     pub language: String,
@@ -108,6 +87,22 @@ pub struct EbookMeta {
 }
 
 impl EbookMeta {
+    fn from_value(v: &Value) -> EbookMeta {
+        let words = |key| novel_toml::words(v, key).unwrap_or_default();
+        EbookMeta {
+            language: words("language"),
+            publisher: words("publisher"),
+            isbn: words("isbn"),
+            description: words("description"),
+            subjects: novel_toml::items(v, "subjects", ','),
+            series: words("series"),
+            series_number: novel_toml::figure(v, "series_number"),
+            rights: words("rights"),
+            published: words("published"),
+            cover: words("cover"),
+        }
+    }
+
     pub fn language(&self) -> &str {
         let l = self.language.trim();
         if l.is_empty() { "en" } else { l }
@@ -115,8 +110,7 @@ impl EbookMeta {
 }
 
 /// `[paperback]` in novel.toml.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PaperbackMeta {
     /// `5x8`, `5.25x8`, `5.5x8.5` or `6x9` (inches).
     pub trim: String,
@@ -143,6 +137,19 @@ impl Default for PaperbackMeta {
     }
 }
 
+impl PaperbackMeta {
+    fn from_value(v: &Value) -> PaperbackMeta {
+        let usual = PaperbackMeta::default();
+        PaperbackMeta {
+            trim: novel_toml::words(v, "trim").unwrap_or(usual.trim),
+            font: novel_toml::words(v, "font").unwrap_or(usual.font),
+            size: novel_toml::figure(v, "size").unwrap_or(usual.size),
+            ornament: novel_toml::words(v, "ornament").unwrap_or(usual.ornament),
+            drop_cap: novel_toml::yes(v, "drop_cap").unwrap_or(usual.drop_cap),
+        }
+    }
+}
+
 impl Default for ProjectMeta {
     fn default() -> Self {
         Self {
@@ -154,8 +161,8 @@ impl Default for ProjectMeta {
             finish_by: None,
             part_label: "Part".into(),
             sections: Vec::new(),
-            contact: crate::submission::Contact::default(),
-            manuscript: crate::submission::Manuscript::default(),
+            contact: Contact::default(),
+            manuscript: Manuscript::default(),
             ebook: EbookMeta::default(),
             paperback: PaperbackMeta::default(),
         }
@@ -163,6 +170,90 @@ impl Default for ProjectMeta {
 }
 
 impl ProjectMeta {
+    /// Read key by key. A value of the wrong kind (a number where words
+    /// belong, a typo) leaves that one setting as usual; it's never a reason
+    /// to lose the others.
+    fn from_value(v: &Value) -> ProjectMeta {
+        let usual = ProjectMeta::default();
+        let words = |key, usual| novel_toml::words(v, key).unwrap_or(usual);
+        let count = |key, usual| match novel_toml::figure(v, key) {
+            Some(n) if n >= 0.0 => n as usize,
+            _ => usual,
+        };
+        let empty = Value::Table(toml::Table::new());
+        let table = |key| v.get(key).unwrap_or(&empty);
+        ProjectMeta {
+            title: words("title", usual.title),
+            author: words("author", usual.author),
+            draft: words("draft", usual.draft),
+            target_words: count("target_words", usual.target_words),
+            daily_target: count("daily_target", usual.daily_target),
+            finish_by: day(v, "finish_by"),
+            part_label: words("part_label", usual.part_label),
+            sections: novel_toml::items(v, "sections", ','),
+            contact: Contact::from_value(table("contact")),
+            manuscript: Manuscript::from_value(table("manuscript")),
+            ebook: EbookMeta::from_value(table("ebook")),
+            paperback: PaperbackMeta::from_value(table("paperback")),
+        }
+    }
+
+    /// Every setting a box can change, the way novel.toml keeps it.
+    pub(crate) fn settings(&self) -> Vec<Setting> {
+        let words = |s: &str| Some(Value::from(s.trim()));
+        let count = |n: usize| Some(Value::from(n as i64));
+        let (c, m) = (&self.contact, &self.manuscript);
+        let (e, p) = (&self.ebook, &self.paperback);
+        vec![
+            ("", "title", words(&self.title)),
+            ("", "author", words(&self.author)),
+            ("", "target_words", count(self.target_words)),
+            ("", "daily_target", count(self.daily_target)),
+            (
+                "",
+                "finish_by",
+                self.finish_by.map(|d| Value::from(d.to_string())),
+            ),
+            ("", "part_label", words(&self.part_label)),
+            ("contact", "legal_name", words(&c.legal_name)),
+            ("contact", "address", Some(novel_toml::list(&c.address))),
+            ("contact", "phone", words(&c.phone)),
+            ("contact", "email", words(&c.email)),
+            ("contact", "agent", Some(novel_toml::list(&c.agent))),
+            ("manuscript", "format", words(m.format.key())),
+            ("manuscript", "paper", words(m.paper.key())),
+            ("manuscript", "spacing", words(m.spacing.key())),
+            (
+                "manuscript",
+                "chapter_heading",
+                words(m.chapter_heading.key()),
+            ),
+            (
+                "manuscript",
+                "first_paragraph",
+                words(m.first_paragraph.key()),
+            ),
+            ("manuscript", "ending", words(m.ending.key())),
+            ("manuscript", "header_keyword", words(&m.header_keyword)),
+            ("manuscript", "spaced_hyphen", words(m.spaced_hyphen.key())),
+            ("ebook", "language", words(&e.language)),
+            ("ebook", "publisher", words(&e.publisher)),
+            ("ebook", "isbn", words(&e.isbn)),
+            ("ebook", "description", words(&e.description)),
+            ("ebook", "subjects", Some(novel_toml::list(&e.subjects))),
+            ("ebook", "series", words(&e.series)),
+            ("ebook", "series_number", e.series_number.map(Value::from)),
+            ("ebook", "rights", words(&e.rights)),
+            ("ebook", "published", words(&e.published)),
+            ("ebook", "cover", words(&e.cover)),
+            ("paperback", "trim", words(&p.trim)),
+            ("paperback", "font", words(&p.font)),
+            ("paperback", "size", Some(Value::from(p.size))),
+            ("paperback", "ornament", words(&p.ornament)),
+            ("paperback", "drop_cap", Some(Value::from(p.drop_cap))),
+        ]
+    }
+
     /// "Act" — capitalised, for naming a new one.
     pub fn part_word(&self) -> &str {
         let w = self.part_label.trim();
@@ -1987,38 +2078,26 @@ pub fn upgrade(root: &Path) -> Result<Vec<String>> {
 /// (`01-Page-One`, as 0.3.0–0.3.6 renamed them), write `part_label = "Page"`
 /// so new ones match. `Some(what it did)`, for the status line.
 fn keep_page_label(root: &Path) -> Result<Option<String>> {
-    let toml_path = root.join("novel.toml");
-    // A novel.toml that can't be read (an online-only file not downloaded
-    // yet) is not an empty one: writing "part_label" into it would replace
-    // the book's title and targets with a single line.
-    let text = match fs::read_to_string(&toml_path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+    // One that can't be read (an online-only file not downloaded yet) or has a
+    // mistake in it is left alone, not taken for an empty one.
+    let table = match fs::read_to_string(root.join("novel.toml")) {
+        Ok(text) => match text.parse::<toml::Table>() {
+            Ok(table) => table,
+            Err(_) => return Ok(None),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
         Err(_) => return Ok(None),
-    };
-    // A novel.toml that doesn't parse is left alone rather than appended to on
-    // every launch.
-    let Ok(table) = toml::from_str::<toml::Table>(&text) else {
-        return Ok(None);
     };
     if table.contains_key("part_label") {
         return Ok(None);
     }
-    let pages = tree_entries(&Area::Manuscript.path(root))
+    let in_pages = tree_entries(&Area::Manuscript.path(root))
         .into_iter()
-        .filter(|p| p.is_dir() && is_page_folder(p))
-        .count();
-    if pages == 0 {
+        .any(|p| p.is_dir() && is_page_folder(&p));
+    if !in_pages {
         return Ok(None);
     }
-    let mut text = text;
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(
-        "\n# What this book calls its largest division: Part, Act, Book…\npart_label = \"Page\"\n",
-    );
-    write_atomic(&toml_path, &text)?;
+    novel_toml::change(root, &[("", "part_label", Some("Page".into()))])?;
     Ok(Some("this book counts in pages, as its folders do".into()))
 }
 
@@ -2825,37 +2904,14 @@ fn cousin_folder(root: &Path, folder: &Path, up: bool) -> Option<PathBuf> {
     }
 }
 
-/// Save the order of the tree's sections in novel.toml, as one
-/// `sections = [...]` line; every other line of the file stays as it was.
+/// Save the order of the tree's sections in novel.toml.
 pub fn save_section_order(root: &Path, order: &[Area]) -> Result<()> {
-    let path = root.join("novel.toml");
-    // Only a file that isn't there at all starts empty. One that can't be read
-    // (online-only and offline, say) is refused: rewriting it from nothing
-    // would leave the book with one line where its title and targets were.
-    let old = match fs::read_to_string(&path) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => {
-            return Err(anyhow::Error::new(e)
-                .context("novel.toml can't be read right now, so the section order wasn't saved"));
-        }
-    };
     let keys: Vec<String> = order
         .iter()
         .filter(|&&a| a != Area::Trash)
-        .map(|a| format!("\"{}\"", a.key()))
+        .map(|a| a.key().to_string())
         .collect();
-    let settings: std::collections::BTreeMap<String, toml::Spanned<toml::Value>> =
-        toml::from_str(&old).context("reading the section order")?;
-    let values = format!("[{}]", keys.join(", "));
-    let mut out = old;
-    if let Some(previous) = settings.get("sections") {
-        out.replace_range(previous.span(), &values);
-    } else {
-        out.insert_str(0, &format!("sections = {values}\n"));
-    }
-    toml::from_str::<ProjectMeta>(&out).context("checking the new section order")?;
-    write_atomic(&path, &out)
+    novel_toml::change(root, &[("", "sections", Some(novel_toml::list(&keys)))])
 }
 
 // ── settling a conflict copy ────────────────────────────────────────
@@ -3924,7 +3980,12 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         };
-        fs::write(d.join("novel.toml"), "title = \"Paged\"").unwrap();
+        // With a table at its end: the word belongs above it, not inside.
+        fs::write(
+            d.join("novel.toml"),
+            "title = \"Paged\"\n\n[ebook]\nlanguage = \"fr\"\n",
+        )
+        .unwrap();
         put("manuscript/01-Page-One/01-Chapter-One/01-a.md", "A.\n");
         put("manuscript/02-Page-Two/01-Chapter-Two/01-b.md", "B.\n");
         let done = upgrade(&d).unwrap();
@@ -3935,6 +3996,7 @@ mod tests {
         let p = Project::load(&d).unwrap();
         assert_eq!(p.meta.title, "Paged");
         assert_eq!(p.meta.part_word(), "Page");
+        assert_eq!(p.meta.ebook.language, "fr", "the table is as it was");
         assert!(upgrade(&d).unwrap().is_empty(), "written once");
         fs::remove_dir_all(&d).unwrap();
     }

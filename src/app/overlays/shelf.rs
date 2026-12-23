@@ -75,13 +75,13 @@ impl App {
                     self.msg = "Enter a book title.".into();
                     return;
                 }
-                match grimoire_core::submission::save_title(&self.project.root, title) {
-                    Ok(()) => {
-                        self.project.meta.title = title.into();
-                        self.msg = format!("Book renamed to {title}");
-                        self.overlay = Overlay::None;
-                    }
-                    Err(e) => self.msg = format!("Couldn't rename the book: {e:#}"),
+                let now = ProjectMeta {
+                    title: title.into(),
+                    ..self.project.meta.clone()
+                };
+                if self.save_meta(now) {
+                    self.msg = format!("the book is called {} now", self.project.meta.title);
+                    self.overlay = Overlay::None;
                 }
             }
             Key::Esc => self.overlay = Overlay::None,

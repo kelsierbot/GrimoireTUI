@@ -22,6 +22,7 @@ pub mod letters;
 pub mod manuscript;
 pub mod names;
 pub mod notes;
+pub mod novel_toml;
 pub mod paths;
 pub mod pdf;
 pub mod project;

@@ -43,6 +43,8 @@ A note can have `aliases` too. Grimoire only changes the one line it means to, s
 
 `title`, `author`, `target_words`, `daily_target`, `finish_by` (a day to be done by, like `"2027-03-01"`, if you set one), and `part_label` (what the book calls its parts: Part, Act, Book). Below them, tables Grimoire writes for you: `[contact]` (author details), `[manuscript]` (the manuscript's look), and optionally `[ebook]` and `[paperback]`.
 
+You can write in this file yourself. When you change something in a box, Grimoire changes that one line: your own comments, and lines it doesn't know, stay as you left them. If there's a mistake in the file, Grimoire leaves it alone and tells you which line it's in.
+
 ## Your settings
 
 Kept in `~/.config/grimoire/`: `settings.toml`, `theme.toml`, `music.toml`, and your every-book spelling list, `dictionary.txt`.

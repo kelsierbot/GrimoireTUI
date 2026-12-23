@@ -469,19 +469,20 @@ impl App {
             self.msg = "that isn't a date yet: try March 1, or 12 weeks, or leave it empty".into();
             return;
         }
-        match grimoire_core::submission::save_goals(&self.project.root, book, day, date) {
-            Ok(()) => {
-                let meta = &mut self.project.meta;
-                (meta.target_words, meta.daily_target, meta.finish_by) = (book, day, date);
-                self.overlay = Overlay::None;
-                let by = date.map_or(String::new(), |d| format!(" by {}", short_date(d, today)));
-                self.msg = format!(
-                    "goals saved: {}{by}, {} a day",
-                    count(book, "word"),
-                    thousands(day)
-                );
-            }
-            Err(e) => self.msg = format!("{e:#}"),
+        let now = ProjectMeta {
+            target_words: book,
+            daily_target: day,
+            finish_by: date,
+            ..self.project.meta.clone()
+        };
+        if self.save_meta(now) {
+            self.overlay = Overlay::None;
+            let by = date.map_or(String::new(), |d| format!(" by {}", short_date(d, today)));
+            self.msg = format!(
+                "goals saved: {}{by}, {} a day",
+                count(book, "word"),
+                thousands(day)
+            );
         }
     }
 }

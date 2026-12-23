@@ -404,9 +404,10 @@ impl App {
             Key::Enter if *sel == KEYWORD_ROW => *sel += 1,
             Key::Enter | Key::Esc if *sel == done || key == Key::Esc => {
                 let (look, back) = (look.clone(), back.take());
-                let m = &self.project.meta;
-                let (byline, contact) = (m.author.clone(), m.contact.clone());
-                if self.save_submission(byline, contact, look) {
+                if self.save_meta(ProjectMeta {
+                    manuscript: look,
+                    ..self.project.meta.clone()
+                }) {
                     self.msg = "manuscript look saved".into();
                     self.overlay = back.map(|b| *b).unwrap_or(Overlay::None);
                 } else if let Overlay::Look { back: b, .. } = &mut self.overlay {
@@ -459,8 +460,11 @@ impl App {
                     email: f[6].trim().to_string(),
                     agent: keep(&f[7..9]),
                 };
-                let look = self.project.meta.manuscript.clone();
-                if self.save_submission(f[0].trim().to_string(), contact, look) {
+                if self.save_meta(ProjectMeta {
+                    author: f[0].trim().to_string(),
+                    contact,
+                    ..self.project.meta.clone()
+                }) {
                     self.msg = "author details saved".into();
                     self.overlay = back.map(|b| *b).unwrap_or(Overlay::None);
                 } else if let Overlay::Author { back: b, .. } = &mut self.overlay {

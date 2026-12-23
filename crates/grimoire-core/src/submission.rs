@@ -28,16 +28,11 @@
 //! table: older copies of Grimoire, and the phone, read `author` as a string,
 //! and a book synced between them must keep opening everywhere.
 //!
-//! Reading is forgiving — a value it doesn't know is the default, never an
-//! error that would stop the book opening. Writing rewrites only these two
-//! tables, leaves every other line (and comment) as it was, and refuses when
-//! novel.toml can't be read, so nothing is ever written over settings it
-//! couldn't see.
+//! Reading is forgiving: a value it doesn't know is the default, never an
+//! error that would stop the book opening. [`crate::novel_toml`] saves what
+//! changes.
 
-use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Deserializer};
-use std::path::Path;
-
+use crate::novel_toml::{items, words};
 use crate::typeset::SpacedHyphen;
 
 /// The contact block on a novel's title page.
@@ -324,45 +319,21 @@ impl Choice for SpacedHyphen {
 
 // ── reading ──────────────────────────────────────────────────────────
 
-fn string(v: &toml::Value, key: &str) -> String {
-    v.get(key)
-        .and_then(|x| x.as_str())
-        .map(str::to_string)
-        .unwrap_or_default()
-}
-
-/// A list of lines, or one string with its lines in it.
-fn lines(v: &toml::Value, key: &str) -> Vec<String> {
-    match v.get(key) {
-        Some(toml::Value::Array(a)) => a
-            .iter()
-            .filter_map(|x| x.as_str())
-            .map(str::to_string)
-            .collect(),
-        Some(toml::Value::String(s)) => s.lines().map(str::to_string).collect(),
-        _ => Vec::new(),
-    }
-}
-
 fn choice<C: Choice + Default>(v: &toml::Value, key: &str) -> C {
-    v.get(key)
-        .and_then(|x| match x {
-            toml::Value::String(s) => C::from_key(s),
-            toml::Value::Float(f) => C::from_key(&f.to_string()),
-            toml::Value::Integer(i) => C::from_key(&i.to_string()),
-            _ => None,
-        })
+    words(v, key)
+        .and_then(|key| C::from_key(&key))
         .unwrap_or_default()
 }
 
 impl Contact {
     pub fn from_value(v: &toml::Value) -> Contact {
+        let one = |key| words(v, key).unwrap_or_default();
         Contact {
-            legal_name: string(v, "legal_name"),
-            address: lines(v, "address"),
-            phone: string(v, "phone"),
-            email: string(v, "email"),
-            agent: lines(v, "agent"),
+            legal_name: one("legal_name"),
+            address: items(v, "address", '\n'),
+            phone: one("phone"),
+            email: one("email"),
+            agent: items(v, "agent", '\n'),
         }
     }
 }
@@ -376,214 +347,10 @@ impl Manuscript {
             chapter_heading: choice(v, "chapter_heading"),
             first_paragraph: choice(v, "first_paragraph"),
             ending: choice(v, "ending"),
-            header_keyword: string(v, "header_keyword"),
+            header_keyword: words(v, "header_keyword").unwrap_or_default(),
             spaced_hyphen: choice(v, "spaced_hyphen"),
         }
     }
-}
-
-/// For `ProjectMeta`: read the table however it's written, never failing.
-pub fn lenient_contact<'de, D: Deserializer<'de>>(d: D) -> Result<Contact, D::Error> {
-    Ok(toml::Value::deserialize(d)
-        .map(|v| Contact::from_value(&v))
-        .unwrap_or_default())
-}
-
-pub fn lenient_manuscript<'de, D: Deserializer<'de>>(d: D) -> Result<Manuscript, D::Error> {
-    Ok(toml::Value::deserialize(d)
-        .map(|v| Manuscript::from_value(&v))
-        .unwrap_or_default())
-}
-
-// ── writing ──────────────────────────────────────────────────────────
-
-fn quoted(s: &str) -> String {
-    toml::Value::String(s.to_string()).to_string()
-}
-
-fn list(items: &[String]) -> String {
-    let kept: Vec<String> = items
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(quoted)
-        .collect();
-    format!("[{}]", kept.join(", "))
-}
-
-fn contact_table(c: &Contact) -> String {
-    let mut s = String::from("[contact]\n");
-    s.push_str(&format!("legal_name = {}\n", quoted(c.legal_name.trim())));
-    s.push_str(&format!("address = {}\n", list(&c.address)));
-    s.push_str(&format!("phone = {}\n", quoted(c.phone.trim())));
-    s.push_str(&format!("email = {}\n", quoted(c.email.trim())));
-    s.push_str(&format!("agent = {}\n", list(&c.agent)));
-    s
-}
-
-fn manuscript_table(m: &Manuscript) -> String {
-    let mut s = String::from("[manuscript]\n");
-    s.push_str(&format!("format = {}\n", quoted(m.format.key())));
-    s.push_str(&format!("paper = {}\n", quoted(m.paper.key())));
-    s.push_str(&format!("spacing = {}\n", quoted(m.spacing.key())));
-    s.push_str(&format!(
-        "chapter_heading = {}\n",
-        quoted(m.chapter_heading.key())
-    ));
-    s.push_str(&format!(
-        "first_paragraph = {}\n",
-        quoted(m.first_paragraph.key())
-    ));
-    s.push_str(&format!("ending = {}\n", quoted(m.ending.key())));
-    s.push_str(&format!(
-        "header_keyword = {}\n",
-        quoted(m.header_keyword.trim())
-    ));
-    s.push_str(&format!(
-        "spaced_hyphen = {}\n",
-        quoted(m.spaced_hyphen.key())
-    ));
-    s
-}
-
-/// Replace `[name]` (its header and every line up to the next table) with
-/// `table`, or add it at the end. Other lines stay exactly as they were.
-fn put_table(old: &str, name: &str, table: &str) -> String {
-    let header = format!("[{name}]");
-    let is_header = |l: &str| {
-        let t = l.trim();
-        t.starts_with('[') && !t.starts_with("[[")
-    };
-    let mut out = String::new();
-    let mut lines = old.lines().peekable();
-    let mut placed = false;
-    while let Some(l) = lines.next() {
-        if l.trim() == header {
-            if !placed {
-                out.push_str(table);
-                placed = true;
-            }
-            // Skip the old table's body.
-            while let Some(next) = lines.peek() {
-                if is_header(next) {
-                    break;
-                }
-                lines.next();
-            }
-            if lines.peek().is_some() {
-                out.push('\n');
-            }
-            continue;
-        }
-        out.push_str(l);
-        out.push('\n');
-    }
-    if !placed {
-        while out.ends_with("\n\n") {
-            out.pop();
-        }
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(table);
-    }
-    out
-}
-
-/// Replace one top-level `key = …` line (before the first table), or add it
-/// there.
-fn put_key(old: &str, key: &str, value: &str) -> String {
-    let line = format!("{key} = {value}");
-    let mut out = String::new();
-    let mut done = false;
-    let mut in_table = false;
-    for l in old.lines() {
-        let t = l.trim_start();
-        if t.starts_with('[') {
-            if !done {
-                out.push_str(&line);
-                out.push_str("\n\n");
-                done = true;
-            }
-            in_table = true;
-        }
-        if !in_table && t.starts_with(key) && t[key.len()..].trim_start().starts_with('=') {
-            if !done {
-                out.push_str(&line);
-                out.push('\n');
-                done = true;
-            }
-            continue;
-        }
-        out.push_str(l);
-        out.push('\n');
-    }
-    if !done {
-        out.push_str(&line);
-        out.push('\n');
-    }
-    out
-}
-
-fn read_settings(root: &Path) -> Result<(std::path::PathBuf, String)> {
-    let path = root.join("novel.toml");
-    let old = match std::fs::read_to_string(&path) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => {
-            return Err(e).with_context(|| {
-                format!(
-                    "novel.toml can't be read right now, so it wasn't changed ({})",
-                    path.display()
-                )
-            });
-        }
-    };
-    if !old.trim().is_empty() && toml::from_str::<toml::Table>(&old).is_err() {
-        bail!("novel.toml doesn't read as settings right now, so it wasn't changed");
-    }
-    Ok((path, old))
-}
-
-pub fn save_title(root: &Path, title: &str) -> Result<()> {
-    let (path, old) = read_settings(root)?;
-    let text = put_key(&old, "title", &quoted(title));
-    toml::from_str::<toml::Table>(&text).context("the new novel.toml didn't read back")?;
-    crate::atomic::write_text(&path, &text)
-}
-
-/// Save the byline, the contact block and the manuscript look to novel.toml.
-/// Refuses when novel.toml exists but can't be read, or doesn't read as TOML:
-/// rewriting settings it couldn't see would lose them.
-pub fn save(root: &Path, byline: &str, contact: &Contact, look: &Manuscript) -> Result<()> {
-    let (path, old) = read_settings(root)?;
-    let text = put_key(&old, "author", &quoted(byline.trim()));
-    let text = put_table(&text, "contact", &contact_table(contact));
-    let text = put_table(&text, "manuscript", &manuscript_table(look));
-    // Never write a file that wouldn't read back.
-    toml::from_str::<toml::Table>(&text).context("the new novel.toml didn't read back")?;
-    crate::atomic::write_text(&path, &text)
-}
-
-/// Write the book's goal, a day's and the date to be done by into novel.toml,
-/// leaving everything else in it as it was.
-pub fn save_goals(
-    root: &Path,
-    book: usize,
-    day: usize,
-    by: Option<chrono::NaiveDate>,
-) -> Result<()> {
-    let (path, old) = read_settings(root)?;
-    let mut text = put_key(&old, "target_words", &book.to_string());
-    text = put_key(&text, "daily_target", &day.to_string());
-    // A book that never had a date doesn't get an empty one.
-    let had = toml::from_str::<toml::Table>(&old).is_ok_and(|t| t.contains_key("finish_by"));
-    if by.is_some() || had {
-        let date = by.map_or(String::new(), |d| d.to_string());
-        text = put_key(&text, "finish_by", &format!("\"{date}\""));
-    }
-    toml::from_str::<toml::Table>(&text).context("the new novel.toml didn't read back")?;
-    crate::atomic::write_text(&path, &text)
 }
 
 #[cfg(test)]
@@ -611,39 +378,6 @@ mod tests {
     }
 
     #[test]
-    fn a_date_to_be_done_by_is_kept_and_taken_back_and_never_added_on_its_own() {
-        let dir = std::env::temp_dir().join(format!("grimoire-goal-date-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("novel.toml");
-        let old = "title = \"Salt\"\npart_label = \"Part\" # mine\n\n[ebook]\nlanguage = \"fr\"\n";
-        std::fs::write(&file, old).unwrap();
-        let read = || std::fs::read_to_string(&file).unwrap();
-        let by = || crate::project::Project::load(&dir).unwrap().meta.finish_by;
-
-        // No date asked for, none written.
-        save_goals(&dir, 70_000, 900, None).unwrap();
-        assert!(!read().contains("finish_by"), "{}", read());
-        assert_eq!(by(), None);
-
-        let march = chrono::NaiveDate::from_ymd_opt(2027, 3, 1).unwrap();
-        save_goals(&dir, 70_000, 900, Some(march)).unwrap();
-        assert_eq!(by(), Some(march));
-        let now = read();
-        assert!(now.contains("part_label = \"Part\" # mine"), "{now}");
-        assert!(now.contains("[ebook]\nlanguage = \"fr\""), "{now}");
-        assert!(
-            now.find("finish_by").unwrap() < now.find("[ebook]").unwrap(),
-            "a setting of the book, not of its ebook: {now}"
-        );
-
-        // Taken back, and the rest still reads.
-        save_goals(&dir, 70_000, 900, None).unwrap();
-        assert_eq!(by(), None);
-        let _ = std::fs::remove_file(&file);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn contact_lines_may_be_a_list_or_one_string() {
         let c = Contact::from_value(&value(
             "legal_name = \"Jane Smith\"\naddress = \"12 Road\\nTown\"\nagent = [\"Sam\"]\n",
@@ -652,77 +386,6 @@ mod tests {
         assert_eq!(c.agent, ["Sam"]);
         assert!(!c.is_empty());
         assert!(Contact::default().is_empty());
-    }
-
-    #[test]
-    fn saving_keeps_every_other_line_and_reads_back() {
-        let d =
-            std::env::temp_dir().join(format!("grimoire-submission-save-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let before = "title = \"The Archive\"\nauthor = \"J. King\"\ndraft = \"2\"\n\n\
-                      # What this book calls its largest division\npart_label = \"Act\"\n\n\
-                      [manuscript]\nformat = \"modern\"\nold_key = 1\n\n[other]\nkeep = true\n";
-        std::fs::write(d.join("novel.toml"), before).unwrap();
-        let contact = Contact {
-            legal_name: "Ada \"A\" Quill".into(),
-            address: vec!["1 Road".into(), "Town".into()],
-            email: "j@example.com".into(),
-            ..Contact::default()
-        };
-        let look = Manuscript {
-            paper: Paper::A4,
-            ..Manuscript::default()
-        };
-        save(&d, "Adaline Quill", &contact, &look).unwrap();
-        let after = std::fs::read_to_string(d.join("novel.toml")).unwrap();
-        assert!(after.contains("# What this book calls its largest division"));
-        assert!(after.contains("part_label = \"Act\""));
-        assert!(after.contains("[other]\nkeep = true"), "{after}");
-        assert!(
-            !after.contains("old_key"),
-            "the old table is replaced whole"
-        );
-        assert_eq!(after.matches("[manuscript]").count(), 1);
-        let meta: toml::Table = toml::from_str(&after).unwrap();
-        assert_eq!(meta["author"].as_str(), Some("Adaline Quill"));
-        assert_eq!(meta["title"].as_str(), Some("The Archive"));
-        let c = Contact::from_value(&meta["contact"]);
-        assert_eq!(c, contact);
-        assert_eq!(Manuscript::from_value(&meta["manuscript"]).paper, Paper::A4);
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn an_unreadable_novel_toml_is_never_written_over() {
-        use std::os::unix::fs::PermissionsExt;
-        let d =
-            std::env::temp_dir().join(format!("grimoire-submission-locked-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let toml_path = d.join("novel.toml");
-        std::fs::write(&toml_path, "title = \"Kept\"\n").unwrap();
-        std::fs::set_permissions(&toml_path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        if std::fs::read(&toml_path).is_ok() {
-            std::fs::set_permissions(&toml_path, std::fs::Permissions::from_mode(0o644)).unwrap();
-            std::fs::remove_dir_all(&d).unwrap();
-            return; // running as root
-        }
-        assert!(save(&d, "X", &Contact::default(), &Manuscript::default()).is_err());
-        std::fs::set_permissions(&toml_path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&toml_path).unwrap(),
-            "title = \"Kept\"\n"
-        );
-        // Half-synced garbage is refused the same way.
-        std::fs::write(&toml_path, "title = \"Kept\n[[[").unwrap();
-        assert!(save(&d, "X", &Contact::default(), &Manuscript::default()).is_err());
-        assert_eq!(
-            std::fs::read_to_string(&toml_path).unwrap(),
-            "title = \"Kept\n[[["
-        );
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
