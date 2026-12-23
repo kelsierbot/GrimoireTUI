@@ -1,5 +1,29 @@
 //! grimoire — a terminal writing desk for novels.
 
+// The usual `println!` stops the program when nobody reads what it says any
+// more, as in `grimoire export | head -1`. These go on, and the files are made.
+#[cfg(not(test))]
+macro_rules! print {
+    ($($words:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stdout(), $($words)*);
+    }};
+}
+#[cfg(not(test))]
+macro_rules! println {
+    ($($words:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($words)*);
+    }};
+}
+#[cfg(not(test))]
+macro_rules! eprintln {
+    ($($words:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($words)*);
+    }};
+}
+
 mod app;
 mod books;
 mod example;
@@ -59,8 +83,24 @@ fn shell_path(path: &Path) -> Result<String> {
     Ok(format!("'{}'", value.replace('\'', quote)))
 }
 
+/// What stands after `grimoire`. A name in a very old encoding is told, where
+/// `std::env::args` would crash.
+fn arguments() -> Result<std::vec::IntoIter<String>> {
+    let mut all = Vec::new();
+    for word in std::env::args_os().skip(1) {
+        all.push(word.into_string().map_err(|word| {
+            anyhow::anyhow!(
+                "This name has a letter in it that can't be read: {}\n\
+                 Give the file or folder a new name, then try again.",
+                word.to_string_lossy()
+            )
+        })?);
+    }
+    Ok(all.into_iter())
+}
+
 fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
+    let mut args = arguments()?;
     let first = args.next();
 
     if matches!(first.as_deref(), Some("compile") | Some("index")) {
