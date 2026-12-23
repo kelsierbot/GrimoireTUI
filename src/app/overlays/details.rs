@@ -218,115 +218,65 @@ pub(super) fn draw_details(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     else {
         return;
     };
-    let title = app
-        .project
-        .nodes
+    let node = app.project.nodes.iter().find(|n| &n.path == path);
+    let title = node.map(|n| n.title.to_uppercase()).unwrap_or_default();
+    let scene = node.is_none_or(|n| n.in_manuscript);
+    let rows = fields
         .iter()
-        .find(|n| &n.path == path)
-        .map(|n| n.title.to_uppercase())
-        .unwrap_or_default();
-    let box_area = centred(area, 70, fields.len() as u16 * 2 + 6);
-    f.render_widget(Clear, box_area);
-    let heading = format!("DETAILS · {title}");
-    let block = pane_block(&heading, true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let dim = Style::default().fg(t.dim);
-    let mut lines = Vec::new();
-    for (i, field) in fields.iter().enumerate() {
-        let on = i == *sel;
-        let (label, value, about) = match field {
-            Field::Status => (
-                "Status",
-                format!("◂ {} ▸", if status.is_empty() { "none" } else { status }),
-                "idea, outline, draft, revised, done",
-            ),
-            Field::Pov => ("POV", pov.clone(), "whose eyes the scene is seen through"),
-            Field::Synopsis => ("Synopsis", synopsis.clone(), "what happens, in a line"),
-            Field::Target => (
-                "Word target",
-                if target.is_empty() {
-                    String::new()
+        .map(|field| match field {
+            Field::Status => kit::Row {
+                label: "How far along",
+                value: kit::Value::OneOf(
+                    &STATUSES,
+                    STATUSES
+                        .iter()
+                        .position(|s| s.eq_ignore_ascii_case(status.trim())),
+                ),
+                about: "The corkboard shows it on the scene's card, and “Next scene still in draft” goes by it.",
+            },
+            Field::Pov => kit::Row {
+                label: "Point of view",
+                value: kit::Value::words(pov, "a name"),
+                about: "Whose eyes the scene is seen through. The corkboard can show one person's scenes.",
+            },
+            Field::Synopsis => kit::Row {
+                label: if scene { "What happens" } else { "In a line" },
+                value: kit::Value::words(synopsis, "one line"),
+                about: if scene {
+                    "One line about the scene. It's the text on its card on the corkboard."
                 } else {
-                    thousands(target.parse().unwrap_or(0))
+                    "Who or what this is, kept at the top of the note's own file."
                 },
-                "how long you mean it to be",
-            ),
-            Field::InExports => (
-                "In exports",
-                if *compile {
-                    "◂ yes ▸"
-                } else {
-                    "◂ no, left out ▸"
-                }
-                .to_string(),
-                "left out of exports, it still stays in the book",
-            ),
-            Field::Aliases => (
-                "Other names",
-                aliases.clone(),
-                "commas between: the notebook lights these up too",
-            ),
-        };
-        let typed = value.clone();
-        let shown: String = {
-            let room = (inner.width as usize).saturating_sub(18);
-            let n = value.chars().count();
-            if n > room {
-                format!("…{}", value.chars().skip(n + 1 - room).collect::<String>())
-            } else {
-                value
-            }
-        };
-        lines.push(
-            Line::from(
-                vec![
-                    Span::styled(
-                        if on { " ▸ " } else { "   " },
-                        Style::default().fg(if on { t.accent } else { t.dim }),
-                    ),
-                    Span::styled(format!("{label:<13}"), Style::default().fg(t.text)),
-                ]
-                .into_iter()
-                .chain(
-                    if on
-                        && matches!(
-                            field,
-                            Field::Pov | Field::Synopsis | Field::Target | Field::Aliases
-                        )
-                    {
-                        // The box being typed in: its caret, wherever it is.
-                        line::spans(
-                            &typed,
-                            app.caret,
-                            (inner.width as usize).saturating_sub(18),
-                            Style::default().fg(t.accent),
-                            t,
-                        )
-                    } else {
-                        vec![Span::styled(
-                            shown,
-                            Style::default().fg(if on { t.accent } else { t.text }),
-                        )]
-                    },
-                )
-                .collect::<Vec<_>>(),
-            )
-            .style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            }),
-        );
-        lines.push(Line::from(Span::styled(
-            format!("                {about}"),
-            dim.add_modifier(Modifier::ITALIC),
-        )));
+            },
+            Field::Target => kit::Row {
+                label: "Word goal",
+                value: kit::Value::number(target, "words"),
+                about: "How long you mean the scene to be. The top of the page shows how far along it is.",
+            },
+            Field::InExports => kit::Row {
+                label: "When you export",
+                value: kit::Value::yes_no(*compile, &["goes in", "left out"]),
+                about: "A scene that's left out stays here in the book, and only here.",
+            },
+            Field::Aliases => kit::Row {
+                label: "Other names",
+                value: kit::Value::words(aliases, "Wren, the keeper"),
+                about: "Put commas between them. These light up on the page too, and lead here.",
+            },
+        })
+        .collect();
+    kit::Form {
+        title: &format!("{} DETAILS · {title}", if scene { "SCENE" } else { "NOTE" }),
+        says: if scene {
+            "What you know about this scene. Fill in what helps, and leave the rest."
+        } else {
+            "What the notebook knows about this note."
+        },
+        rows,
+        sel: *sel,
+        enter: "save",
+        esc: "cancel",
+        width: 78,
     }
-    lines.push(Line::from(""));
-    lines.push(hint_line(
-        " ↑ ↓ move   type, or ← → to change   ↵ save   esc cancel",
-        t,
-    ));
-    f.render_widget(Paragraph::new(lines), inner);
+    .draw(f, app, area, t);
 }

@@ -2,6 +2,8 @@
 //! where music comes from.
 
 use super::*;
+use crate::app::click::Hit;
+use crate::text::{pad, width};
 
 /// The custom editor's rows: the twelve swatches, then the two borrowed
 /// views — which preset's Pomodoro world and Visualizer to draw.
@@ -149,203 +151,173 @@ pub(super) fn draw_themes(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     };
     let names = app.theme_names();
     let presets = theme::presets();
-    // Twenty themes don't fit a 24-row terminal: the list scrolls, keeping
-    // the one under the cursor in view.
-    let rows = names
-        .len()
-        .min(area.height.saturating_sub(7).max(3) as usize);
-    let start = (*sel + 1).saturating_sub(rows);
-    let box_area = centred(area, 48, rows as u16 + 5);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("THEME", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-
-    let mut lines: Vec<Line> = names
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(rows)
-        .map(|(i, n)| {
-            let on = i == *sel;
-            let mut spans = vec![
-                Span::styled(
-                    if on { " ● " } else { " • " },
-                    Style::default().fg(if on { t.accent } else { t.dim }),
-                ),
-                Span::styled(
-                    format!("{n:<21}"),
-                    Style::default().fg(if on { t.accent } else { t.text }),
-                ),
-            ];
+    let body = kit::Sheet {
+        title: "THEMES",
+        says: "Try them on with the arrow keys. The desk changes as you go.",
+        foot: "↑↓ try one on   ←→ your window   Enter keep it   Esc as it was",
+        width: 52,
+        rows: names.len() as u16 + 2,
+    }
+    .open(f, app, area, t);
+    let list = Rect {
+        height: body.height.saturating_sub(2),
+        ..body
+    };
+    kit::list(
+        f,
+        app,
+        list,
+        (*sel, names.len()),
+        Hit::Row,
+        t,
+        |i, on, room| {
+            let mut row = kit::row(on, &names[i], "", room.saturating_sub(12), t);
             // A strip of each theme's own colours, to choose by looking.
             if let Some(p) = presets.get(i) {
                 let p = p.on(t.ground);
                 for c in [p.accent, p.sun, p.foliage, p.moon, p.bloom, p.warn] {
-                    spans.push(Span::styled("● ", Style::default().fg(c)));
+                    row.spans.push(Span::styled("● ", Style::default().fg(c)));
                 }
             }
-            Line::from(spans).style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            })
-        })
-        .collect();
-    let more = match (start > 0, start + rows < names.len()) {
-        (true, true) => " ↑↓ more",
-        (true, false) => " ↑ more",
-        (false, true) => " ↓ more",
-        (false, false) => "",
-    };
-    lines.push(hint_line(more, t));
+            row
+        },
+    );
+    // Whether colours are made for a dark window or a light one.
     let is = if theme::is_light(t.ground) {
         "light"
     } else {
         "dark"
     };
-    lines.push(Line::from(vec![
-        Span::styled(" your window  ", Style::default().fg(t.dim)),
-        Span::styled(
-            match app.window.said {
-                settings::Window::Auto => format!("◂ auto ({is}) ▸"),
-                said => format!("◂ {} ▸", said.name()),
-            },
-            Style::default().fg(t.text),
-        ),
-    ]));
-    lines.push(hint_line(" ↑↓ preview   ←→ window   ↵ keep   esc back", t));
-    f.render_widget(Paragraph::new(lines), inner);
+    let shown = match app.window.said {
+        settings::Window::Auto => format!("auto ({is})"),
+        said => said.name().to_string(),
+    };
+    let at = kit::line_of(body, body.height.saturating_sub(1));
+    let label = "  Your window   ";
+    f.render_widget(Span::styled(label, Style::default().fg(t.dim)), at);
+    let x = (at.x + width(label) as u16).min(at.right());
+    let place = Rect::new(x, at.y, at.right() - x, at.height);
+    kit::arrows(f, app, place, &shown, t);
 }
+
+/// What each colour of a theme is for.
+const ROLE_ABOUT: [&str; theme::ROLES.len()] = [
+    "titles, keys, what's picked",
+    "your words",
+    "hints and numbers",
+    "the lines around things",
+    "behind what's picked",
+    "what needs a look",
+    "pictures: sun and lamps",
+    "pictures: moon and stars",
+    "pictures: leaves",
+    "pictures: wood and stone",
+    "pictures: flowers",
+    "pictures: the ground",
+];
 
 pub(super) fn draw_custom(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::Custom { field, buf } = &app.overlay else {
         return;
     };
-    // Twelve swatches, a gap, the two picks, a gap and the hint: 17 rows
-    // inside, 19 with the frame, so it fits a 24-row terminal.
-    let box_area = centred(area, 46, CUSTOM_ROWS as u16 + 5);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("CUSTOM THEME", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-
-    let mut lines: Vec<Line> = theme::ROLES
-        .iter()
-        .enumerate()
-        .map(|(i, role)| {
-            let on = i == *field;
-            let col = app.theme.role(i);
-            let shown = if on && !buf.is_empty() {
-                format!("#{buf}")
-            } else {
-                theme::hex_of(col)
-            };
-            Line::from(vec![
-                Span::styled(
-                    if on { " ▸ " } else { "   " },
-                    Style::default().fg(t.accent),
-                ),
-                Span::styled(format!("{role:<10}"), Style::default().fg(t.text)),
-                Span::styled("██ ", Style::default().fg(col)),
-                Span::styled(
-                    shown,
-                    Style::default().fg(if on { t.accent } else { t.dim }),
-                ),
-            ])
-            .style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            })
-        })
-        .collect();
-    lines.push(Line::from(""));
-    // Which preset's Pomodoro world and Visualizer to draw — mix and match.
+    let picking = *field >= theme::ROLES.len();
+    let body = kit::Sheet {
+        title: "YOUR OWN THEME",
+        says: "Each colour is six letters and numbers after a #. The desk changes as you type.",
+        foot: if picking {
+            "↑↓ choose   ←→ change it   Esc save and close"
+        } else {
+            "↑↓ choose   type a colour   Enter the next one   Esc save and close"
+        },
+        width: 62,
+        rows: CUSTOM_ROWS as u16 + 1,
+    }
+    .open(f, app, area, t);
+    let dim = Style::default().fg(t.dim);
+    let name_w = 13;
+    for (i, role) in theme::ROLES.iter().enumerate() {
+        let on = i == *field;
+        let at = kit::line_of(body, i as u16);
+        if at.is_empty() {
+            break;
+        }
+        app.lands(at, Hit::Go(i));
+        let col = app.theme.role(i);
+        let now = theme::hex_of(col);
+        let line = Line::from(vec![
+            kit::mark(on, t),
+            Span::styled(pad(role, name_w), kit::name_style(on, t)),
+            Span::styled("██", Style::default().fg(col)),
+            Span::styled(format!("   {now}    {}", ROLE_ABOUT[i]), dim),
+        ]);
+        f.render_widget(line, at);
+        if on {
+            let x = at.x + 2 + name_w as u16 + 4;
+            kit::Field {
+                buf: &if buf.is_empty() {
+                    String::new()
+                } else {
+                    format!("#{buf}")
+                },
+                caret: None,
+                ghost: &now,
+                active: true,
+                picked: false,
+            }
+            .draw(f, Rect::new(x, at.y, 10, 1).intersection(at), t);
+        }
+    }
+    // Which preset's timer picture and visualizer to draw: mix and match.
     for (row, label, name) in [
-        (PICK_WORLD, "pomodoro", app.theme.world()),
+        (PICK_WORLD, "timer scene", app.theme.world()),
         (PICK_LOOK, "visualizer", app.theme.look()),
     ] {
         let on = row == *field;
-        let shown = if on {
-            format!("◂ {name} ▸")
-        } else {
-            name.to_string()
-        };
-        lines.push(
-            Line::from(vec![
-                Span::styled(
-                    if on { " ▸ " } else { "   " },
-                    Style::default().fg(t.accent),
-                ),
-                Span::styled(format!("{label:<10}"), Style::default().fg(t.text)),
-                Span::styled("   ", Style::default()),
-                Span::styled(
-                    shown,
-                    Style::default().fg(if on { t.accent } else { t.dim }),
-                ),
-            ])
-            .style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            }),
-        );
+        let at = kit::line_of(body, row as u16 + 1);
+        if at.is_empty() {
+            break;
+        }
+        app.lands(at, Hit::Go(row));
+        let line = Line::from(vec![
+            kit::mark(on, t),
+            Span::styled(pad(label, name_w), kit::name_style(on, t)),
+        ]);
+        f.render_widget(line, at);
+        let x = (at.x + 2 + name_w as u16).min(at.right());
+        let place = Rect::new(x, at.y, at.right() - x, 1);
+        kit::Value::Pick(name.to_string()).draw(f, app, place, (row, on), t);
     }
-    lines.push(Line::from(""));
-    lines.push(hint_line(
-        if *field >= theme::ROLES.len() {
-            " ←→ choose · ↑↓ move · esc save & close"
-        } else {
-            " type hex · ↵ next · esc save & close"
-        },
-        t,
-    ));
-    f.render_widget(Paragraph::new(lines), inner);
 }
 
 pub(super) fn draw_sources(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::Sources { sel } = &app.overlay else {
         return;
     };
-    let all = crate::music::Source::ALL;
-    let box_area = centred(area, 52, all.len() as u16 + 5);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("MUSIC SOURCE", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-
-    let mut lines: Vec<Line> = all
-        .iter()
-        .enumerate()
-        .map(|(i, src)| {
-            let on = i == *sel;
-            let note = if src.plays_audio() {
-                "your server · plays here"
+    let all = music::Source::ALL;
+    let body = kit::Sheet {
+        title: "MUSIC SOURCE",
+        says: "Where the music comes from. Choosing one turns music on.",
+        foot: "↑↓ choose   Enter use it   Esc close",
+        width: 64,
+        rows: all.len() as u16,
+    }
+    .open(f, app, area, t);
+    kit::list(
+        f,
+        app,
+        body,
+        (*sel, all.len()),
+        Hit::Row,
+        t,
+        |i, on, room| {
+            let note = if all[i].plays_audio() {
+                "your own server, played right here"
             } else {
-                "remote control"
+                "its own app plays, this is the remote"
             };
-            Line::from(vec![
-                Span::styled(
-                    if on { " ● " } else { " • " },
-                    Style::default().fg(if on { t.accent } else { t.dim }),
-                ),
-                Span::styled(
-                    format!("{:<15}", src.label()),
-                    Style::default().fg(if on { t.accent } else { t.text }),
-                ),
-                Span::styled(note, Style::default().fg(t.dim)),
-            ])
-            .style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            })
-        })
-        .collect();
-    lines.push(Line::from(""));
-    lines.push(hint_line(" j/k move   ↵ choose   esc close", t));
-    f.render_widget(Paragraph::new(lines), inner);
+            kit::row(on, all[i].label(), note, room, t)
+        },
+    );
 }
 
 /// Apply a typed hex buffer to a role, ignoring anything unparseable (and

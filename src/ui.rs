@@ -6,10 +6,12 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
 
+use crate::app::click::Hit;
 use crate::app::{App, Focus, Overlay};
 use crate::music::State as MusicState;
 use crate::scene::{self, Ink, Mode, Phase};
-use crate::theme::{Theme, mix, nearest_256};
+pub(crate) use crate::text::{thousands, truncate, wrap_words};
+use crate::theme::{Theme, contrast, mix, nearest_256};
 use grimoire_core::create::{self, New};
 use grimoire_core::project::{Area, Kind};
 
@@ -30,14 +32,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let [main, status] =
         Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(f.area());
     app.rect_scene = Rect::default();
-    app.view_hits.clear();
+    app.hits.borrow_mut().clear();
     app.rect_music = Rect::default();
 
     let edit_area = if app.focus_mode {
         // Focus mode: the prose alone. No tree, clearing or music, and
         // nothing left behind for a click to land on.
         app.rect_tree = Rect::default();
-        app.create_hits.clear();
         app.scene_visible = false;
         app.music_visible = false;
         main
@@ -62,13 +63,21 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         draw_editor(f, app, edit_area, &t);
     }
-    draw_status(f, app, status, &t);
+    crate::status::draw(f, app, status, &t);
 
     if matches!(app.overlay, Overlay::None) {
         app.caret = None;
         // A form waits only while its note is being named.
         app.from_sheet = None;
     } else {
+        // What's under a box takes no clicks. The words offered for a misspelt
+        // one are the exception: a click anywhere else goes on writing.
+        if !matches!(app.overlay, Overlay::Spelling { .. }) {
+            app.hits.borrow_mut().clear();
+        }
+        if app.overlay.stands_alone() {
+            step_back(f.buffer_mut(), &t);
+        }
         crate::app::overlays::draw(f, app, f.area(), &t);
     }
 
@@ -79,6 +88,28 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             cell.bg = nearest_256(cell.bg);
             cell.underline_color = nearest_256(cell.underline_color);
         }
+    }
+}
+
+/// How far the desk behind a box goes to the window's own colour.
+pub(crate) const STEP_BACK: f32 = 0.62;
+
+/// The desk behind a box goes most of the way to the window's own colour, so
+/// the box is what you see and the desk is still there.
+fn step_back(buf: &mut ratatui::buffer::Buffer, t: &Theme) {
+    use ratatui::style::Color;
+    for cell in &mut buf.content {
+        let ink = if cell.fg == Color::Reset {
+            t.text
+        } else {
+            cell.fg
+        };
+        cell.fg = mix(ink, t.ground, STEP_BACK);
+        cell.underline_color = Color::Reset;
+        if matches!(cell.bg, Color::Rgb(..)) {
+            cell.bg = mix(cell.bg, t.ground, 0.7);
+        }
+        cell.modifier.remove(Modifier::BOLD | Modifier::UNDERLINED);
     }
 }
 
@@ -96,7 +127,6 @@ pub(crate) fn keep_highlights_legible(
     t: &Theme,
     phase: Option<f32>,
 ) {
-    use crate::theme::contrast;
     let area = buf.area;
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {
@@ -199,77 +229,35 @@ fn draw_left(f: &mut Frame, app: &mut App, main: Rect, t: &Theme) -> Rect {
     edit_area
 }
 
-/// How a key looks in a popup's footer: lit, so it stands out from what it does.
-pub(crate) fn key_style(t: &Theme) -> Style {
-    Style::default().fg(t.accent).add_modifier(Modifier::BOLD)
-}
-
-/// A popup footer like " y delete   esc keep it", its keys lit and the rest dim.
-pub(crate) fn hint_line(text: &str, t: &Theme) -> Line<'static> {
-    Line::from(hint_spans(text, t))
-}
-
-pub(crate) fn hint_spans(text: &str, t: &Theme) -> Vec<Span<'static>> {
-    let dim = Style::default().fg(t.dim);
-    hint_parts(text)
-        .into_iter()
-        .map(|(part, key)| Span::styled(part, if key { key_style(t) } else { dim }))
-        .collect()
-}
-
-/// Split a footer into (text, is it a key). Hints are separated by two or
-/// more spaces or " · ", and each starts with its key — "↵ choose",
-/// "PgUp PgDn scroll", "any other key cancels" — unless it's typing ("type a
-/// name"), which has none.
-fn hint_parts(text: &str) -> Vec<(String, bool)> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while !rest.is_empty() {
-        let gap = if rest.starts_with(" · ") {
-            " · ".len()
-        } else {
-            rest.len() - rest.trim_start_matches(' ').len()
-        };
-        if gap > 0 {
-            out.push((rest[..gap].to_string(), false));
-            rest = &rest[gap..];
-            continue;
-        }
-        let end = [rest.find("  "), rest.find(" · ")]
-            .into_iter()
-            .flatten()
-            .min()
-            .unwrap_or(rest.len());
-        let hint = &rest[..end];
-        let key = if hint == "type" || hint.starts_with("type ") {
-            0
-        } else {
-            ["any other key", "any key", "PgUp PgDn", "[ ]"]
-                .into_iter()
-                .find(|k| hint.starts_with(k))
-                .map_or_else(|| hint.find(' ').unwrap_or(hint.len()), str::len)
-        };
-        if key > 0 {
-            out.push((hint[..key].to_string(), true));
-        }
-        if key < hint.len() {
-            out.push((hint[key..].to_string(), false));
-        }
-        rest = &rest[end..];
-    }
-    out
-}
-
+/// A pane's border and its name. The one you're in wears its name on the
+/// accent colour, so a glance says where the next letter goes.
 pub(crate) fn pane_block<'a>(title: &'a str, focused: bool, t: &Theme) -> Block<'a> {
+    let name = if title.is_empty() {
+        Span::raw("")
+    } else if focused {
+        Span::styled(format!(" {title} "), chip(t))
+    } else {
+        Span::styled(format!(" {title} "), Style::default().fg(t.dim))
+    };
     Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(if focused { t.accent } else { t.border }))
-        .title(Span::styled(
-            format!(" {title} "),
-            Style::default()
-                .fg(if focused { t.accent } else { t.dim })
-                .add_modifier(Modifier::BOLD),
-        ))
+        .title(name)
+}
+
+/// Words on the accent colour, in black or white, whichever reads better.
+pub(crate) fn chip(t: &Theme) -> Style {
+    use ratatui::style::Color;
+    let (dark, light) = (Color::Rgb(16, 16, 20), Color::Rgb(250, 250, 250));
+    let ink = if contrast(dark, t.accent) >= contrast(light, t.accent) {
+        dark
+    } else {
+        light
+    };
+    Style::default()
+        .fg(ink)
+        .bg(t.accent)
+        .add_modifier(Modifier::BOLD)
 }
 
 /// An open spellbook, pages sloping away from the reader, with light rising
@@ -490,7 +478,6 @@ fn draw_tree(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
 /// The create keys, on the tree's bottom edge where the eye already is —
 /// "n scene  c chapter  p part". Clicking one does what pressing it would.
 fn draw_create_keys(f: &mut Frame, app: &mut App, area: Rect, focused: bool, t: &Theme) {
-    app.create_hits.clear();
     if area.height < 3 || area.width < 4 {
         return;
     }
@@ -523,15 +510,7 @@ fn draw_create_keys(f: &mut Frame, app: &mut App, area: Rect, focused: bool, t: 
         spans.push(Span::styled(key.to_string(), key_style));
         spans.push(Span::styled(format!(" {word}"), word_style));
         if let Some(want) = New::from_key(*key) {
-            app.create_hits.push((
-                Rect {
-                    x,
-                    y: row.y,
-                    width,
-                    height: 1,
-                },
-                want,
-            ));
+            app.lands(Rect::new(x, row.y, width, 1), Hit::Create(want));
         }
         x += width;
     }
@@ -544,12 +523,7 @@ fn draw_scene(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
     // discoverable without a legend.
     let (label, grid) = match app.pane_mode {
         Mode::Pomodoro => (
-            // Idle, the title has room to say where focus mode is.
-            if app.pomo.phase == Phase::Idle && app.open.is_some() {
-                format!("F2 timer · {}D focus mode", app.mod_label())
-            } else {
-                app.pomo.label()
-            },
+            app.pomo.label(),
             scene::render(
                 // A custom theme may borrow any preset's world.
                 scene::Scenery::for_theme(t.world()),
@@ -677,15 +651,7 @@ fn draw_view_switch(f: &mut Frame, app: &mut App, area: Rect, focused: bool, t: 
         })
         .collect();
     for (x, width, mode) in items {
-        app.view_hits.push((
-            Rect {
-                x: row.x + x,
-                y: row.y,
-                width,
-                height: 1,
-            },
-            mode,
-        ));
+        app.lands(Rect::new(row.x + x, row.y, width, 1), Hit::View(mode));
     }
     f.render_widget(Paragraph::new(Line::from(styled)), row);
 }
@@ -1207,151 +1173,6 @@ fn draw_codex(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
     f.render_widget(Paragraph::new(list), list_area);
 }
 
-fn draw_status(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
-    let total = app.project.total_words();
-    let target = app.project.meta.target_words.max(1);
-    let filled = (total * 10 / target).min(10);
-    let bar: String = "▓".repeat(filled) + &"░".repeat(10 - filled);
-    let today = app.today_words();
-    let today_text = if today < 0 {
-        format!("−{}", thousands(today.unsigned_abs() as usize))
-    } else {
-        thousands(today as usize)
-    };
-
-    let today_style = Style::default().fg(if today >= app.project.meta.daily_target as i64 {
-        t.accent
-    } else {
-        t.dim
-    });
-
-    let mut spans = if app.focus_mode {
-        // Focus mode keeps to the scene: its name, its words, and today.
-        let (title, words) = app.open.map_or((String::new(), 0), |i| {
-            (
-                app.project.nodes[i].title.clone(),
-                app.project.nodes[i].words(),
-            )
-        });
-        vec![
-            Span::raw(" "),
-            Span::styled(title, Style::default().fg(t.accent)),
-            Span::styled(
-                format!("  {} words", thousands(words)),
-                Style::default().fg(t.dim),
-            ),
-            Span::styled(format!("  today {today_text}"), today_style),
-        ]
-    } else {
-        vec![
-            Span::raw(" "),
-            Span::styled(thousands(total), Style::default().fg(t.text)),
-            Span::styled(
-                format!(" / {} ", thousands(target)),
-                Style::default().fg(t.dim),
-            ),
-            Span::styled(bar, Style::default().fg(t.accent)),
-            Span::styled(format!("  today {today_text}"), today_style),
-        ]
-    };
-
-    if let Some((label, reached)) = app.sprint_label() {
-        spans.push(Span::styled(
-            format!("  {label}"),
-            Style::default().fg(if reached { t.accent } else { t.sun }),
-        ));
-    }
-
-    // Two versions of a scene are waiting to be settled: say so everywhere,
-    // focus mode too, until they are.
-    let conflicts = app.conflicts().len();
-    if conflicts > 0 {
-        spans.push(Span::styled(
-            format!(
-                "  ⚠ {conflicts} conflict{}",
-                if conflicts == 1 { "" } else { "s" }
-            ),
-            Style::default().fg(t.warn),
-        ));
-    }
-
-    // Autosave keeps this quiet: a dim note while a change waits to be
-    // written, a brief tick once it is, and red only when saving failed.
-    let dirty = app.project.dirty_count();
-    match &app.save_state {
-        crate::app::SaveState::Failed(_) if dirty > 0 => spans.push(Span::styled(
-            format!("  ● {dirty} not saved"),
-            Style::default().fg(t.warn),
-        )),
-        // Held until a file can be read again: kept, not failed.
-        crate::app::SaveState::Waiting(_) if dirty > 0 => spans.push(Span::styled(
-            format!("  ◌ {dirty} waiting"),
-            Style::default().fg(t.sun),
-        )),
-        _ if dirty > 0 => spans.push(Span::styled("  ○ saving", Style::default().fg(t.dim))),
-        crate::app::SaveState::Saved(at) if at.elapsed() < std::time::Duration::from_secs(3) => {
-            spans.push(Span::styled("  ✓ saved", Style::default().fg(t.dim)))
-        }
-        _ => {}
-    }
-    let state_end = spans.len();
-    if !app.msg.is_empty() {
-        spans.push(Span::styled(
-            format!("  {}", app.msg),
-            Style::default().fg(t.accent),
-        ));
-    }
-
-    // Keep a gap after the message; drop whole hints rather than run into it.
-    let used: usize = spans.iter().map(Span::width).sum();
-    let keys = app.hints();
-    let escape = keys.trim().split("  ").next().unwrap_or("Esc menu");
-    let nav = format!("{escape}  F1 help");
-    let width = area.width as usize;
-    if used + nav.len() + 3 > width {
-        let hints = if app.msg.is_empty() {
-            nav
-        } else {
-            format!("F10 message  {nav}")
-        };
-        let [left, right] = Layout::horizontal([
-            Constraint::Min(0),
-            Constraint::Length((hints.len() + 1).min(width) as u16),
-        ])
-        .areas(area);
-        let preview = if app.msg.is_empty() {
-            Line::from(spans)
-        } else {
-            let mut items = Vec::new();
-            if dirty > 0 && state_end > 0 {
-                items.push(spans[state_end - 1].clone());
-            }
-            items.push(Span::styled(
-                format!(" {}", app.msg),
-                Style::default().fg(t.accent),
-            ));
-            Line::from(items)
-        };
-        f.render_widget(Paragraph::new(preview), left);
-        f.render_widget(
-            Paragraph::new(hints).style(Style::default().fg(t.dim)),
-            right,
-        );
-        return;
-    }
-    let hints = fit_hints(&app.hints(), (area.width as usize).saturating_sub(used + 3));
-    let pad = (area.width as usize)
-        .saturating_sub(used)
-        .saturating_sub(hints.chars().count() + 1);
-    spans.push(Span::raw(" ".repeat(pad)));
-    spans.push(Span::styled(
-        format!("{hints} "),
-        Style::default().fg(t.dim),
-    ));
-
-    f.render_widget(Paragraph::new(Line::from(spans)), area);
-}
-
 pub(crate) fn message_page(text: &str, area: Rect) -> (Rect, Vec<Line<'static>>) {
     let box_area = centred(area, 78, area.height.saturating_sub(4).max(4));
     let editor = grimoire_core::editor::Editor::from_text(text);
@@ -1377,120 +1198,9 @@ pub(crate) fn centred(area: Rect, w: u16, h: u16) -> Rect {
     }
 }
 
-/// Greedy word wrap for short card text.
-pub(crate) fn wrap_words(s: &str, width: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for word in s.split_whitespace() {
-        let need = if cur.is_empty() {
-            word.chars().count()
-        } else {
-            cur.chars().count() + 1 + word.chars().count()
-        };
-        if need > width && !cur.is_empty() {
-            out.push(std::mem::take(&mut cur));
-        }
-        if !cur.is_empty() {
-            cur.push(' ');
-        }
-        cur.push_str(word);
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out.into_iter().map(|l| truncate(&l, width)).collect()
-}
-
-/// As many whole hints as fit in `room`, from the left. Hints are separated
-/// by two spaces; cutting one mid-word reads as a glitch.
-fn fit_hints(hints: &str, room: usize) -> String {
-    let mut out = String::new();
-    for hint in hints.trim_end().split("  ") {
-        let sep = if out.is_empty() { 0 } else { 2 };
-        if out.chars().count() + sep + hint.chars().count() > room {
-            break;
-        }
-        if sep > 0 {
-            out.push_str("  ");
-        }
-        out.push_str(hint);
-    }
-    out
-}
-
-pub(crate) fn truncate(s: &str, w: usize) -> String {
-    if s.chars().count() <= w {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(w.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
-pub(crate) fn thousands(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A kept version reads against now, never as a loss: "6 fewer" looked
-    /// like six words had gone missing.
-
-    #[test]
-    fn hints_that_do_not_fit_drop_whole_from_the_right() {
-        let hints = "Tab pane  ↵ fold  n scene  c chapter  F1 menu ";
-        assert_eq!(
-            fit_hints(hints, 100),
-            "Tab pane  ↵ fold  n scene  c chapter  F1 menu"
-        );
-        assert_eq!(fit_hints(hints, 30), "Tab pane  ↵ fold  n scene");
-        assert_eq!(fit_hints(hints, 5), "");
-    }
-
-    #[test]
-    fn popup_footers_light_their_keys() {
-        let keys = |text: &str| -> Vec<String> {
-            let parts = hint_parts(text);
-            assert_eq!(
-                parts.iter().map(|(p, _)| p.as_str()).collect::<String>(),
-                text
-            );
-            parts
-                .into_iter()
-                .filter(|(_, k)| *k)
-                .map(|(p, _)| p)
-                .collect()
-        };
-        assert_eq!(keys(" y delete   esc keep it"), ["y", "esc"]);
-        assert_eq!(keys(" type a name   ↵ create   esc cancel"), ["↵", "esc"]);
-        assert_eq!(
-            keys("↑↓ pick a version   PgUp PgDn scroll   ↵ restore it"),
-            ["↑↓", "PgUp PgDn", "↵"]
-        );
-        assert_eq!(
-            keys("↑↓ scroll   any other key: back to sessions"),
-            ["↑↓", "any other key"]
-        );
-        assert_eq!(keys(" type hex · ↵ next · esc save & close"), ["↵", "esc"]);
-        assert_eq!(
-            keys(" space pause  ←→ seek 10s  [ ] prev/next  +/- volume"),
-            ["space", "←→", "[ ]", "+/-"]
-        );
-        assert_eq!(
-            keys("   ↵ next  ↑ previous  Tab replace  ⌘F whole book"),
-            ["↵", "↑", "Tab", "⌘F"]
-        );
-    }
 
     #[test]
     fn the_view_switcher_names_both_views_inside_the_scene_pane() {

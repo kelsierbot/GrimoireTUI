@@ -188,7 +188,7 @@ impl App {
         self.overlay = Overlay::Sprint {
             words: "500".into(),
             minutes: minutes.max(1).to_string(),
-            on_minutes: false,
+            sel: 0,
             fresh: true,
         };
     }

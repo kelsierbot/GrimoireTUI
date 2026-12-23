@@ -8,7 +8,7 @@ A book is a folder, so any sync service carries it: Dropbox, Google Drive, pClou
 
 Sync services make their own copies when two devices clash: Dropbox's "conflicted copy", pCloud's "(conflicted)", Box's "(1)", and so on. Grimoire recognises all of them. They appear right under their scene, marked with where they came from ("Dropbox copy"), and they're never counted or exported twice. They move with their scene.
 
-While there are any, the status bar says `⚠ 1 conflict`.
+While there are any, the bottom row says `⚠ 1 conflict`. Click it to look at them.
 
 ## Settling a conflict
 
@@ -38,7 +38,7 @@ Everything Grimoire names is safe on every service and computer: no characters W
 - Don't put one book in two sync services at once.
 - Let the service finish syncing before you open the book on another device.
 
-At launch the status bar says which service the book is in.
+At launch a message says which service the book is in.
 
 If a version changes while you compare, read both again before choosing. If Trash cannot take a copy, the desk tells you which file changed. Undo returns the earlier scene.
 

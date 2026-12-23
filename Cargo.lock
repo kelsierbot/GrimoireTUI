@@ -863,6 +863,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "unicode-segmentation",
+ "unicode-width",
  "ureq",
  "windows-sys 0.61.2",
 ]

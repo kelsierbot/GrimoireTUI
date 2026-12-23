@@ -3,12 +3,15 @@
 mod app;
 mod books;
 mod help;
+mod hint;
 mod library;
 mod music;
 mod palette;
 mod scene;
 mod scenery;
 mod shutdown;
+mod status;
+mod text;
 mod theme;
 mod ui;
 mod visualizer;
@@ -855,7 +858,14 @@ fn run(
         if let Event::Mouse(m) = ev {
             match m.kind {
                 MouseEventKind::Up(MouseButton::Left) => app.drop_tree_drag(),
-                MouseEventKind::Down(MouseButton::Left) => app.on_click(m.column, m.row),
+                // A click that stands for a key goes the way a pressed key does.
+                MouseEventKind::Down(MouseButton::Left) => {
+                    if let Some(k) = app.on_click(m.column, m.row)
+                        && on_key(app, k, &mut confirm_quit)
+                    {
+                        return Ok(());
+                    }
+                }
                 MouseEventKind::Down(MouseButton::Right) => app.on_right_click(m.column, m.row),
                 MouseEventKind::Drag(MouseButton::Left) => app.on_drag(m.column, m.row),
                 MouseEventKind::ScrollDown => app.on_scroll(m.column, m.row, true),
@@ -1056,25 +1066,7 @@ fn on_key(app: &mut App, k: KeyEvent, confirm_quit: &mut bool) -> bool {
         return false;
     }
 
-    let mut key = match k.code {
-        KeyCode::Char(c) => Key::Char(c),
-        KeyCode::Enter => Key::Enter,
-        KeyCode::Backspace => Key::Backspace,
-        KeyCode::Delete => Key::Delete,
-        KeyCode::Left => Key::Left,
-        KeyCode::Right => Key::Right,
-        KeyCode::Up => Key::Up,
-        KeyCode::Down => Key::Down,
-        KeyCode::Home => Key::Home,
-        KeyCode::End => Key::End,
-        KeyCode::PageUp => Key::PageUp,
-        KeyCode::PageDown => Key::PageDown,
-        KeyCode::Esc => Key::Esc,
-        KeyCode::Tab => Key::Tab,
-        KeyCode::BackTab => Key::BackTab,
-        KeyCode::F(n) => Key::F(n),
-        _ => Key::Other,
-    };
+    let mut key = Key::from(k.code);
 
     // F1 is the help from anywhere; `?` too, wherever it wouldn't be typed.
     let in_help = matches!(app.overlay, Overlay::Help { .. });

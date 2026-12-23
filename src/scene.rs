@@ -128,7 +128,7 @@ impl Pomodoro {
         match self.phase {
             // "focus" is focus mode's word (Ctrl-D); the timer's working
             // stretch is just writing.
-            Phase::Idle => "F2 timer".into(),
+            Phase::Idle => "timer · F2 starts it".into(),
             _ => {
                 let r = self.remaining().as_secs();
                 let tag = if self.phase == Phase::Focus {

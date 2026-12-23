@@ -1,6 +1,7 @@
 //! Ctrl-K, the command palette: any action, scene, note or theme by name.
 
 use super::*;
+use crate::app::click::Hit;
 
 impl App {
     pub(super) fn on_palette_key(&mut self, key: Key) {
@@ -46,79 +47,44 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         return;
     };
     let hits = crate::palette::filter(entries, query);
-    let w = area.width.saturating_sub(4).min(84);
-    let h = 19;
-    let box_area = Rect {
-        x: area.x + (area.width - w) / 2,
-        y: area.y + 2.min(area.height.saturating_sub(h)),
-        width: w,
-        height: h.min(area.height),
-    };
-    f.render_widget(Clear, box_area);
-    let block = pane_block("FIND ANYTHING", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let rows = usize::from(inner.height.saturating_sub(3));
-    let iw = inner.width as usize;
-    let dim = Style::default().fg(t.dim);
-    let sel = (*sel).min(hits.len().saturating_sub(1));
-    let mut lines = vec![
-        Line::from({
-            let mut field = vec![Span::styled(" › ", Style::default().fg(t.accent))];
-            field.extend(line::spans(
-                query,
-                app.caret,
-                iw.saturating_sub(3),
-                Style::default().fg(t.text),
-                t,
-            ));
-            field
-        }),
-        Line::from(Span::styled("─".repeat(iw), Style::default().fg(t.border))),
-    ];
-    let start = sel.saturating_sub(rows.saturating_sub(1));
-    for (i, e) in hits.iter().enumerate().skip(start).take(rows) {
-        let on = i == sel;
-        let key_w = e.key.chars().count();
-        let label_w = e.label.chars().count().min(iw.saturating_sub(key_w + 6));
-        let label = truncate(&e.label, label_w);
-        let detail_room = iw.saturating_sub(label.chars().count() + key_w + 7);
-        let detail = if e.detail.is_empty() || detail_room < 6 {
-            String::new()
-        } else {
-            format!("  {}", truncate(&e.detail, detail_room))
-        };
-        let used = 3 + label.chars().count() + detail.chars().count();
-        let pad = iw.saturating_sub(used + key_w + 1);
-        let row = Line::from(vec![
-            Span::styled(
-                if on { " ▸ " } else { "   " },
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(
-                label,
-                Style::default().fg(if on { t.accent } else { t.text }),
-            ),
-            Span::styled(detail, dim),
-            Span::raw(" ".repeat(pad)),
-            Span::styled(e.key.clone(), Style::default().fg(t.sun)),
-            Span::raw(" "),
-        ]);
-        lines.push(if on {
-            row.style(Style::default().bg(t.sel))
-        } else {
-            row
-        });
+    let body = kit::Sheet {
+        title: "FIND ANYTHING",
+        says: "A scene, a note, a page of the help, or anything Grimoire can do.",
+        foot: "↑↓ choose   Enter go   Esc close",
+        width: 84,
+        rows: 16,
     }
+    .open(f, app, area, t);
+    let body = kit::search(f, app, body, query, "type a few letters of it", t);
     if hits.is_empty() {
-        lines.push(Line::from(Span::styled("   nothing by that name", dim)));
+        kit::nothing(f, body, "Nothing by that name. Fewer letters find more.", t);
+        return;
     }
-    while lines.len() < rows + 2 {
-        lines.push(Line::from(""));
-    }
-    lines.push(hint_line(
-        " type to search   ↑↓ choose   ↵ do it   esc close",
+    let sel = (*sel).min(hits.len() - 1);
+    kit::list(
+        f,
+        app,
+        body,
+        (sel, hits.len()),
+        Hit::Choose,
         t,
-    ));
-    f.render_widget(Paragraph::new(lines), inner);
+        |i, on, room| {
+            let e = &hits[i];
+            let key_w = crate::text::width(&e.key);
+            let label = truncate(&e.label, room.saturating_sub(key_w + 4));
+            let left = room.saturating_sub(crate::text::width(&label) + key_w + 6);
+            // Where it is, if there's room to say something worth reading.
+            let detail = if left < 6 { "" } else { &e.detail };
+            Line::from(vec![
+                kit::mark(on, t),
+                Span::styled(label, kit::name_style(on, t)),
+                Span::styled(
+                    format!("  {}  ", crate::text::pad(detail, left)),
+                    Style::default().fg(t.dim),
+                ),
+                Span::styled(e.key.clone(), crate::hint::key_style(t)),
+            ])
+            .style(kit::picked(on, t))
+        },
+    );
 }

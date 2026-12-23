@@ -1,86 +1,153 @@
 //! The mouse: what a click, a drag or the wheel does where it lands.
+//!
+//! Whatever can be clicked says so as it's drawn (`App::lands`), so a click
+//! always means what's on the screen, and nearly always means a key: the
+//! mouse can do what the keyboard can, in the same words.
 
 use super::*;
+use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+
+/// What a place on the screen does when it's clicked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Hit {
+    /// The same as pressing this key.
+    Key(KeyEvent),
+    /// A row of a list: a click picks it, and a click on the picked one is
+    /// Enter.
+    Row(usize),
+    /// A row that's only picked: what Enter does is too much for a click.
+    Go(usize),
+    /// A row that acts at once, like a menu's.
+    Choose(usize),
+    /// Pick a row of a form, then press a key there so many times: how a
+    /// click changes what the row holds.
+    On(usize, KeyCode, usize),
+    /// What a row of the menu would do.
+    Do(Action),
+    /// The create keys on the outline's bottom edge.
+    Create(New),
+    /// The view switcher on the bottom edge of the timer's pane.
+    View(Mode),
+    /// Put away the message that lies over the rows here.
+    Hush,
+}
 
 impl App {
-    /// A left click focuses the pane under the pointer and acts on it.
-    pub fn on_click(&mut self, x: u16, y: u16) {
-        // The About box's link opens the studio's site; the Donate box's,
-        // the Ko-fi page.
-        if matches!(self.overlay, Overlay::About | Overlay::Donate) {
-            let game = self.about_game_link.get();
-            if matches!(self.overlay, Overlay::About) && hit(game, x, y) {
-                self.open_game();
-                return;
-            }
-            let r = self.about_link.get();
-            if hit(r, x, y) {
-                if matches!(self.overlay, Overlay::About) {
-                    self.open_studio_site();
-                } else {
-                    self.open_kofi();
+    /// Remember that a click in `r` does this. What's drawn later lies on
+    /// top of what was drawn before.
+    pub(crate) fn lands(&self, r: Rect, hit: Hit) {
+        if r.width > 0 && r.height > 0 {
+            self.hits.borrow_mut().push((r, hit));
+        }
+    }
+
+    /// What a click at (x, y) would do, if something there takes one.
+    fn under(&self, x: u16, y: u16) -> Option<Hit> {
+        self.hits
+            .borrow()
+            .iter()
+            .rev()
+            .find(|(r, _)| hit(*r, x, y))
+            .map(|(_, h)| h.clone())
+    }
+
+    /// Move to a row of the box that's up as the arrow keys would, one step
+    /// before it and then onto it, so whatever a box does on the way (a
+    /// theme tried on, a version read) happens once and for that row.
+    fn go_to_row(&mut self, i: usize) {
+        let (on, back) = match self.overlay {
+            Overlay::Cork { .. } => (Key::Right, Key::Left),
+            _ => (Key::Down, Key::Up),
+        };
+        if self.overlay.row_mut().is_none_or(|at| *at == i) {
+            return;
+        }
+        // A colour that was being typed belongs to the row it was typed on:
+        // leave that row first.
+        if matches!(self.overlay, Overlay::Custom { .. }) {
+            self.on_overlay_key(on);
+        }
+        let Some(at) = self.overlay.row_mut() else {
+            return;
+        };
+        let key = if i > 0 {
+            *at = i - 1;
+            on
+        } else {
+            *at = 1;
+            back
+        };
+        self.on_overlay_key(key);
+    }
+
+    /// Do what a clicked place stands for. What comes back is a key to
+    /// press: the caller sends it the way a pressed key goes.
+    fn act(&mut self, what: Hit) -> Option<KeyEvent> {
+        let enter = Some(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        match what {
+            Hit::Key(k) => return Some(k),
+            Hit::Row(i) => {
+                if self.overlay.row_mut().is_some_and(|at| *at == i) {
+                    return enter;
                 }
+                self.go_to_row(i);
             }
-            return;
-        }
-        // The menu: a click on a row chooses it. A click anywhere else is
-        // kept from the panes underneath, and the menu stays.
-        if matches!(self.overlay, Overlay::Menu { .. } | Overlay::Sub { .. }) {
-            let row = self
-                .menu_hits
-                .borrow()
-                .iter()
-                .find(|(r, _)| hit(*r, x, y))
-                .map(|&(_, i)| i);
-            if let Some(i) = row {
-                if let Overlay::Menu { sel } | Overlay::Sub { sel, .. } = &mut self.overlay {
-                    *sel = i;
+            Hit::Go(i) => self.go_to_row(i),
+            Hit::Choose(i) => {
+                self.go_to_row(i);
+                return enter;
+            }
+            Hit::On(i, key, times) => {
+                self.go_to_row(i);
+                for _ in 1..times {
+                    self.on_overlay_key(key.into());
                 }
-                self.on_overlay_key(Key::Enter);
+                return (times > 0).then(|| KeyEvent::new(key, KeyModifiers::NONE));
             }
-            return;
+            Hit::Do(action) => self.run_action(action),
+            Hit::Hush => self.msg.clear(),
+            Hit::View(mode) => {
+                self.flush_if_writing();
+                self.focus = Focus::Clearing;
+                self.pane_mode = mode;
+            }
+            Hit::Create(want) => {
+                self.flush_if_writing();
+                self.focus = Focus::Tree;
+                self.start_create(want);
+            }
         }
-        // The words and the bar at the left of the status bar: the Progress
-        // page.
-        if self.overlay == Overlay::None && !self.focus_mode && y + 1 == self.screen.1 && x < 32 {
-            self.run_action(Action::Progress);
-            return;
+        None
+    }
+
+    fn flush_if_writing(&mut self) {
+        if self.focus == Focus::Editor {
+            self.flush();
         }
+    }
+
+    /// A left click does what's under the pointer, or goes to that pane. A
+    /// key that comes back is what the click stands for.
+    pub fn on_click(&mut self, x: u16, y: u16) -> Option<KeyEvent> {
         // The spelling popup takes clicks on itself; any other click closes
         // it and goes on as usual.
         if matches!(self.overlay, Overlay::Spelling { .. }) && self.click_spelling(x, y) {
-            return;
+            return None;
         }
-        // Any other box on top: a click mustn't reach the panes under it.
+        if let Some(what) = self.under(x, y) {
+            return self.act(what);
+        }
+        // A box on top: a click mustn't reach the panes under it.
         if !matches!(self.overlay, Overlay::None | Overlay::Spelling { .. }) {
-            return;
+            return None;
         }
-        let clicked = self
-            .create_hits
-            .iter()
-            .find(|(r, _)| hit(*r, x, y))
-            .map(|&(_, w)| w);
-        let view = self
-            .view_hits
-            .iter()
-            .find(|(r, _)| hit(*r, x, y))
-            .map(|&(_, m)| m);
-        if let Some(mode) = view {
-            if self.focus == Focus::Editor {
-                self.flush();
-            }
-            self.focus = Focus::Clearing;
-            self.pane_mode = mode;
-        } else if let Some(want) = clicked {
-            if self.focus == Focus::Editor {
-                self.flush();
-            }
-            self.focus = Focus::Tree;
-            self.start_create(want);
-        } else if hit(self.rect_tree, x, y) {
-            if self.focus == Focus::Editor {
-                self.flush();
-            }
+        self.click_pane(x, y);
+        None
+    }
+
+    fn click_pane(&mut self, x: u16, y: u16) {
+        if hit(self.rect_tree, x, y) {
+            self.flush_if_writing();
             self.focus = Focus::Tree;
             let row = self.tree_scroll + (y - self.rect_tree.y) as usize;
             if row < self.visible.len() {
@@ -150,15 +217,11 @@ impl App {
             // A misspelt word under the click offers its fixes right there.
             self.offer_spelling_at_caret();
         } else if hit(self.rect_scene, x, y) {
-            if self.focus == Focus::Editor {
-                self.flush();
-            }
+            self.flush_if_writing();
             self.focus = Focus::Clearing;
             self.pomo.toggle();
         } else if hit(self.rect_music, x, y) {
-            if self.focus == Focus::Editor {
-                self.flush();
-            }
+            self.flush_if_writing();
             self.focus = Focus::Music;
             self.music.send(music::Cmd::PlayPause);
         }

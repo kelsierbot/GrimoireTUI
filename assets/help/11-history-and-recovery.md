@@ -10,9 +10,10 @@ Every scene is saved two seconds after you stop typing, and never waits longer t
 
 Every scene keeps dated copies of itself as you work: at most one every five minutes, plus how it was before today's first change and before anything drastic (a replace across the book, restoring an old version).
 
-- `H` in the outline (or *Scene history* in `Ctrl-K`) shows the scene's history. `↑` `↓` choose a version and the pane shows what's different from now.
+- `H` in the outline (or *Scene history* in `Ctrl-K`) shows the scene's history, newest first. `↑` `↓` or a click choose a version, and the page beside it shows what's different: words that are **gone since** are struck through, words that are **new since** are underlined.
+- `PgUp` `PgDn`, or the wheel, read on in a long one.
 - `PgUp` `PgDn` or `Space` scroll the differences.
-- `Enter` restores that version. Restoring is itself undoable, and today's words go into the history first.
+- `Enter` brings that version back. The words you have now go into the history first, so nothing is lost if you change your mind.
 
 The copies live in `.grimoire/history/`, as plain Markdown.
 

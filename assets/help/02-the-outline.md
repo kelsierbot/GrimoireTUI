@@ -29,15 +29,15 @@ Each asks for a name, with a suggestion already filled in. Type to replace it, o
 
 `i` on a scene shows its **details** (*Esc › Writing tools › Scene details…* while you're writing it, or `Ctrl-K` › *Scene details*):
 
-- **Status**: idea, outline, draft, revised or done. `←` `→` change it.
-- **POV**: whose eyes the scene is seen through.
-- **Synopsis**: what happens, in a line. The corkboard shows it on the card.
-- **Word target**: how long you mean it to be. The page's title shows your progress towards it.
-- **In exports**: *no* leaves the scene out of every export and compile, while keeping it in the book.
+- **How far along**: idea, outline, draft, revised or done. `←` `→` change it, and so does a click on the word.
+- **Point of view**: whose eyes the scene is seen through.
+- **What happens**: the scene in a line. The corkboard shows it on the card.
+- **Word goal**: how long you mean it to be. The page's title shows how far you are.
+- **When you export**: *left out* keeps the scene in the book and out of every export and compile.
 
 On a note in the notebook, `i` sets its **other names**, with commas between (*Kae, the Wren*). The notebook lights those up in your prose too.
 
-`↑` `↓` move between them, `Enter` saves, and `Esc` leaves everything as it was. It's all kept in the scene's frontmatter, the same lines you could write by hand.
+`↑` `↓` (or a click) move between them, and the line under the one you're on says what it's for. `Enter` saves, and `Esc` leaves everything as it was. It's all kept at the top of the scene's own file (`status`, `pov`, `synopsis`, `target`, `compile`), the same lines you could write by hand.
 
 ## Moving things
 

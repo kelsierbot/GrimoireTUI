@@ -1,6 +1,7 @@
 //! Application state and key handling.
 
 use anyhow::Result;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -31,9 +32,9 @@ use grimoire_core::spell;
 use grimoire_core::sync::{self, Fingerprint, SaveOutcome};
 
 mod aids;
-mod click;
+pub(crate) mod click;
 pub(crate) mod overlays;
-pub use aids::{MarkRow, Sprint, filter_marks as aids_filter};
+pub use aids::{MarkRow, Sprint};
 
 /// A scene being read aloud: the voice at work on its own thread, the
 /// scene's sentences, and which one it's on.
@@ -213,12 +214,8 @@ pub struct App {
     pub rect_editor: Rect,
     pub rect_scene: Rect,
     pub rect_music: Rect,
-    /// Where the create keys on the tree's bottom edge were drawn, so a
-    /// click on one does what pressing it would.
-    pub create_hits: Vec<(Rect, New)>,
-    /// Where the view switcher on the scene pane's bottom edge was drawn:
-    /// each view's name, and the arrows either side.
-    pub view_hits: Vec<(Rect, Mode)>,
+    /// Every place on the screen that takes a click, as it was last drawn.
+    pub hits: std::cell::RefCell<Vec<(Rect, click::Hit)>>,
     pub theme: Theme,
     /// The terminal's window: its background, which the colours are fitted to.
     pub window: Window,
@@ -313,12 +310,6 @@ pub struct App {
     reload_failed: Option<Instant>,
     /// How the help was last drawn, so its keys match what's on screen.
     pub help_fit: std::cell::Cell<HelpFit>,
-    /// Where the About box's link to the studio sits, for a click.
-    pub about_link: std::cell::Cell<Rect>,
-    /// Where each of the menu's rows was last drawn, for clicks.
-    pub menu_hits: std::cell::RefCell<Vec<(Rect, usize)>>,
-    /// Where About's line for Catfinity, the studio's game, was drawn.
-    pub about_game_link: std::cell::Cell<Rect>,
     /// The last address handed to a browser (tests read it; nothing opens).
     pub last_opened: Option<String>,
     openers: Vec<std::sync::mpsc::Receiver<Result<(), String>>>,
@@ -588,7 +579,8 @@ pub enum Overlay {
     Sprint {
         words: String,
         minutes: String,
-        on_minutes: bool,
+        /// The row the keys go to: the words, then the minutes.
+        sel: usize,
         /// The field still shows its suggestion; the first digit replaces it.
         fresh: bool,
     },
@@ -755,7 +747,7 @@ fn hit(r: Rect, x: u16, y: u16) -> bool {
 impl App {
     /// What to print in front of a shortcut, given what this terminal can send.
     pub fn mod_label(&self) -> &'static str {
-        if self.super_keys { "⌘" } else { "^" }
+        if self.super_keys { "⌘" } else { "Ctrl-" }
     }
 
     pub fn new(project: Project) -> Result<Self> {
@@ -852,8 +844,7 @@ impl App {
             rect_editor: Rect::default(),
             rect_scene: Rect::default(),
             rect_music: Rect::default(),
-            create_hits: Vec::new(),
-            view_hits: Vec::new(),
+            hits: std::cell::RefCell::default(),
             theme: setup.theme,
             window: Window {
                 said: setup.settings.window,
@@ -904,9 +895,6 @@ impl App {
             history_in_book: false,
             reload_failed: None,
             help_fit: std::cell::Cell::default(),
-            about_link: std::cell::Cell::default(),
-            menu_hits: std::cell::RefCell::default(),
-            about_game_link: std::cell::Cell::default(),
             last_opened: None,
             openers: Vec::new(),
             background: setup.background,
@@ -4700,6 +4688,16 @@ impl App {
 
     /// Tab through every pane that is actually on screen.
     pub fn cycle_focus(&mut self, forward: bool) {
+        if let Some(to) = self.pane_after(forward) {
+            if self.focus == Focus::Editor {
+                self.flush();
+            }
+            self.focus = to;
+        }
+    }
+
+    /// The pane Tab goes to from here, if there's another.
+    pub(crate) fn pane_after(&self, forward: bool) -> Option<Focus> {
         const ORDER: [Focus; 6] = [
             Focus::Tree,
             Focus::Editor,
@@ -4708,21 +4706,11 @@ impl App {
             Focus::Clearing,
             Focus::Music,
         ];
+        let n = ORDER.len();
         let cur = ORDER.iter().position(|&f| f == self.focus).unwrap_or(0);
-        for step in 1..=ORDER.len() {
-            let i = if forward {
-                (cur + step) % ORDER.len()
-            } else {
-                (cur + ORDER.len() - step) % ORDER.len()
-            };
-            if self.focusable(ORDER[i]) {
-                if self.focus == Focus::Editor {
-                    self.flush();
-                }
-                self.focus = ORDER[i];
-                return;
-            }
-        }
+        (1..n)
+            .map(|step| ORDER[(if forward { cur + step } else { cur + n - step }) % n])
+            .find(|&f| self.focusable(f))
     }
 
     pub fn on_clearing_key(&mut self, key: Key) {
@@ -5312,88 +5300,6 @@ impl App {
             self.theme.pick_look(from);
         }
     }
-
-    /// Status-bar hints for whichever pane has focus.
-    pub fn hints(&self) -> String {
-        let m = self.mod_label();
-        // What Esc does comes first, so a narrow status bar never cuts it.
-        let esc = if self.codex.is_some() {
-            "Esc close note"
-        } else if self.beside.is_some() {
-            "Esc close beside"
-        } else {
-            "Esc menu"
-        };
-        // Focus mode needs a scene to show; where there is one, say how.
-        let focus = if self.open.is_some() {
-            format!("  {m}D focus mode")
-        } else {
-            String::new()
-        };
-        match self.focus {
-            Focus::Tree => {
-                let sel = self.visible.get(self.sel).copied();
-                let keys: Vec<String> = create::offers(&self.project, sel)
-                    .iter()
-                    .map(|(k, w)| format!("{k} {w}"))
-                    .collect();
-                // The corkboard right after the making keys: it's the other
-                // way to see the book, and nothing else says where it is.
-                // In the Trash, putting back matters more than making.
-                if self.selection_in_trash() {
-                    return format!(
-                        "{esc}  u restore  d delete for good  ? help  Tab pane  {m}Z undo  {m}Q quit "
-                    );
-                }
-                // On the Trash itself, the one thing to do is empty it.
-                if sel.is_some_and(|i| self.project.in_trash(i)) {
-                    return format!(
-                        "{esc}  ↵ fold  d empty the Trash  ? help  Tab pane  {m}Q quit "
-                    );
-                }
-                // A Template Sheet is there to be copied and filled in.
-                if sel.is_some_and(|i| {
-                    let n = &self.project.nodes[i];
-                    n.kind == Kind::Scene && n.area == Area::Templates
-                }) {
-                    return format!(
-                        "{esc}  f fill in a copy  ↵ open  ? help  Tab pane  r rename  d delete  {m}Q quit "
-                    );
-                }
-                // Enter opens a scene and folds everything else.
-                let enter = match sel.map(|i| self.project.nodes[i].kind) {
-                    Some(Kind::Scene) => "↵ open",
-                    _ => "↵ fold",
-                };
-                format!(
-                    "{esc}{focus}  ? help  Tab pane  {enter}  {}  b corkboard  r rename  d delete  {m}Z undo  H history  {m}Q quit ",
-                    keys.join("  ")
-                )
-            }
-            Focus::Editor if self.focus_mode => {
-                format!("{esc}  {m}D leave focus  {m}K find anything  {m}Z undo  {m}Q quit ")
-            }
-            Focus::Editor => {
-                format!(
-                    "{esc}{focus}  Tab pane  {m}K find anything  F8 spelling  {m}F find  {m}T notes  {m}Z undo  F1 help  {m}Q quit "
-                )
-            }
-            Focus::Beside => "Esc close  Tab pane  ↑↓ PgDn scroll  ↵ write in this one ".into(),
-            Focus::Codex => {
-                "Esc close  Tab pane  ↑↓ scenes  ↵ go there  o open the note  PgDn scroll ".into()
-            }
-            Focus::Clearing => {
-                format!(
-                    "{esc}{focus}  Tab pane  ←→ view  ↵ start/pause  r reset  ? help  {m}Q quit "
-                )
-            }
-            Focus::Music => {
-                format!(
-                    "{esc}  ? help  [ ] track  space pause  ←→ seek  r repeat  s shuffle  +/- volume  l like  ↵ player  {m}Q quit "
-                )
-            }
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5415,6 +5321,30 @@ pub enum Key {
     BackTab,
     F(u8),
     Other,
+}
+
+impl From<KeyCode> for Key {
+    fn from(code: KeyCode) -> Self {
+        match code {
+            KeyCode::Char(c) => Key::Char(c),
+            KeyCode::Enter => Key::Enter,
+            KeyCode::Backspace => Key::Backspace,
+            KeyCode::Delete => Key::Delete,
+            KeyCode::Left => Key::Left,
+            KeyCode::Right => Key::Right,
+            KeyCode::Up => Key::Up,
+            KeyCode::Down => Key::Down,
+            KeyCode::Home => Key::Home,
+            KeyCode::End => Key::End,
+            KeyCode::PageUp => Key::PageUp,
+            KeyCode::PageDown => Key::PageDown,
+            KeyCode::Esc => Key::Esc,
+            KeyCode::Tab => Key::Tab,
+            KeyCode::BackTab => Key::BackTab,
+            KeyCode::F(n) => Key::F(n),
+            _ => Key::Other,
+        }
+    }
 }
 
 /// "84 KB", "1.2 MB".

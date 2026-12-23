@@ -10,7 +10,7 @@ Your books are kept together in `Documents/Grimoire Books`. *Esc › This book �
 - **The page**, on the right: the scene you're writing.
 - **The Pomodoro**, under the outline: a timer drawn as a little world. `←` `→` turns it into the Visualizer.
 - **Music**, below that, when you've turned it on.
-- **The status bar**, along the bottom: the book's words against its target, what you've written today, messages, and the keys that work where you are.
+- **The bottom row**. On the left, how far along you are: `10,149 of 80,000 words`, a small bar, and what you've written today. On the right, the keys that help where you are, with help and the menu always last. Click a key and it's pressed. Click the numbers and your progress opens.
 
 ## Getting around
 
@@ -19,7 +19,7 @@ Your books are kept together in `Documents/Grimoire Books`. *Esc › This book �
 - `Ctrl-K` **finds anything**: every action, scene, note and theme by a few letters of its name, with the key that does the same thing.
 - `?` or `F1` opens this help, on the topic for wherever you are. On the page, and in any box you type into, `?` is just a question mark, so use `F1` there.
 
-Where your terminal can send it (Ghostty, Kitty, WezTerm, foot), `Cmd` works everywhere `Ctrl` does. The status bar shows whichever yours delivers.
+Where your terminal can send it (Ghostty, Kitty, WezTerm, foot), `Cmd` works everywhere `Ctrl` does. The bottom row shows whichever yours delivers.
 
 ## Saving and quitting
 
@@ -31,7 +31,7 @@ To quit: `Ctrl-Q`, `q` in the outline, or *Quit Grimoire* at the bottom of the m
 
 Click a pane to move to it, a chapter to fold it, a scene to open it, and the prose to put the cursor there. Drag across the prose to select; double-click picks a word, and a third click the paragraph. The wheel scrolls whatever is under the pointer.
 
-Click a row in the menu to choose it. Right-click a row in the outline to open *This book* for it: rename, delete, details, a new scene.
+Every key named at the bottom of a box can be clicked, and the `×` in its corner closes it. Click a row in the menu, or in a list, to choose it. Right-click a row in the outline to open *This book* for it: rename, delete, details, a new scene.
 
 ## About Grimoire
 
@@ -41,7 +41,7 @@ Click a row in the menu to choose it. Right-click a row in the outline to open *
 
 Grimoire is free, and a donation is never required. It's always appreciated, though, and it all goes toward Grimoire's development. *Esc › Help & about › Donate…* (or `Ctrl-K` › *Donate (Ko-fi)*, or `d` in *About Grimoire…*) opens the Ko-fi page in your browser.
 
-On a narrow desk the status bar keeps the menu and help keys in view. Press `F10` on the desk to read the full status message. Use the arrows or Page Up and Page Down to scroll. Press Esc to return. On the website, Tab and Shift-Tab move between page controls. The arrow keys move between topics when the outline has focus.
+In a narrow window the bottom row shows fewer keys, and always keeps help and the menu. A long message takes a few rows of its own for a moment; the next key or a click puts it away. If it's longer still, `F10` opens the whole of it. On the website, Tab and Shift-Tab move between page controls. The arrow keys move between topics when the outline has focus.
 
 Find anything keeps the selected result in view as you move down a short window. Use the arrow keys to edit your search. F1 opens help over that search. Close help to return to the same results.
 

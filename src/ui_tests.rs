@@ -14,6 +14,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::style::Modifier;
 use std::fs;
+use unicode_segmentation::UnicodeSegmentation;
 
 struct Desk {
     app: App,
@@ -77,6 +78,11 @@ impl Desk {
         self.term.draw(|f| ui::draw(f, app)).unwrap();
     }
 
+    fn resize(&mut self, w: u16, h: u16) {
+        self.term.backend_mut().resize(w, h);
+        self.draw();
+    }
+
     fn press(&mut self, k: KeyEvent) {
         if on_key(&mut self.app, k, &mut self.armed) {
             self.left = true;
@@ -86,6 +92,40 @@ impl Desk {
 
     fn key(&mut self, code: KeyCode) {
         self.press(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    /// A left click, the way the running program takes one.
+    fn click(&mut self, x: u16, y: u16) {
+        if let Some(k) = self.app.on_click(x, y) {
+            self.press(k);
+        }
+        self.draw();
+    }
+
+    /// Where `words` are on the screen: the last place, as a box lies over
+    /// the desk.
+    fn place(&self, words: &str) -> Option<(u16, u16)> {
+        let buf = self.term.backend().buffer();
+        let want: Vec<&str> = words.graphemes(true).collect();
+        let at = |x: u16, y: u16| {
+            let mut x = x;
+            want.iter().all(|g| {
+                let there = x < buf.area.width && buf[(x, y)].symbol() == *g;
+                x += crate::text::width(g).max(1) as u16;
+                there
+            })
+        };
+        (0..buf.area.height)
+            .rev()
+            .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+            .find(|&(x, y)| at(x, y))
+    }
+
+    fn click_on(&mut self, words: &str) {
+        let Some((x, y)) = self.place(words) else {
+            panic!("{words:?} is not on the screen:\n{}", self.screen());
+        };
+        self.click(x, y);
     }
 
     fn keys(&mut self, codes: &[KeyCode]) {
@@ -126,6 +166,13 @@ impl Desk {
 
     fn status(&self) -> String {
         self.rows().last().cloned().unwrap_or_default()
+    }
+
+    /// The whole screen as running text, for a message that may lie over
+    /// several rows.
+    fn said(&self) -> String {
+        let rows = self.rows().join(" ");
+        rows.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
     fn menu_open(&self) -> bool {
@@ -181,7 +228,7 @@ fn closing_the_menu_leaves_you_in_the_editor() {
     d.key(KeyCode::Esc);
     assert_eq!(d.app.overlay, Overlay::None);
     assert_eq!(d.app.focus, Focus::Editor);
-    assert!(d.status().contains("F8 spelling"), "{}", d.status());
+    assert!(d.status().contains("Ctrl-D focus mode"), "{}", d.status());
 }
 
 #[test]
@@ -191,7 +238,7 @@ fn esc_clears_a_selection_before_it_opens_the_menu() {
     d.typed("Some words");
     // Drag across the first word, as with the mouse.
     let r = d.app.rect_editor;
-    d.app.on_click(r.x, r.y);
+    d.click(r.x, r.y);
     d.app.on_drag(r.x + 4, r.y);
     d.draw();
     assert!(d.app.editor.has_selection());
@@ -389,6 +436,106 @@ fn at_80_columns_the_status_bar_leads_with_esc() {
     assert!(d.status().contains("Esc menu"), "editor: {}", d.status());
 }
 
+/// Wherever you are and however narrow the window, the last thing on the
+/// screen is what Esc does, with the help beside it.
+#[test]
+fn the_way_out_is_always_in_the_corner() {
+    let mut d = Desk::open(book("corner", true), 200, 50);
+    d.key(KeyCode::Tab);
+    d.typed("The lamp was lit.");
+    d.ctrl('s');
+    for w in [44, 60, 80, 100, 120, 200] {
+        d.resize(w, 30);
+        for focus in [Focus::Tree, Focus::Editor, Focus::Clearing] {
+            d.app.focus = focus;
+            d.draw();
+            let row = d.status();
+            assert!(row.trim_end().ends_with("F1 help  Esc menu"), "{w}: {row}");
+        }
+        d.app.focus = Focus::Editor;
+        d.ctrl('a');
+        let row = d.status();
+        assert!(row.trim_end().ends_with("Esc unselect"), "{w}: {row}");
+        d.key(KeyCode::Esc);
+        d.ctrl('d');
+        let row = d.status();
+        assert!(row.trim_end().ends_with("Esc menu"), "{w}: {row}");
+        d.ctrl('d');
+    }
+}
+
+#[test]
+fn a_hint_on_the_bottom_row_is_a_key_to_click() {
+    let mut d = Desk::open(book("hint-click", true), 180, 40);
+    d.click_on("Ctrl-K find anything");
+    assert!(matches!(d.app.overlay, Overlay::Palette { .. }));
+    d.key(KeyCode::Esc);
+    d.click_on("Tab to the page");
+    assert_eq!(d.app.focus, Focus::Editor);
+    d.click_on("Ctrl-D focus mode");
+    assert!(d.app.focus_mode);
+    d.click_on("Ctrl-D leave focus mode");
+    assert!(!d.app.focus_mode);
+    d.click_on("Shift-Tab to the outline");
+    assert_eq!(d.app.focus, Focus::Tree);
+    d.click_on("F1 help");
+    assert_eq!(help_topic(&d), Some("outline"));
+    d.key(KeyCode::Esc);
+    d.click_on("Esc menu");
+    assert!(d.menu_open());
+}
+
+/// A message is never cut in the middle: one too long for the row is laid
+/// over the rows above it, and the numbers and the keys stay where they are.
+#[test]
+fn a_long_message_is_read_whole_and_a_click_puts_it_away() {
+    let mut d = Desk::open(book("long-message", true), 80, 24);
+    let said = "brought in The Salt Road: 12 chapters, 36 scenes, 10,151 words, \
+                and one picture that had to stay behind. Your own file is as it was.";
+    d.app.msg = said.into();
+    d.draw();
+    assert!(d.said().contains(said), "{}", d.screen());
+    let row = d.status();
+    assert!(row.contains("0 of 80,000 words"), "{row}");
+    assert!(row.trim_end().ends_with("F1 help  Esc menu"), "{row}");
+    assert!(!row.contains("F10"), "nothing is left out: {row}");
+    d.click_on("picture that had");
+    assert!(d.app.msg.is_empty(), "put away");
+    assert!(!d.said().contains("picture that had"));
+    // A short one stays on the row, and a scene that couldn't be saved is
+    // said beside it, not instead of it.
+    d.key(KeyCode::Tab);
+    d.typed("lamp");
+    d.app.msg = "copied 4 words".into();
+    d.app.save_state = crate::app::SaveState::Failed("no room on the disk".into());
+    d.draw();
+    let row = d.status();
+    assert!(row.contains("● 1 not saved  copied 4 words"), "{row}");
+}
+
+/// In a narrow window whole things go, the ones that matter least first.
+/// What isn't saved is never one of them.
+#[test]
+fn a_narrow_window_keeps_what_matters_most() {
+    let mut d = Desk::open(book("narrow-row", true), 160, 40);
+    d.key(KeyCode::Tab);
+    d.typed("lamp");
+    d.app.save_state = crate::app::SaveState::Failed("no room on the disk".into());
+    d.draw();
+    let row = d.status();
+    for part in ["1 of 80,000 words", "───", "1 today", "● 1 not saved"] {
+        assert!(row.contains(part), "{part}: {row}");
+    }
+    d.resize(60, 24);
+    let row = d.status();
+    assert!(row.contains("1 of 80,000 words  "), "{row}");
+    assert!(!row.contains("───"), "the bar goes first: {row}");
+    d.resize(38, 24);
+    let row = d.status();
+    assert!(row.contains("● 1 not saved"), "{row}");
+    assert!(!row.contains("words"), "{row}");
+}
+
 // ---- notes beside the scene ------------------------------------------------
 
 fn with_wren(tag: &str) -> Desk {
@@ -574,6 +721,7 @@ fn inks(d: &Desk) -> Vec<(ratatui::style::Color, ratatui::style::Color)> {
 fn every_word_on_the_desk_reads_on_a_white_window() {
     use ratatui::style::Color;
     let white = Color::Rgb(255, 255, 255);
+    let mut desk = Vec::new();
     let mut d = Desk::open(book("white-window", true), 120, 35);
     d.app.window.heard = Some(white);
     for t in theme::presets() {
@@ -587,7 +735,19 @@ fn every_word_on_the_desk_reads_on_a_white_window() {
             } else {
                 d.draw();
             }
+            let ground = d.app.colours().ground;
+            if open.is_none() {
+                desk = inks(&d);
+            }
+            // Behind a box the desk goes quiet on purpose.
+            let quiet = |ink: Color| {
+                let back = |was: Color| theme::mix(was, ground, crate::ui::STEP_BACK);
+                open.is_some() && desk.iter().any(|(was, _)| back(*was) == ink)
+            };
             for (fg, bg) in inks(&d) {
+                if quiet(fg) {
+                    continue;
+                }
                 let on = if bg == Color::Reset { white } else { bg };
                 let Some(c) = theme::contrast(fg, on) else {
                     continue;
@@ -688,13 +848,14 @@ fn the_theme_picker_scrolls_on_a_short_terminal() {
     let mut d = Desk::open(book("picker", true), 80, 24);
     d.key(KeyCode::F(9));
     assert!(matches!(d.app.overlay, Overlay::Themes { .. }));
-    assert!(d.shows("Grimoire"), "starts at the top");
-    assert!(d.shows("↓ more"));
+    assert!(d.shows("▸ Grimoire"), "starts at the top");
+    assert!(!d.shows("Custom…") && d.shows("┃"), "there's more below");
     // Up from the first wraps to the last: Custom…, with Rainbow above it.
     d.key(KeyCode::Up);
     assert!(d.shows("Custom…"), "the last row scrolled into view");
     assert!(d.shows("Rainbow"));
-    assert!(d.shows("↑ more"));
+    let second = &theme::presets()[1].name;
+    assert!(!d.shows(second) && d.shows("┃"), "and more above");
     assert_eq!(d.app.theme.name, "Custom", "previewing the custom slot");
     d.key(KeyCode::Up);
     assert_eq!(d.app.theme.name, "Rainbow", "previewed as you move");
@@ -723,7 +884,7 @@ fn a_tall_tree_is_headed_by_the_spellbook_and_clicks_still_land() {
         .position(|r| left(r).contains("Scene Two"))
         .unwrap() as u16;
     let x = rows[y as usize].chars().position(|c| c == 'S').unwrap() as u16;
-    d.app.on_click(x, y);
+    d.click(x, y);
     d.draw();
     let open = d.app.open.map(|i| d.app.project.nodes[i].title.clone());
     assert_eq!(open.as_deref(), Some("Scene Two"));
@@ -743,16 +904,12 @@ fn a_short_tree_keeps_its_rows_and_skips_the_book() {
 fn focus_mode_is_named_where_it_can_be_used() {
     let mut d = Desk::open(book("focus-hint", true), 140, 42);
     assert!(
-        d.shows("F2 timer · ^D focus mode"),
-        "the idle timer says where focus mode is"
+        d.shows("timer · F2 starts it"),
+        "the idle timer says what it is, and how it starts"
     );
     d.key(KeyCode::Tab);
     assert_eq!(d.app.focus, Focus::Editor);
-    assert!(
-        d.status().contains("Esc menu  ^D focus mode"),
-        "{}",
-        d.status()
-    );
+    assert!(d.status().contains("Ctrl-D focus mode"), "{}", d.status());
     // Running, the timer is "writing", so "focus" only ever means focus mode.
     d.key(KeyCode::F(2));
     assert!(d.shows("writing · "), "timer label while running");
@@ -828,7 +985,7 @@ fn at(d: &Desk, needle: &str) -> (u16, u16) {
 
 fn click(d: &mut Desk, needle: &str) {
     let (x, y) = at(d, needle);
-    d.app.on_click(x + 1, y);
+    d.click(x + 1, y);
     d.draw();
 }
 
@@ -1272,7 +1429,7 @@ fn a_synced_book_with_history_inside_offers_to_move_it_out() {
     d.choose("Move writing history out");
     assert!(!root.join(".git").exists(), "moved out: {}", d.status());
     assert!(!d.app.history_in_book);
-    assert!(d.status().contains("moved out"), "{}", d.status());
+    assert!(d.said().contains("moved out"), "{}", d.screen());
     d.key(KeyCode::Esc);
     d.choose("This book");
     assert!(!d.shows("Move writing history out…"), "no longer offered");
@@ -1723,7 +1880,7 @@ fn the_menu_has_a_help_row_that_opens_it() {
 fn question_mark_in_the_outline_opens_the_help_on_the_outline() {
     let mut d = Desk::open(book("help-q", true), 120, 35);
     assert_eq!(d.app.focus, Focus::Tree);
-    assert!(d.status().contains("? help"), "{}", d.status());
+    assert!(d.status().contains("F1 help"), "{}", d.status());
     d.key(KeyCode::Char('?'));
     assert_eq!(help_topic(&d), Some("outline"));
     assert!(d.shows("The outline"));
@@ -1823,7 +1980,7 @@ fn each_place_opens_the_help_on_its_own_topic() {
     assert_eq!(open(&mut d), Some("focus"));
     d.ctrl('d');
     focus_on(&mut d, Focus::Clearing);
-    assert!(d.status().contains("? help"), "{}", d.status());
+    assert!(d.status().contains("F1 help"), "{}", d.status());
     assert_eq!(open(&mut d), Some("pomodoro"));
     d.key(KeyCode::Right);
     assert_eq!(d.app.pane_mode, scene::Mode::Visualizer);
@@ -1850,7 +2007,7 @@ fn each_place_opens_the_help_on_its_own_topic() {
 
     let (mut d, _rx) = music_desk("help-music");
     focus_on(&mut d, Focus::Music);
-    assert!(d.status().contains("? help"), "{}", d.status());
+    assert!(d.status().contains("F1 help"), "{}", d.status());
     d.key(KeyCode::Char('?'));
     assert_eq!(help_topic(&d), Some("music"));
 }
@@ -2410,8 +2567,7 @@ fn about_says_the_version_and_who_made_it_and_links_to_the_studio() {
     assert!(d.shows("Catfinity Studios"));
     assert!(d.shows("catfinity.com"));
     // A click on the link, and Enter, both head for the studio's site.
-    let r = d.app.about_link.get();
-    d.app.on_click(r.x + r.width / 2, r.y);
+    d.click_on("↗ catfinity.com");
     assert_eq!(d.app.last_opened.as_deref(), Some("https://catfinity.com"));
     d.app.last_opened = None;
     d.key(KeyCode::Enter);
@@ -2427,8 +2583,7 @@ fn about_introduces_catfinity_and_links_to_it() {
     d.draw();
     assert!(d.shows("makers of Catfinity, an idle cat RPG"));
     assert!(d.shows("play Catfinity on iPhone & Android"));
-    let r = d.app.about_game_link.get();
-    d.app.on_click(r.x + r.width / 2, r.y);
+    d.click_on("play Catfinity on iPhone");
     assert_eq!(
         d.app.last_opened.as_deref(),
         Some("https://catfinity.com/catfinity/")
@@ -2447,7 +2602,7 @@ fn about_fits_a_short_terminal() {
     d.app.open_about();
     d.draw();
     assert!(d.shows("Catfinity Studios"));
-    assert!(d.shows("esc close"), "the hint row still shows");
+    assert!(d.shows("Esc close"), "the hint row still shows");
 }
 
 #[test]
@@ -2481,8 +2636,7 @@ fn donate_says_it_is_never_required_and_links_to_kofi() {
     assert!(d.shows("required"));
     assert!(d.shows("appreciated"));
     assert!(d.shows("ko-fi.com/F2F21E0DK0"));
-    let r = d.app.about_link.get();
-    d.app.on_click(r.x + r.width / 2, r.y);
+    d.click_on("ko-fi.com/F2F21E0DK0");
     assert_eq!(
         d.app.last_opened.as_deref(),
         Some("https://ko-fi.com/F2F21E0DK0")
@@ -2518,12 +2672,12 @@ fn a_new_book_from_the_menu_saves_this_one_and_opens_the_new_one() {
     d.key(KeyCode::Backspace);
     d.key(KeyCode::Backspace);
     d.typed(&name);
-    assert!(d.shows("it'll live in"), "says where before it makes it");
+    assert!(d.shows("It'll live in"), "says where before it makes it");
     d.key(KeyCode::Enter);
 
     assert_eq!(d.app.project.root, fs::canonicalize(&second).unwrap());
     assert!(second.join("manuscript").is_dir());
-    assert!(d.status().contains("is ready"), "{}", d.status());
+    assert!(d.said().contains("is ready"), "{}", d.screen());
     assert!(
         fs::read_to_string(&scene)
             .unwrap()
@@ -2539,7 +2693,7 @@ fn a_new_book_from_the_menu_saves_this_one_and_opens_the_new_one() {
     assert!(d.shows("OPEN ANOTHER BOOK"));
     d.key(KeyCode::Enter);
     assert_eq!(d.app.project.root, fs::canonicalize(&first).unwrap());
-    assert!(d.status().contains("opened"), "{}", d.status());
+    assert!(d.said().contains("opened"), "{}", d.screen());
     let _ = fs::remove_dir_all(&second);
     let _ = fs::remove_file(&state);
 }
@@ -2554,7 +2708,7 @@ fn a_new_book_never_lands_in_a_folder_with_other_things_in_it() {
     let mut d = Desk::open(first.clone(), 120, 35);
     d.app.run_action(palette::Action::NewBook);
     d.typed(&name);
-    assert!(d.shows("has other things in it"), "{}", d.rows().join("\n"));
+    assert!(d.shows("with other things in it"), "{}", d.screen());
     d.key(KeyCode::Enter);
     assert_eq!(d.app.project.root, first, "still the same book");
     assert!(!taken.join("manuscript").exists());
@@ -2590,15 +2744,11 @@ fn a_draft_brought_in_becomes_a_book_split_at_its_chapters() {
     assert_ne!(root, fs::canonicalize(&first).unwrap(), "{}", d.status());
     assert_eq!(d.app.project.meta.title, "Wolf Winter");
     assert!(
-        d.status().contains("brought in Wolf Winter"),
+        d.said().contains("brought in Wolf Winter"),
         "{}",
-        d.status()
+        d.screen()
     );
-    assert!(
-        d.status().contains("2 chapters, 3 scenes"),
-        "{}",
-        d.status()
-    );
+    assert!(d.said().contains("2 chapters, 3 scenes"), "{}", d.screen());
     let scenes: Vec<String> = d
         .app
         .project
@@ -2631,9 +2781,9 @@ fn start_a_new_book_also_takes_a_draft() {
     assert!(d.shows("bring it in as a new book"));
     d.key(KeyCode::Enter);
     assert!(
-        d.status().contains("1 chapter, 1 scene, 5 words"),
+        d.said().contains("1 chapter, 1 scene, 5 words"),
         "{}",
-        d.status()
+        d.screen()
     );
     let root = d.app.project.root.clone();
     let _ = fs::remove_dir_all(&root);
@@ -2683,7 +2833,7 @@ fn progress_shows_the_weeks_and_the_pace_and_a_click_on_the_count_opens_it() {
     d.key(KeyCode::Esc);
     d.key(KeyCode::Esc);
     let bottom = d.app.screen.1 - 1;
-    d.app.on_click(3, bottom);
+    d.click(3, bottom);
     assert_eq!(d.app.overlay, Overlay::Progress);
 }
 
@@ -2702,7 +2852,7 @@ fn tab_picks_a_short_story_and_it_starts_with_three_chapters() {
     assert!(d.shows("a beginning, a middle and an end"));
     d.typed(&name);
     d.key(KeyCode::Enter);
-    assert!(d.status().contains("(short story)"), "{}", d.status());
+    assert!(d.said().contains("(short story)"), "{}", d.screen());
     let p = &d.app.project;
     let top: Vec<String> = fs::read_dir(story.join("manuscript"))
         .unwrap()
@@ -2784,7 +2934,7 @@ fn the_reading_voice_is_picked_in_settings() {
     d.choose("Settings");
     d.choose("Reading voice…");
     assert!(d.shows("READING VOICE"));
-    assert!(d.shows("Automatic: the most natural one here"));
+    assert!(d.shows("▸ Automatic") && d.shows("the most natural one here"));
     d.key(KeyCode::Down);
     d.key(KeyCode::Enter);
     assert!(
@@ -2940,8 +3090,9 @@ fn find_names_history_and_moving_are_in_the_menu_and_hints() {
             "no {want} in {tools:?}"
         );
     }
-    assert!(d.status().contains("^F find"), "{}", d.status());
-    assert!(d.status().contains("^T notes"), "{}", d.status());
+    d.resize(200, 50);
+    assert!(d.status().contains("Ctrl-F find"), "{}", d.status());
+    assert!(d.status().contains("Ctrl-T notes"), "{}", d.status());
 }
 
 #[test]
@@ -3107,11 +3258,11 @@ fn a_double_click_picks_a_word_and_boxes_on_top_keep_their_clicks() {
                 .map(|b| (row[..b].chars().count() as u16 + 2, y as u16))
         })
         .expect("on screen");
-    d.app.on_click(x, y);
-    d.app.on_click(x, y);
+    d.click(x, y);
+    d.click(x, y);
     d.draw();
     assert_eq!(d.app.editor.selected_text().as_deref(), Some("lighthouse"));
-    d.app.on_click(x, y);
+    d.click(x, y);
     assert!(
         d.app
             .editor
@@ -3125,7 +3276,7 @@ fn a_double_click_picks_a_word_and_boxes_on_top_keep_their_clicks() {
     d.key(KeyCode::Esc);
     let sel = d.app.sel;
     let t = d.app.rect_tree;
-    d.app.on_click(t.x + 2, t.y + 3);
+    d.click(t.x + 2, t.y + 3);
     assert!(d.menu_open());
     assert_eq!(d.app.sel, sel);
     d.app.on_scroll(t.x + 2, t.y + 3, true);
@@ -3446,7 +3597,7 @@ fn the_menu_answers_the_mouse() {
     let rows = d.rows();
     let y = rows.iter().position(|r| r.contains("Settings")).unwrap() as u16;
     let x = rows[y as usize].find("Settings").unwrap() as u16;
-    d.app.on_click(x, y);
+    d.click(x, y);
     d.draw();
     assert!(d.shows("GRIMOIRE › SETTINGS"), "{}", d.rows().join("\n"));
     d.key(KeyCode::Esc);
@@ -4195,13 +4346,26 @@ fn review_storage_location_never_claims_a_completed_sync() {
 #[test]
 fn review_narrow_status_keeps_navigation_and_full_error() {
     let mut d = Desk::open(book("narrow-status", false), 80, 24);
-    d.app.msg = format!(
-        "Could not save {}. Copy your draft to safety.",
-        "long folder name ".repeat(15)
-    );
+    let failed = |names: usize| {
+        let name = "long folder name ".repeat(names);
+        format!("Could not save {name}. Copy your draft to safety.")
+    };
+    // Four rows' worth is read where it is, to its last word.
+    d.app.msg = failed(15);
     d.draw();
+    assert!(
+        d.said().contains("Copy your draft to safety."),
+        "{}",
+        d.screen()
+    );
+    // Longer still, and the rows hold the start of it. The book's numbers
+    // stay, and so does every way on.
+    d.app.msg = failed(40);
+    d.draw();
+    assert!(d.said().contains("Could not save long folder name long"));
+    assert!(!d.said().contains("Copy your draft to safety."));
     let bar = d.status();
-    for hint in ["Esc menu", "F1 help", "F10"] {
+    for hint in ["0 of 80,000 words", "Esc menu", "F1 help", "F10"] {
         assert!(bar.contains(hint), "{bar}");
     }
     d.key(KeyCode::F(10));
@@ -4249,7 +4413,91 @@ fn review_palette_fits_short_window() {
     };
     let hits = palette::filter(entries, query);
     assert!(d.shows(&format!("▸ {}", hits[*sel].label)));
-    assert!(d.shows("do it"));
+    assert!(d.shows("Enter go") && d.shows("Esc close"));
+}
+
+#[test]
+fn a_click_in_find_anything_goes_there() {
+    let root = book("palette-click", true);
+    let mut d = Desk::open(root, 120, 35);
+    d.ctrl('k');
+    d.typed("scene two");
+    // The second row, not the one that's picked.
+    let Overlay::Palette { entries, query, .. } = &d.app.overlay else {
+        panic!("find anything is up")
+    };
+    let hits = palette::filter(entries, query);
+    let palette::Action::Open(want) = hits[1].action.clone() else {
+        panic!("a scene: {:?}", hits[1])
+    };
+    let (x, y) = d.place("▸ Scene Two").expect("the first hit is picked");
+    d.click(x + 3, y + 1);
+    assert!(matches!(d.app.overlay, Overlay::None));
+    let open = d.app.open.map(|i| d.app.project.nodes[i].path.clone());
+    assert_eq!(open, Some(want));
+}
+
+#[test]
+fn the_delete_box_is_answered_with_the_mouse() {
+    let root = book("delete-click", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root, 120, 35);
+    // The × in the corner and the hint both keep it.
+    for way_out in ["×", "Esc keep it"] {
+        d.key(KeyCode::Char('d'));
+        assert!(matches!(d.app.overlay, Overlay::Confirm { .. }));
+        // Nothing is said yes to by a click that misses.
+        d.click_on("Nothing is written in it yet");
+        assert!(matches!(d.app.overlay, Overlay::Confirm { .. }));
+        d.click_on(way_out);
+        assert!(matches!(d.app.overlay, Overlay::None), "{way_out}");
+        assert!(scene.exists());
+    }
+    d.key(KeyCode::Char('d'));
+    d.click_on("y delete");
+    assert!(matches!(d.app.overlay, Overlay::None));
+    assert!(!scene.exists(), "it went to the Trash");
+}
+
+#[test]
+fn a_click_on_the_other_line_of_a_sprint_types_there() {
+    let mut d = Desk::open(book("sprint-click", true), 100, 30);
+    d.app.run_action(palette::Action::StartSprint);
+    d.draw();
+    d.typed("400");
+    d.click_on("on the timer");
+    d.typed("25");
+    // A click on the line that's typed in already changes nothing.
+    d.click_on("on the timer");
+    let Overlay::Sprint { words, minutes, .. } = &d.app.overlay else {
+        panic!("the box is up")
+    };
+    assert_eq!((words.as_str(), minutes.as_str()), ("400", "25"));
+}
+
+#[test]
+fn the_words_that_narrow_the_notes_are_mended_in_the_middle() {
+    let root = book("notes-caret", true);
+    fs::write(
+        first_scene(&root),
+        "The gravel. %% check the gravel %% And TK the ferry.\n",
+    )
+    .unwrap();
+    let mut d = Desk::open(root, 120, 35);
+    d.ctrl('t');
+    assert!(
+        d.shows("NOTES TO YOURSELF · 1 note · 1 TK"),
+        "{}",
+        d.screen()
+    );
+    d.typed("gavel");
+    assert!(d.shows("None of them has those words"), "{}", d.screen());
+    d.keys(&[KeyCode::Home, KeyCode::Right]);
+    d.typed("r");
+    assert!(d.shows("check the gravel"), "{}", d.screen());
+    d.click_on("check the gravel");
+    assert!(matches!(d.app.overlay, Overlay::None));
+    assert!(d.app.focus == Focus::Editor);
 }
 
 #[test]
@@ -4491,4 +4739,85 @@ fn review_failed_move_rollback_preserves_both_folders_and_can_reopen() {
     assert!(d.app.moved_book.is_none());
     assert!(root.join("arrival").is_file());
     fs::remove_dir_all(dest).unwrap();
+}
+
+#[test]
+fn the_details_of_a_scene_are_filled_in_with_the_mouse() {
+    let root = book("details-mouse", true);
+    let scene = first_scene(&root);
+    let mut d = Desk::open(root, 100, 30);
+    d.app.run_action(palette::Action::Details);
+    d.draw();
+    // A word that's in view is chosen by clicking it, both ways.
+    d.click_on("done");
+    d.click_on("revised");
+    // A click anywhere on another row picks it, and typing goes there.
+    d.click_on("Point of view");
+    d.typed("Wren");
+    d.click_on("left out");
+    d.click_on("Enter save");
+    assert!(d.status().contains("details saved"), "{}", d.status());
+    d.app.commit_saves();
+    let text = fs::read_to_string(&scene).unwrap();
+    for want in ["status: revised", "pov: Wren", "compile: false"] {
+        assert!(text.contains(want), "{want} in {text}");
+    }
+}
+
+#[test]
+fn a_click_on_an_older_version_shows_it_and_changes_nothing() {
+    let root = book("history-mouse", true);
+    let scene = first_scene(&root);
+    let now = fs::read_to_string(&scene).unwrap();
+    for words in ["The first go.", "The second go.", "The third go."] {
+        grimoire_core::history::snapshot(&root, &scene, words, None).unwrap();
+    }
+    let mut d = Desk::open(root, 120, 35);
+    d.app.run_action(palette::Action::History);
+    d.draw();
+    assert!(d.shows("3 versions"), "{}", d.screen());
+    let (x, y) = d.place("Today").expect("the oldest is the last row");
+    d.click(x, y);
+    d.click(x, y);
+    let Overlay::History { versions, sel, .. } = &d.app.overlay else {
+        panic!("the box is still up")
+    };
+    assert_eq!(*sel, 2);
+    assert!(d.shows(versions[2].body().trim()), "{}", d.screen());
+    d.click_on("Esc close");
+    assert_eq!(fs::read_to_string(&scene).unwrap(), now);
+}
+
+#[test]
+fn a_colour_being_typed_stays_on_its_own_row_when_another_is_clicked() {
+    let mut d = Desk::open(book("custom-mouse", true), 100, 30);
+    d.key(KeyCode::F(9));
+    d.keys(&[KeyCode::Up, KeyCode::Enter]);
+    let sun = theme::ROLES.iter().position(|r| *r == "sun").unwrap();
+    let before = d.app.theme.role(sun - 1);
+    d.typed("ff8800");
+    d.click_on("sun and lamps");
+    assert!(
+        matches!(d.app.overlay, Overlay::Custom { field, .. } if field == sun),
+        "the clicked row is picked"
+    );
+    assert_eq!(d.app.theme.role(sun - 1), before);
+    assert_eq!(theme::hex_of(d.app.theme.role(0)), "#ff8800");
+    // The arrows of a pick change it.
+    let world = d.app.theme.world().to_string();
+    let (x, y) = d.place("timer scene").unwrap();
+    d.click(x + 14, y);
+    assert_ne!(d.app.theme.world(), world);
+}
+
+#[test]
+fn a_theme_is_tried_with_one_click_and_kept_with_the_next() {
+    let mut d = Desk::open(book("theme-mouse", true), 100, 40);
+    d.key(KeyCode::F(9));
+    d.click_on("Nord");
+    assert_eq!(d.app.theme.name, "Nord");
+    assert!(matches!(d.app.overlay, Overlay::Themes { .. }), "still up");
+    d.click_on("Nord");
+    assert!(matches!(d.app.overlay, Overlay::None), "kept");
+    assert_eq!(d.app.theme.name, "Nord");
 }

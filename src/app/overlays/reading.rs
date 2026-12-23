@@ -3,6 +3,7 @@
 //! voice.
 
 use super::*;
+use crate::app::click::Hit;
 use crate::voice::{self, Engine, Event};
 
 impl App {
@@ -207,97 +208,57 @@ impl App {
     }
 }
 
-/// Along the bottom, over the status bar: which sentence, and the keys.
+/// Along the bottom, in place of the numbers: which sentence is being read,
+/// and the keys.
 pub(super) fn draw_reading(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Some(r) = &app.reading else {
         return;
     };
-    let row = Rect::new(
-        area.x,
-        area.y + area.height.saturating_sub(1),
-        area.width,
-        1,
-    );
+    let y = area.bottom().saturating_sub(1);
+    let row = Rect::new(area.x, y, area.width, 1);
     f.render_widget(Clear, row);
-    let mut spans = vec![
-        Span::styled(" ♪ ", Style::default().fg(t.accent)),
-        Span::styled(
-            if r.reader.paused {
-                "paused"
-            } else {
-                "reading aloud"
-            },
-            Style::default().fg(t.accent),
-        ),
-        Span::styled(
-            format!(
-                " · sentence {} of {} · {} · {:.1}×   ",
-                r.at + 1,
-                r.sentences.len(),
-                r.voice,
-                r.speed
-            ),
-            Style::default().fg(t.dim),
-        ),
-    ];
-    spans.extend(hint_spans(
-        if r.reader.paused {
-            "space go on   ← → sentence   - + speed   esc stop"
-        } else {
-            "space pause   ← → sentence   - + speed   esc stop"
-        },
-        t,
-    ));
-    f.render_widget(Paragraph::new(Line::from(spans)), row);
+    let doing = if r.reader.paused {
+        "paused"
+    } else {
+        "reading aloud"
+    };
+    let place = format!("sentence {} of {}", r.at + 1, r.sentences.len());
+    let voice = format!("{} at {:.1}×", r.voice, r.speed);
+    let keys = if r.reader.paused {
+        "Space go on   ←→ sentence   +/- speed   Esc stop"
+    } else {
+        "Space pause   ←→ sentence   +/- speed   Esc stop"
+    };
+    crate::status::draw_row(f, app, row, &[doing, &place, &voice], keys, t);
 }
 
 pub(super) fn draw_voices(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::Voices { sel, list } = &app.overlay else {
         return;
     };
-    let mut rows: Vec<String> = vec!["Automatic: the most natural one here".into()];
-    rows.extend(list.iter().map(Engine::name));
-    let empty = list.is_empty();
-    let box_area = centred(area, 60, rows.len() as u16 + 6 + if empty { 2 } else { 0 });
-    f.render_widget(Clear, box_area);
-    let block = pane_block("READING VOICE", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let mut lines: Vec<Line> = vec![
-        Line::from(Span::styled(
-            " Who reads your scenes aloud",
-            Style::default().fg(t.dim),
-        )),
-        Line::from(""),
-    ];
-    for (i, name) in rows.iter().enumerate() {
-        let on = i == *sel;
-        lines.push(
-            Line::from(vec![
-                Span::styled(
-                    if on { " ▸ " } else { "   " },
-                    Style::default().fg(if on { t.accent } else { t.dim }),
-                ),
-                Span::styled(
-                    name.clone(),
-                    Style::default().fg(if on { t.accent } else { t.text }),
-                ),
-            ])
-            .style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            }),
-        );
+    let len = list.len() + 1;
+    let body = kit::Sheet {
+        title: "READING VOICE",
+        says: if list.is_empty() {
+            "There's no voice on this computer yet. F1 says how to get a good one, free."
+        } else {
+            "Who reads your scenes aloud."
+        },
+        foot: "↑↓ choose   Enter use it   Esc close",
+        width: 64,
+        rows: len as u16,
     }
-    if empty {
-        lines.push(Line::from(""));
-        lines.push(Line::from(Span::styled(
-            " No voices found yet. Help › Revision says how to get one.",
-            Style::default().fg(t.warn),
-        )));
-    }
-    lines.push(Line::from(""));
-    lines.push(hint_line(" j/k move   ↵ choose   esc close", t));
-    f.render_widget(Paragraph::new(lines), inner);
+    .open(f, app, area, t);
+    kit::list(
+        f,
+        app,
+        body,
+        (*sel, len),
+        Hit::Row,
+        t,
+        |i, on, room| match i.checked_sub(1).and_then(|i| list.get(i)) {
+            Some(voice) => kit::row(on, &voice.name(), "", room, t),
+            None => kit::row(on, "Automatic", "the most natural one here", room, t),
+        },
+    );
 }

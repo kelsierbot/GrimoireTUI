@@ -2,24 +2,24 @@
 
 use super::super::aids::filter_marks;
 use super::*;
+use crate::app::click::Hit;
 
 impl App {
     pub(super) fn on_marks_key(&mut self, key: Key) {
         let Overlay::Marks { query, sel, rows } = &mut self.overlay else {
             return;
         };
+        let before = query.clone();
+        if line::edit(query, &mut self.caret, key, usize::MAX, |_| true) {
+            if *query != before {
+                *sel = 0;
+            }
+            return;
+        }
         if list_nav(key, sel, filter_marks(rows, query).len(), TYPED) {
             return;
         }
         match key {
-            Key::Char(c) if !c.is_control() => {
-                query.push(c);
-                *sel = 0;
-            }
-            Key::Backspace => {
-                query.pop();
-                *sel = 0;
-            }
             Key::Enter => {
                 let hits = filter_marks(rows, query);
                 if let Some(r) = hits.get((*sel).min(hits.len().saturating_sub(1))) {
@@ -41,16 +41,15 @@ impl App {
         let Overlay::Sprint {
             words,
             minutes,
-            on_minutes,
+            sel,
             fresh,
         } = &mut self.overlay
         else {
             return;
         };
-        let field: &mut String = if *on_minutes {
-            &mut *minutes
-        } else {
-            &mut *words
+        let field: &mut String = match *sel {
+            0 => &mut *words,
+            _ => &mut *minutes,
         };
         match key {
             Key::Char(c) if c.is_ascii_digit() => {
@@ -67,7 +66,7 @@ impl App {
                 field.pop();
             }
             Key::Tab | Key::BackTab | Key::Up | Key::Down => {
-                *on_minutes = !*on_minutes;
+                *sel = 1 - *sel;
                 *fresh = true;
             }
             Key::Enter => {
@@ -87,138 +86,94 @@ impl App {
 }
 
 /// Ctrl-T: every note and TK in the book, filtered by what's typed.
-pub(super) fn draw_marks(
-    f: &mut Frame,
-    area: Rect,
-    query: &str,
-    sel: usize,
-    rows: &[crate::app::MarkRow],
-    t: &Theme,
-) {
+pub(super) fn draw_marks(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     use grimoire_core::notes::MarkKind;
-    let hits = crate::app::aids_filter(rows, query);
-    let room = 14usize;
-    let w = area.width.saturating_sub(4).min(96);
-    let h = room as u16 + 5;
-    let box_area = Rect {
-        x: area.x + (area.width - w) / 2,
-        y: area.y + 2.min(area.height.saturating_sub(h)),
-        width: w,
-        height: h.min(area.height),
+    let Overlay::Marks { query, sel, rows } = &app.overlay else {
+        return;
     };
-    f.render_widget(Clear, box_area);
+    let hits = filter_marks(rows, query);
     let notes = rows.iter().filter(|r| r.kind == MarkKind::Note).count();
-    let title = format!(
-        "NOTES & TKS · {notes} note{} · {} TK{}",
-        if notes == 1 { "" } else { "s" },
-        rows.len() - notes,
-        if rows.len() - notes == 1 { "" } else { "s" }
-    );
-    let block = pane_block(&title, true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let iw = inner.width as usize;
-    let dim = Style::default().fg(t.dim);
-    let sel = sel.min(hits.len().saturating_sub(1));
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled(" › ", Style::default().fg(t.accent)),
-            Span::styled(query.to_string(), Style::default().fg(t.text)),
-            Span::styled("█", Style::default().fg(t.accent)),
-        ]),
-        Line::from(Span::styled("─".repeat(iw), Style::default().fg(t.border))),
-    ];
-    let start = sel.saturating_sub(room.saturating_sub(1));
-    for (i, r) in hits.iter().enumerate().skip(start).take(room) {
-        let on = i == sel;
-        let (tag, tag_style) = match r.kind {
-            MarkKind::Note => ("%% ", dim.add_modifier(Modifier::ITALIC)),
-            MarkKind::Tk => (
-                "TK ",
-                Style::default().fg(t.sun).add_modifier(Modifier::BOLD),
-            ),
-        };
-        let place_w = r.place.chars().count().min(iw / 3);
-        let place = truncate(&r.place, place_w);
-        let snip_w = iw.saturating_sub(3 + 3 + place.chars().count() + 3);
-        let snippet = truncate(&r.snippet, snip_w);
-        let pad = iw.saturating_sub(6 + snippet.chars().count() + place.chars().count() + 1);
-        let row = Line::from(vec![
-            Span::styled(
-                if on { " ▸ " } else { "   " },
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(tag, tag_style),
-            Span::styled(
-                snippet,
-                Style::default().fg(if on { t.accent } else { t.text }),
-            ),
-            Span::raw(" ".repeat(pad)),
-            Span::styled(place, dim),
-            Span::raw(" "),
-        ]);
-        lines.push(if on {
-            row.style(Style::default().bg(t.sel))
-        } else {
-            row
-        });
+    let body = kit::Sheet {
+        title: &format!(
+            "NOTES TO YOURSELF · {} · {}",
+            count(notes, "note"),
+            count(rows.len() - notes, "TK")
+        ),
+        says: "Every %% note %% in the book, and every TK, the old printer's mark for “still to come”.",
+        foot: "↑↓ choose   Enter go there   Esc close",
+        width: 96,
+        rows: 16,
     }
+    .open(f, app, area, t);
+    let body = kit::search(f, app, body, query, "type to find one", t);
     if hits.is_empty() {
-        lines.push(Line::from(Span::styled("   nothing matches", dim)));
+        kit::nothing(f, body, "None of them has those words in it.", t);
+        return;
     }
-    while lines.len() < room + 2 {
-        lines.push(Line::from(""));
-    }
-    lines.push(hint_line(
-        " type to filter   ↑↓ choose   ↵ go there   esc close",
+    let sel = (*sel).min(hits.len() - 1);
+    kit::list(
+        f,
+        app,
+        body,
+        (sel, hits.len()),
+        Hit::Choose,
         t,
-    ));
-    f.render_widget(Paragraph::new(lines), inner);
+        |i, on, room| {
+            let r = hits[i];
+            let (tag, ink) = match r.kind {
+                MarkKind::Note => ("note  ", t.dim),
+                MarkKind::Tk => ("TK    ", t.sun),
+            };
+            let place = truncate(&r.place, room / 3);
+            let words = room.saturating_sub(2 + 6 + 2 + crate::text::width(&place));
+            Line::from(vec![
+                kit::mark(on, t),
+                Span::styled(tag, Style::default().fg(ink)),
+                Span::styled(crate::text::pad(&r.snippet, words), kit::name_style(on, t)),
+                Span::styled(format!("  {place}"), Style::default().fg(t.dim)),
+            ])
+            .style(kit::picked(on, t))
+        },
+    );
 }
 
 /// Starting a sprint: a word goal and a length, then the timer runs.
-pub(super) fn draw_sprint(
-    f: &mut Frame,
-    area: Rect,
-    words: &str,
-    minutes: &str,
-    on_minutes: bool,
-    t: &Theme,
-) {
-    let box_area = centred(area, 46, 9);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("START A SPRINT", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let field = |label: &str, value: &str, on: bool, unit: &str| {
-        Line::from(vec![
-            Span::styled(
-                format!("  {label:<9}"),
-                Style::default().fg(if on { t.accent } else { t.dim }),
-            ),
-            Span::styled(
-                value.to_string(),
-                Style::default().fg(t.text).add_modifier(if on {
-                    Modifier::UNDERLINED
-                } else {
-                    Modifier::empty()
-                }),
-            ),
-            Span::styled(if on { "█" } else { " " }, Style::default().fg(t.accent)),
-            Span::styled(format!(" {unit}"), Style::default().fg(t.dim)),
-        ])
+pub(super) fn draw_sprint(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
+    let Overlay::Sprint {
+        words,
+        minutes,
+        sel,
+        fresh,
+    } = &app.overlay
+    else {
+        return;
     };
-    let lines = vec![
-        Line::from(""),
-        field("words", words, !on_minutes, "to write"),
-        field("minutes", minutes, on_minutes, "on the timer"),
-        Line::from(""),
-        Line::from(Span::styled(
-            "  the timer starts; the status bar keeps count",
-            Style::default().fg(t.dim),
-        )),
-        Line::from(""),
-        hint_line(" Tab switch   ↵ start   esc cancel", t),
-    ];
-    f.render_widget(Paragraph::new(lines), inner);
+    let number = |buf, after, on: bool| kit::Value::Typed {
+        buf,
+        ghost: "",
+        most: 9,
+        after,
+        picked: on && *fresh,
+    };
+    kit::Form {
+        title: "START A SPRINT",
+        says: "So many words before the timer runs out. The bottom row keeps count.",
+        rows: vec![
+            kit::Row {
+                label: "Words",
+                value: number(words, "to write", *sel == 0),
+                about: "A number you can reach is a good number.",
+            },
+            kit::Row {
+                label: "Minutes",
+                value: number(minutes, "on the timer", *sel == 1),
+                about: "The timer starts right away, and says when it's done.",
+            },
+        ],
+        sel: *sel,
+        enter: "start",
+        esc: "cancel",
+        width: 60,
+    }
+    .draw(f, app, area, t);
 }

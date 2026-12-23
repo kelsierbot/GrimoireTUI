@@ -1,6 +1,7 @@
 //! A scene's kept versions, with what changed since each.
 
 use super::*;
+use crate::app::click::Hit;
 
 impl App {
     pub(super) fn on_history_key(&mut self, key: Key) {
@@ -44,27 +45,6 @@ pub(super) fn draw_history(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     else {
         return;
     };
-    let box_area = centred(
-        area,
-        area.width.saturating_sub(4).min(118),
-        area.height.saturating_sub(2).min(40),
-    );
-    f.render_widget(Clear, box_area);
-    let head = format!(
-        "HISTORY · {} · {} version{}",
-        title.to_uppercase(),
-        versions.len(),
-        if versions.len() == 1 { "" } else { "s" }
-    );
-    let block = pane_block(&head, true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let [list_area, _, diff_area] = Layout::horizontal([
-        Constraint::Length(36),
-        Constraint::Length(2),
-        Constraint::Min(20),
-    ])
-    .areas(inner);
     let dim = Style::default().fg(t.dim);
     let current = app
         .project
@@ -74,97 +54,86 @@ pub(super) fn draw_history(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         .map(|n| n.body.clone())
         .unwrap_or_default();
     let now_words = grimoire_core::notes::count_words(&current) as i64;
-
-    // The versions, newest first.
-    let room = list_area.height.saturating_sub(3) as usize;
-    let start = sel.saturating_sub(room.saturating_sub(1));
-    let mut left: Vec<Line> = vec![
-        Line::from(Span::styled(" kept versions · length vs now", dim)),
-        Line::from(""),
-    ];
-    for (i, v) in versions.iter().enumerate().skip(start).take(room) {
-        let on = i == *sel;
-        let words = v.words() as i64;
-        let delta = words - now_words;
-        let change = length_vs_now(delta);
-        let row = Line::from(vec![
-            Span::styled(
-                if on { " ▸ " } else { "   " },
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(
-                format!("{:<17}", when_label(v.when)),
-                Style::default().fg(if on { t.accent } else { t.text }),
-            ),
-            Span::styled(truncate(&change, 16), dim),
-        ]);
-        left.push(if on {
-            row.style(Style::default().bg(t.sel))
-        } else {
-            row
-        });
-    }
-    f.render_widget(Paragraph::new(left), list_area);
-
-    // What changed between that version and now.
     let v = &versions[*sel];
     let old = v.body();
     let pieces = grimoire_core::history::diff(&old, &current);
-    let width = diff_area.width.saturating_sub(1) as usize;
-    let (mut body, first_change) = diff_lines(&pieces, width, t);
-    let header = vec![
+
+    // As wide as is good to read, and no taller than there's something in it.
+    let wide = area.width.saturating_sub(4).min(118);
+    let list_w = LIST_W.min(wide / 2);
+    let text_w = wide.saturating_sub(kit::EDGES + list_w + 3);
+    let (body, first_change) = diff_lines(&pieces, text_w as usize, t);
+    let rows = (body.len() + HEAD as usize).max(versions.len()).max(10);
+    let inside = kit::Sheet {
+        title: &format!(
+            "HISTORY · {} · {}",
+            title.to_uppercase(),
+            count(versions.len(), "version")
+        ),
+        says: "Every version of this scene that was kept, newest first. Bring one back, and the words you have now are kept as a version too.",
+        foot: "↑↓ choose   PgUp/PgDn read on   Enter bring it back   Esc close",
+        width: wide,
+        rows: rows.min(34) as u16,
+    }
+    .open(f, app, area, t);
+    let [list, _, page] = Layout::horizontal([
+        Constraint::Length(list_w),
+        Constraint::Length(3),
+        Constraint::Min(10),
+    ])
+    .areas(inside);
+
+    kit::list(
+        f,
+        app,
+        list,
+        (*sel, versions.len()),
+        Hit::Go,
+        t,
+        |i, on, room| {
+            let v = &versions[i];
+            let change = length_vs_now(v.words() as i64 - now_words);
+            kit::row(on, &when_label(v.when), &change, room.saturating_sub(1), t)
+        },
+    );
+
+    // What changed between that version and now.
+    let line = Style::default().fg(t.border);
+    for y in page.y..page.bottom() {
+        f.render_widget(Span::styled("│", line), Rect::new(page.x - 2, y, 1, 1));
+    }
+    let gone = Style::default()
+        .fg(t.warn)
+        .add_modifier(Modifier::CROSSED_OUT);
+    let new = Style::default()
+        .fg(t.accent)
+        .add_modifier(Modifier::UNDERLINED);
+    let mut lines = vec![
         Line::from(vec![
-            Span::styled(
-                format!("{} · {} words", when_label(v.when), thousands(v.words())),
-                Style::default().fg(t.accent),
-            ),
-            Span::styled(
-                format!("  ·  now {} words", thousands(now_words as usize)),
-                dim,
-            ),
+            Span::styled("gone since", gone),
+            Span::styled("   ", dim),
+            Span::styled("new since", new),
         ]),
-        Line::from(vec![
-            Span::styled(
-                "struck",
-                Style::default()
-                    .fg(t.warn)
-                    .add_modifier(Modifier::CROSSED_OUT),
-            ),
-            Span::styled(" was in this version and is gone now · ", dim),
-            Span::styled(
-                "underlined",
-                Style::default()
-                    .fg(t.accent)
-                    .add_modifier(Modifier::UNDERLINED),
-            ),
-            Span::styled(" is new since", dim),
-        ]),
-        Line::from(""),
+        Line::default(),
     ];
-    let room = (diff_area.height as usize).saturating_sub(header.len() + 2);
-    let top = first_change.saturating_sub(2) + *scroll;
-    let top = top.min(body.len().saturating_sub(1));
-    let mut lines = header;
+    let room = page.height.saturating_sub(HEAD) as usize;
     if pieces
         .iter()
         .all(|p| matches!(p, grimoire_core::history::Piece::Same(_)))
     {
-        lines.push(Line::from(Span::styled(
-            "identical to the scene as it is now",
-            dim,
-        )));
-    } else {
-        lines.extend(body.drain(..).skip(top).take(room));
+        lines[0] = Line::styled("Just as the scene is now, word for word.", dim);
     }
-    while lines.len() < (diff_area.height as usize).saturating_sub(1) {
-        lines.push(Line::from(""));
-    }
-    lines.push(hint_line(
-        "↑↓ pick a version   PgUp PgDn scroll   ↵ restore it   esc close",
-        t,
-    ));
-    f.render_widget(Paragraph::new(lines), diff_area);
+    // Opens where the first change is, and never past the end of the text.
+    let top = (first_change.saturating_sub(2) + *scroll).min(body.len().saturating_sub(room));
+    let len = body.len();
+    lines.extend(body.into_iter().skip(top).take(room));
+    f.render_widget(Paragraph::new(lines), page);
+    kit::thumb(f, page, top, len, t);
 }
+
+/// The columns the list of versions takes, and the rows over the words.
+const LIST_W: u16 = 38;
+const HEAD: u16 = 2;
 
 /// A kept version's length against the scene now, in 16 columns or fewer:
 /// "6 words shorter", "1,204 words longer", "12,345 shorter", "same length".

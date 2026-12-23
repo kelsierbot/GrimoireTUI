@@ -1,8 +1,10 @@
 //! About Grimoire: which version this is, and who made it — with a way to
 //! the studio's site.
 
+use super::kit::Sheet;
 use super::*;
-use ratatui::layout::Alignment;
+use crate::app::click::Hit;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// The studio that makes Grimoire, and where to find it.
 pub(crate) const STUDIO: &str = "Catfinity Studios";
@@ -129,107 +131,102 @@ mod opener_tests {
     }
 }
 
+/// One line in the middle of a box's body, on row `y` of it.
+fn centred_line(f: &mut Frame, body: Rect, y: u16, words: &str, style: Style) -> Rect {
+    if y >= body.height {
+        return Rect::default();
+    }
+    let w = (crate::text::width(words) as u16).min(body.width);
+    let at = Rect::new(body.x + (body.width - w) / 2, body.y + y, w, 1);
+    f.render_widget(Span::styled(words.to_string(), style), at);
+    at
+}
+
 pub(super) fn draw_about(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
-    let version = env!("CARGO_PKG_VERSION");
     let dim = Style::default().fg(t.dim);
     let text = Style::default().fg(t.text);
     let accent = Style::default().fg(t.accent);
-    let centre =
-        |s: String, st: Style| Line::from(Span::styled(s, st)).alignment(Alignment::Center);
-
-    let mut lines: Vec<Line> = vec![
-        Line::from(""),
-        centre(
-            "G R I M O I R E".into(),
-            accent.add_modifier(Modifier::BOLD),
+    let bold = accent.add_modifier(Modifier::BOLD);
+    let link = accent.add_modifier(Modifier::UNDERLINED);
+    let press = |c| Some(Hit::Key(KeyEvent::new(c, KeyModifiers::NONE)));
+    let version = format!("version {}", env!("CARGO_PKG_VERSION"));
+    let studio = format!("↗ {}", STUDIO_URL.trim_start_matches("https://"));
+    let lines: [(&str, Style, Option<Hit>); 16] = [
+        ("G R I M O I R E", bold, None),
+        ("a terminal writing desk for novels", dim, None),
+        (&version, text, None),
+        ("", dim, None),
+        ("Made by", dim, None),
+        (STUDIO, text.add_modifier(Modifier::BOLD), None),
+        (&studio, link, press(KeyCode::Enter)),
+        ("makers of Catfinity, an idle cat RPG", dim, None),
+        (
+            "↗ play Catfinity on iPhone & Android",
+            link,
+            press(KeyCode::Char('c')),
         ),
-        centre("a terminal writing desk for novels".into(), dim),
-        centre(format!("version {version}"), text),
-        Line::from(""),
-        centre("Made by".into(), dim),
-        centre(STUDIO.into(), text.add_modifier(Modifier::BOLD)),
-        centre(
-            format!("↗ {}", STUDIO_URL.trim_start_matches("https://")),
-            accent.add_modifier(Modifier::UNDERLINED),
-        ),
-        centre("makers of Catfinity, an idle cat RPG".into(), dim),
-        centre(
-            "↗ play Catfinity on iPhone & Android".into(),
-            accent.add_modifier(Modifier::UNDERLINED),
-        ),
-        Line::from(""),
-        centre(SITE.into(), dim),
-        centre(SOURCE.into(), dim),
-        Line::from(""),
-        centre("MIT License: free for commercial use,".into(), dim),
-        centre("with credit. Donations welcome, never needed.".into(), dim),
-        Line::from(""),
-        hint_line(" ↵ studio  c Catfinity  d donate  l license  esc close", t)
-            .alignment(Alignment::Center),
+        ("", dim, None),
+        (SITE, dim, None),
+        (SOURCE, dim, None),
+        ("", dim, None),
+        ("MIT License: free for commercial use,", dim, None),
+        ("with credit. Donations welcome, never needed.", dim, None),
+        ("", dim, None),
     ];
     // The spellbook heads it when there's room.
-    let art_h = if area.height >= lines.len() as u16 + 13 {
-        crate::ui::BOOK_ART.len() as u16 + 1
+    let art = crate::ui::BOOK_ART.len() as u16 + 1;
+    let art_h = if area.height >= lines.len() as u16 + art + 6 {
+        art
     } else {
         0
     };
-    let w = 56u16.min(area.width);
-    let box_area = centred(area, w, lines.len() as u16 + art_h + 2);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("ABOUT", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    if art_h > 0 {
-        let art = Rect::new(inner.x, inner.y + 1, inner.width, art_h - 1);
-        crate::ui::draw_book_art(f, art, t, app.frame);
+    let body = Sheet {
+        title: "ABOUT",
+        foot: "Enter the studio  c Catfinity  d donate  l license  Esc close",
+        width: 66,
+        rows: lines.len() as u16 - 1 + art_h,
+        ..Sheet::default()
     }
-    let body = Rect::new(
-        inner.x,
-        inner.y + art_h,
-        inner.width,
-        inner.height.saturating_sub(art_h),
-    );
-    // Where the links sit, for a click: the studio, then its game.
-    let link_row = 7u16;
-    app.about_link
-        .set(Rect::new(body.x, body.y + link_row, body.width, 1));
-    app.about_game_link
-        .set(Rect::new(body.x, body.y + link_row + 2, body.width, 1));
-    lines.truncate(body.height as usize);
-    f.render_widget(Paragraph::new(lines), body);
+    .open(f, app, area, t);
+    if art_h > 0 {
+        let at = Rect::new(body.x, body.y, body.width, art - 1).intersection(body);
+        crate::ui::draw_book_art(f, at, t, app.frame);
+    }
+    for (i, (words, style, hit)) in lines.into_iter().enumerate() {
+        let at = centred_line(f, body, art_h + i as u16, words, style);
+        if let Some(hit) = hit {
+            app.lands(at, hit);
+        }
+    }
 }
 
 pub(super) fn draw_donate(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let dim = Style::default().fg(t.dim);
     let text = Style::default().fg(t.text);
     let accent = Style::default().fg(t.accent);
-    let centre = |s: &str, st: Style| {
-        Line::from(Span::styled(s.to_string(), st)).alignment(Alignment::Center)
-    };
-    let lines: Vec<Line> = vec![
-        Line::from(""),
-        centre("♥  Support Grimoire", accent.add_modifier(Modifier::BOLD)),
-        Line::from(""),
-        centre("Grimoire is free, and a donation is never", text),
-        centre("required. But it is appreciated: it goes", text),
-        centre("toward Grimoire's development.", text),
-        Line::from(""),
-        centre(
-            "↗ ko-fi.com/F2F21E0DK0",
-            accent.add_modifier(Modifier::UNDERLINED),
-        ),
-        Line::from(""),
-        centre("Thank you for writing with it.", dim),
-        Line::from(""),
-        hint_line(" ↵ open Ko-fi   esc close", t).alignment(Alignment::Center),
+    let body = Sheet {
+        title: "DONATE",
+        foot: "Enter open Ko-fi  Esc close",
+        width: 54,
+        rows: 9,
+        ..Sheet::default()
+    }
+    .open(f, app, area, t);
+    let bold = accent.add_modifier(Modifier::BOLD);
+    centred_line(f, body, 0, "♥  Support Grimoire", bold);
+    let says = [
+        "Grimoire is free, and a donation is never",
+        "required. But it is appreciated: it goes",
+        "toward Grimoire's development.",
     ];
-    let box_area = centred(area, 52u16.min(area.width), lines.len() as u16 + 2);
-    f.render_widget(Clear, box_area);
-    let block = pane_block("DONATE", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    // Where the link sits, for a click.
-    app.about_link
-        .set(Rect::new(inner.x, inner.y + 7, inner.width, 1));
-    f.render_widget(Paragraph::new(lines), inner);
+    for (i, words) in says.into_iter().enumerate() {
+        centred_line(f, body, 2 + i as u16, words, text);
+    }
+    let link = accent.add_modifier(Modifier::UNDERLINED);
+    let at = centred_line(f, body, 6, "↗ ko-fi.com/F2F21E0DK0", link);
+    app.lands(
+        at,
+        Hit::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    centred_line(f, body, 8, "Thank you for writing with it.", dim);
 }

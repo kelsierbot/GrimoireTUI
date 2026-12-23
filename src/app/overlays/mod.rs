@@ -3,10 +3,10 @@
 //! side. A child of `app`, so the key handlers work on the App's own state.
 
 use super::*;
+use crate::hint::{hint_line, hint_spans, key_style};
 use crate::music::State as MusicState;
-use crate::ui::{
-    centred, hint_line, hint_spans, key_style, pane_block, thousands, truncate, wrap_words,
-};
+use crate::text::{count, thousands, truncate, wrap_words};
+use crate::ui::{centred, pane_block};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Modifier, Style};
@@ -21,6 +21,7 @@ mod details;
 mod find;
 mod help;
 mod kept;
+mod kit;
 mod line;
 mod looks;
 mod marks;
@@ -41,6 +42,64 @@ pub use details::Field as DetailField;
 pub(crate) use help::lay_out as help_lay_out;
 #[cfg(test)]
 pub(crate) use menu::about_row;
+
+impl Overlay {
+    /// Whether what's up takes the whole of the attention: the desk behind it
+    /// goes quiet and takes no clicks. Not the ones that are about the desk:
+    /// the find bar, a word's spellings, the bar that reads aloud, and the
+    /// colours being tried on.
+    pub fn stands_alone(&self) -> bool {
+        !matches!(
+            self,
+            Overlay::None
+                | Overlay::Find { .. }
+                | Overlay::Spelling { .. }
+                | Overlay::Reading
+                | Overlay::Themes { .. }
+                | Overlay::Custom { .. }
+        )
+    }
+
+    /// The row that's picked in the box that's up, if it has rows.
+    pub(super) fn row_mut(&mut self) -> Option<&mut usize> {
+        match self {
+            // The scenes of one session lie over the list of sessions.
+            Overlay::Sessions {
+                changes: Some((_, _, sel)),
+                ..
+            } => Some(sel),
+            Overlay::Custom { field: sel, .. } => Some(sel),
+            Overlay::Menu { sel }
+            | Overlay::Sub { sel, .. }
+            | Overlay::Details { sel, .. }
+            | Overlay::Goals { sel, .. }
+            | Overlay::Sprint { sel, .. }
+            | Overlay::Voices { sel, .. }
+            | Overlay::Books { sel, .. }
+            | Overlay::Themes { sel, .. }
+            | Overlay::Sources { sel }
+            | Overlay::Conflicts { sel }
+            | Overlay::Settle { sel, .. }
+            | Overlay::Help { sel, .. }
+            | Overlay::Recover { sel, .. }
+            | Overlay::Marks { sel, .. }
+            | Overlay::Palette { sel, .. }
+            | Overlay::FindBook { sel, .. }
+            | Overlay::Names { sel, .. }
+            | Overlay::Sessions { sel, .. }
+            | Overlay::Export { sel, .. }
+            | Overlay::Look { sel, .. }
+            | Overlay::Author { sel, .. }
+            | Overlay::Kept { sel, .. }
+            | Overlay::Taught { sel, .. }
+            | Overlay::Spelling { sel, .. }
+            | Overlay::Cork { sel, .. }
+            | Overlay::History { sel, .. }
+            | Overlay::Player { sel, .. } => Some(sel),
+            _ => None,
+        }
+    }
+}
 
 impl App {
     /// Whether the box that's up has somewhere for typed words to go. A
@@ -236,13 +295,8 @@ fn list_nav(key: Key, sel: &mut usize, len: usize, nav: Nav) -> bool {
 pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     match &app.overlay {
         Overlay::None => {}
-        Overlay::Marks { query, sel, rows } => marks::draw_marks(f, area, query, *sel, rows, t),
-        Overlay::Sprint {
-            words,
-            minutes,
-            on_minutes,
-            ..
-        } => marks::draw_sprint(f, area, words, minutes, *on_minutes, t),
+        Overlay::Marks { .. } => marks::draw_marks(f, app, area, t),
+        Overlay::Sprint { .. } => marks::draw_sprint(f, app, area, t),
         Overlay::Palette { .. } => command::draw_palette(f, app, area, t),
         Overlay::Find { .. } => find::draw_find(f, app, area, t),
         Overlay::FindBook { .. } => find::draw_find_book(f, app, area, t),
@@ -357,7 +411,7 @@ fn diff_lines(
             self.changed = false;
         }
         fn push(&mut self, token: &str, style: Style, changed: bool) {
-            let w = token.chars().count();
+            let w = crate::text::width(token);
             let space = token.chars().all(char::is_whitespace);
             if self.used + w > self.width && self.used > 0 {
                 self.end_line();

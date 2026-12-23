@@ -34,7 +34,7 @@ In the file, italics are `*stars*` and bold is `**double stars**`, the way Markd
 
 ## Saving
 
-A scene is saved two seconds after you stop typing. The status bar shows `○ saving` while a change waits and a brief `✓ saved` once it's written. If a save ever fails, the words go to recovery and Grimoire keeps trying.
+A scene is saved two seconds after you stop typing. The bottom row shows `○ saving` while a change waits and a brief `✓ saved` once it's written. If a save ever fails, the words go to recovery and Grimoire keeps trying.
 
 ## Useful while writing
 

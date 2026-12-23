@@ -27,7 +27,7 @@ If YouTube Music stops answering after an update (it asks to be paired again now
 - `r` repeat, `s` shuffle, `+` and `-` volume, `l` like.
 - `Enter` opens the player.
 
-The pane shows what's playing and, beside the time, `↻` for repeat, `↻1` for repeat one, `⇄` for shuffle, `♥` if you like the song, and the volume when it's below full. Each key says what it did in the status bar ("repeat: one", "volume 80").
+The pane shows what's playing and, beside the time, `↻` for repeat, `↻1` for repeat one, `⇄` for shuffle, `♥` if you like the song, and the volume when it's below full. Each key says what it did in the bottom row ("repeat: one", "volume 80").
 
 ## The player
 

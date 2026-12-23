@@ -34,7 +34,7 @@ These shortcuts work with the desk in focus. An open box has its own keys.
 | `F7` | the music player |
 | `F8` | spelling suggestions |
 | `F9` | themes |
-| `F10` | read the full status message from the desk |
+| `F10` | read the whole of a message that's too long for the bottom |
 
 ## The outline
 
@@ -90,7 +90,7 @@ Renaming, a synopsis, an author's details, find and replace, a book's path, Find
 
 ## The menu and the mouse
 
-A click on a menu row chooses it. A right-click on a row of the outline opens *This book* for that row. In *Where this book is kept…*: `o` opens the folder, `s` saves a copy, `c` shows the copies and `m` moves the book to your books folder.
+Any key named along the bottom, of a box or of the screen, can be clicked instead of pressed, and the `×` in a box's corner closes it. A click on a menu row chooses it. A right-click on a row of the outline opens *This book* for that row. In *Where this book is kept…*: `o` opens the folder, `s` saves a copy, `c` shows the copies and `m` moves the book to your books folder.
 
 ## The find bar
 

@@ -1,0 +1,568 @@
+//! What every box is made of, so they all work alike: a title, one plain
+//! sentence, the choice, and along the foot the keys, with the way back
+//! always at the right. A click on a hint presses its key, and a click on a
+//! row picks it.
+
+use super::*;
+use crate::app::click::Hit;
+use crate::hint;
+use crate::text::{tail, width};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// The columns a box spends on its border and the air inside it.
+pub(super) const EDGES: u16 = 4;
+
+/// A box, before it's drawn.
+#[derive(Default)]
+pub(super) struct Sheet<'a> {
+    pub title: &'a str,
+    /// One sentence that says what the box is for. Wrapped; the first thing
+    /// a short window gives up.
+    pub says: &'a str,
+    /// The keys, two spaces between them.
+    pub foot: &'a str,
+    pub width: u16,
+    /// How many rows the body would like. It gets fewer in a short window.
+    pub rows: u16,
+}
+
+impl Sheet<'_> {
+    /// Draw the frame in the middle of the screen, and give back the room
+    /// for the body: a column of air is already left at either side.
+    pub fn open(&self, f: &mut Frame, app: &App, area: Rect, t: &Theme) -> Rect {
+        let w = self.width.min(area.width);
+        let room = w.saturating_sub(EDGES) as usize;
+        let says = wrap_words(self.says, room);
+        let in_help = matches!(app.overlay, Overlay::Help { .. });
+        let foot = hint::foot(self.foot, room, !in_help);
+        let foot_h = foot.len() as u16;
+        // Border, foot and the line above it, then the body.
+        let least = 3 + foot_h + self.rows;
+        let says_h = match says.len() as u16 {
+            0 => 0,
+            n if least + n < area.height => n + 1,
+            _ => 0,
+        };
+        let frame = centred(area, w, least + says_h);
+        f.render_widget(Clear, frame);
+        f.render_widget(pane_block(self.title, true, t), frame);
+        // The way out for a mouse, where a mouse looks for it.
+        if frame.width > crate::text::width(self.title) as u16 + 12 && frame.height > 2 {
+            let at = Rect::new(frame.right() - 4, frame.y, 3, 1);
+            f.render_widget(Span::styled(" × ", Style::default().fg(t.dim)), at);
+            app.lands(at, press(KeyCode::Esc));
+        }
+        let inner = Rect {
+            x: frame.x + 2.min(frame.width),
+            y: frame.y + 1.min(frame.height),
+            width: frame.width.saturating_sub(EDGES),
+            height: frame.height.saturating_sub(2),
+        };
+        if inner.width == 0 || inner.height == 0 {
+            return Rect::default();
+        }
+        // The foot, under a hairline.
+        let foot_h = foot_h.min(inner.height);
+        let foot_y = inner.bottom() - foot_h;
+        for (i, row) in foot.iter().rev().take(foot_h as usize).rev().enumerate() {
+            foot_row(f, app, inner, foot_y + i as u16, row, t);
+        }
+        if foot_y > inner.y {
+            hairline(f, frame, foot_y - 1, t);
+        }
+        // What the box is for.
+        for (i, l) in says
+            .iter()
+            .enumerate()
+            .take(says_h.saturating_sub(1) as usize)
+        {
+            f.render_widget(
+                Span::styled(l.clone(), Style::default().fg(t.text)),
+                Rect::new(inner.x, inner.y + i as u16, inner.width, 1),
+            );
+        }
+        let top = inner.y + says_h;
+        Rect::new(
+            inner.x,
+            top,
+            inner.width,
+            foot_y.saturating_sub(1).saturating_sub(top),
+        )
+    }
+}
+
+/// One row of a box's foot, each hint a place to click.
+fn foot_row(f: &mut Frame, app: &App, at: Rect, y: u16, row: &[(usize, String)], t: &Theme) {
+    for (x, words) in row {
+        let x = at.x + *x as u16;
+        if x >= at.right() {
+            continue;
+        }
+        let r = Rect::new(x, y, (width(words) as u16).min(at.right() - x), 1);
+        f.render_widget(hint_line(words, t), r);
+        for (spot, key) in hint::spots(words, x, y, at.right()) {
+            app.lands(spot, Hit::Key(key));
+        }
+    }
+}
+
+/// A line across a box, joined to its border.
+pub(super) fn hairline(f: &mut Frame, frame: Rect, y: u16, t: &Theme) {
+    let line = Style::default().fg(t.border);
+    let across = "─".repeat(frame.width.saturating_sub(2) as usize);
+    f.render_widget(
+        Span::styled(across, line),
+        Rect::new(frame.x + 1, y, frame.width.saturating_sub(2), 1),
+    );
+    let ends = Style::default().fg(t.accent);
+    f.render_widget(Span::styled("├", ends), Rect::new(frame.x, y, 1, 1));
+    f.render_widget(
+        Span::styled("┤", ends),
+        Rect::new(frame.right().saturating_sub(1), y, 1, 1),
+    );
+}
+
+/// The first row of a list to show, so that the picked one is in view with a
+/// little of what comes after it.
+pub(super) fn first_shown(sel: usize, len: usize, room: usize) -> usize {
+    let after = (room / 4).min(2);
+    (sel + 1 + after)
+        .saturating_sub(room)
+        .min(len.saturating_sub(room))
+}
+
+/// Where a long list is, on the box's right border: nothing when it all fits.
+pub(super) fn thumb(f: &mut Frame, body: Rect, first: usize, len: usize, t: &Theme) {
+    let room = body.height as usize;
+    if len <= room || room == 0 {
+        return;
+    }
+    let size = (room * room / len).max(1);
+    let top = first * (room - size) / (len - room);
+    let x = body.right() + 1;
+    for i in 0..size {
+        let at = Rect::new(x, body.y + (top + i) as u16, 1, 1).intersection(f.area());
+        f.render_widget(Span::styled("┃", Style::default().fg(t.accent)), at);
+    }
+}
+
+/// The mark in front of a row: ▸ on the picked one.
+pub(super) fn mark(on: bool, t: &Theme) -> Span<'static> {
+    Span::styled(if on { "▸ " } else { "  " }, Style::default().fg(t.accent))
+}
+
+/// How a whole row looks when it's the picked one.
+pub(super) fn picked(on: bool, t: &Theme) -> Style {
+    if on {
+        Style::default().bg(t.sel)
+    } else {
+        Style::default()
+    }
+}
+
+/// A row's name: bright when it's picked.
+pub(super) fn name_style(on: bool, t: &Theme) -> Style {
+    if on {
+        Style::default().fg(t.accent).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(t.text)
+    }
+}
+
+/// "▸ What it is                    what there is to say about it", over
+/// `room` columns: the name is cut before the words at the right are.
+pub(super) fn row<'a>(on: bool, name: &str, right: &str, room: usize, t: &Theme) -> Line<'a> {
+    let right = truncate(right, room.saturating_sub(2) * 2 / 3);
+    let gap = if right.is_empty() { 0 } else { 2 };
+    let left = room.saturating_sub(2 + gap + width(&right));
+    Line::from(vec![
+        mark(on, t),
+        Span::styled(crate::text::pad(name, left + gap), name_style(on, t)),
+        Span::styled(right, Style::default().fg(t.dim)),
+    ])
+    .style(picked(on, t))
+}
+
+/// A list down `body`, drawn by `line(row, picked, room)`. The picked row is
+/// always in view, every row can be clicked, and a mark on the border shows
+/// where a long list is.
+pub(super) fn list<'a>(
+    f: &mut Frame,
+    app: &App,
+    body: Rect,
+    (sel, len): (usize, usize),
+    click: fn(usize) -> Hit,
+    t: &Theme,
+    line: impl Fn(usize, bool, usize) -> Line<'a>,
+) {
+    let room = body.height as usize;
+    let first = first_shown(sel, len, room);
+    for i in first..len.min(first + room) {
+        let at = Rect::new(body.x, body.y + (i - first) as u16, body.width, 1);
+        f.render_widget(line(i, i == sel, body.width as usize), at);
+        app.lands(at, click(i));
+    }
+    thumb(f, body, first, len, t);
+}
+
+/// A place to type, standing out from the words around it whether or not
+/// it's the one being typed in.
+#[derive(Default)]
+pub(super) struct Field<'a> {
+    pub buf: &'a str,
+    pub caret: Option<usize>,
+    /// Said in the field while it's empty.
+    pub ghost: &'a str,
+    /// The one the keys go to.
+    pub active: bool,
+    /// All of it is picked: typing replaces it.
+    pub picked: bool,
+}
+
+impl Field<'_> {
+    pub fn draw(&self, f: &mut Frame, at: Rect, t: &Theme) {
+        let at = Rect { height: 1, ..at }.intersection(f.area());
+        if at.width < 4 || at.height == 0 {
+            return;
+        }
+        let ground = Style::default().bg(t.sel);
+        f.render_widget(Block::default().style(ground), at);
+        let room = at.width as usize - 2;
+        let words = if self.picked && self.active {
+            crate::ui::chip(t).remove_modifier(Modifier::BOLD)
+        } else {
+            ground.fg(t.text)
+        };
+        let mut spans = if self.active {
+            line::spans(self.buf, self.caret, room, words, t)
+        } else {
+            vec![Span::styled(truncate(self.buf, room), words)]
+        };
+        if self.buf.is_empty() {
+            spans.push(Span::styled(self.ghost.to_string(), ground.fg(t.dim)));
+        }
+        let inside = Rect::new(at.x + 1, at.y, room as u16, 1);
+        f.render_widget(Line::from(spans), inside);
+    }
+}
+
+/// The field on top of a list that typing narrows, with a row of air under
+/// it. Gives back the room for the list.
+pub(super) fn search(
+    f: &mut Frame,
+    app: &App,
+    body: Rect,
+    query: &str,
+    ghost: &str,
+    t: &Theme,
+) -> Rect {
+    Field {
+        buf: query,
+        caret: app.caret,
+        ghost,
+        active: true,
+        picked: false,
+    }
+    .draw(f, line_of(body, 0), t);
+    let y = (body.y + 2).min(body.bottom());
+    Rect::new(body.x, y, body.width, body.bottom() - y)
+}
+
+/// Row `n` of a box's body, or nothing when the box is too short for it.
+pub(super) fn line_of(body: Rect, n: u16) -> Rect {
+    Rect::new(body.x, body.y + n, body.width, 1).intersection(body)
+}
+
+/// What a list says when there's nothing in it.
+pub(super) fn nothing(f: &mut Frame, body: Rect, words: &str, t: &Theme) {
+    let said: Vec<Line> = wrap_words(words, body.width as usize)
+        .into_iter()
+        .map(|l| Line::styled(l, Style::default().fg(t.dim)))
+        .collect();
+    f.render_widget(Paragraph::new(said), body);
+}
+
+/// A click that presses `key`.
+pub(super) fn press(key: KeyCode) -> Hit {
+    Hit::Key(KeyEvent::new(key, KeyModifiers::NONE))
+}
+
+/// What one row of a form holds.
+pub(super) enum Value<'a> {
+    /// Words or a number, typed on the row itself. `most` is as wide as the
+    /// field gets (0: all the room there is), `after` says what a number
+    /// counts.
+    Typed {
+        buf: &'a str,
+        ghost: &'a str,
+        most: u16,
+        after: &'a str,
+        picked: bool,
+    },
+    /// One of a few, all of them in view.
+    OneOf(&'a [&'a str], Option<usize>),
+    /// One of many, only the chosen one in view.
+    Pick(String),
+}
+
+impl<'a> Value<'a> {
+    pub fn words(buf: &'a str, ghost: &'a str) -> Self {
+        Value::Typed {
+            buf,
+            ghost,
+            most: 0,
+            after: "",
+            picked: false,
+        }
+    }
+
+    pub fn number(buf: &'a str, after: &'a str) -> Self {
+        Value::Typed {
+            buf,
+            ghost: "",
+            most: 9,
+            after,
+            picked: false,
+        }
+    }
+
+    pub fn yes_no(on: bool, words: &'a [&'a str; 2]) -> Self {
+        Value::OneOf(words, Some(usize::from(!on)))
+    }
+}
+
+pub(super) struct Row<'a> {
+    pub label: &'a str,
+    pub value: Value<'a>,
+    /// A sentence or two, said while the row is the picked one.
+    pub about: &'a str,
+}
+
+/// A box of rows to fill in: names on the left, what each one holds beside
+/// it, and under them what the picked row is for.
+pub(super) struct Form<'a> {
+    pub title: &'a str,
+    pub says: &'a str,
+    pub rows: Vec<Row<'a>>,
+    pub sel: usize,
+    /// What Enter and Esc do, in a word or two.
+    pub enter: &'a str,
+    pub esc: &'a str,
+    pub width: u16,
+}
+
+impl Form<'_> {
+    /// How many rows what's said about the picked row may take.
+    const ABOUT: u16 = 2;
+
+    pub fn draw(self, f: &mut Frame, app: &App, area: Rect, t: &Theme) {
+        let len = self.rows.len();
+        let sel = self.sel.min(len.saturating_sub(1));
+        let change = match self.rows.get(sel).map(|r| &r.value) {
+            Some(Value::Typed { .. }) => "type to change it",
+            _ => "←→ change it",
+        };
+        let body = Sheet {
+            title: self.title,
+            says: self.says,
+            foot: &format!(
+                "{change}   ↑↓ choose   Enter {}   Esc {}",
+                self.enter, self.esc
+            ),
+            width: self.width,
+            rows: (2 * len as u16).saturating_sub(1) + 1 + Self::ABOUT,
+        }
+        .open(f, app, area, t);
+        // Air between the rows when there's room for it, and what's said
+        // about a row before the rows themselves run out of view.
+        let mut step = 2;
+        let mut under = 1 + Self::ABOUT;
+        if (2 * len as u16).saturating_sub(1) + under > body.height {
+            step = 1;
+        }
+        if (len as u16) + under > body.height {
+            under = body.height.saturating_sub(len as u16);
+        }
+        let room = ((body.height - under).div_ceil(step)) as usize;
+        let start = first_shown(sel, len, room);
+        thumb(f, body, start, len, t);
+        let label_w = self.rows.iter().map(|r| width(r.label)).max().unwrap_or(0) as u16 + 2;
+        for (i, row) in self.rows.iter().enumerate().skip(start).take(room) {
+            let on = i == sel;
+            let at = line_of(body, (i - start) as u16 * step);
+            if at.is_empty() {
+                break;
+            }
+            app.lands(at, Hit::Go(i));
+            let name = Line::from(vec![
+                mark(on, t),
+                Span::styled(row.label.to_string(), name_style(on, t)),
+            ]);
+            f.render_widget(name, at);
+            let x = (at.x + 2 + label_w).min(at.right());
+            let place = Rect::new(x, at.y, at.right() - x, 1);
+            row.value.draw(f, app, place, (i, on), t);
+        }
+        if under > 1 {
+            let words = self.rows.get(sel).map_or("", |r| r.about);
+            let y = body.bottom() - (under - 1);
+            let said: Vec<Line> = wrap_words(words, body.width as usize)
+                .into_iter()
+                .map(|l| Line::styled(l, Style::default().fg(t.dim)))
+                .collect();
+            f.render_widget(
+                Paragraph::new(said),
+                Rect::new(body.x, y, body.width, under - 1),
+            );
+        }
+    }
+}
+
+/// "◂ this one ▸": what ← and → change, and so does a click on it.
+pub(super) fn arrows(f: &mut Frame, app: &App, at: Rect, words: &str, t: &Theme) {
+    let words = truncate(words, (at.width as usize).saturating_sub(4));
+    let arrow = Style::default().fg(t.accent);
+    let line = Line::from(vec![
+        Span::styled("◂ ", arrow),
+        Span::styled(words, Style::default().fg(t.text)),
+        Span::styled(" ▸", arrow),
+    ]);
+    let w = (line.width() as u16).min(at.width);
+    f.render_widget(line, at);
+    app.lands(Rect::new(at.x, at.y, w, at.height), press(KeyCode::Right));
+    app.lands(
+        Rect::new(at.x, at.y, w.min(2), at.height),
+        press(KeyCode::Left),
+    );
+}
+
+impl Value<'_> {
+    pub fn draw(&self, f: &mut Frame, app: &App, at: Rect, (i, on): (usize, bool), t: &Theme) {
+        let dim = Style::default().fg(t.dim);
+        let mut put = |x: u16, words: &str, style: Style, hit: Option<Hit>| -> u16 {
+            let w = (width(words) as u16).min(at.right().saturating_sub(x));
+            let r = Rect::new(x.min(at.right()), at.y, w, 1);
+            f.render_widget(Span::styled(words.to_string(), style), r);
+            if let Some(hit) = hit {
+                app.lands(r, hit);
+            }
+            r.right()
+        };
+        match self {
+            Value::OneOf(all, chosen)
+                if all.iter().map(|w| width(w) + 2).sum::<usize>() <= at.width as usize =>
+            {
+                let mut x = at.x;
+                for (j, words) in all.iter().enumerate() {
+                    let this = *chosen == Some(j);
+                    let style = match (this, on) {
+                        (true, true) => crate::ui::chip(t).remove_modifier(Modifier::BOLD),
+                        (true, false) => Style::default().fg(t.accent).bg(t.sel),
+                        _ => dim,
+                    };
+                    // As many steps along as it is from the chosen one.
+                    let from = chosen.map_or(-1, |c| c as isize);
+                    let steps = j as isize - from;
+                    let key = if steps < 0 {
+                        KeyCode::Left
+                    } else {
+                        KeyCode::Right
+                    };
+                    let hit = Hit::On(i, key, steps.unsigned_abs());
+                    x = put(x, &format!(" {words} "), style, Some(hit));
+                }
+            }
+            Value::OneOf(all, chosen) => {
+                let words = chosen.map_or("none", |c| all[c]);
+                Value::Pick(words.to_string()).draw(f, app, at, (i, on), t);
+            }
+            Value::Pick(words) => {
+                let arrow = Style::default().fg(if on { t.accent } else { t.dim });
+                let room = (at.width as usize).saturating_sub(4);
+                let words = format!(" {} ", truncate(words, room));
+                let x = put(at.x, "◂", arrow, Some(Hit::On(i, KeyCode::Left, 1)));
+                let value = Style::default().fg(if on { t.accent } else { t.text });
+                let x = put(x, &words, value, Some(Hit::On(i, KeyCode::Right, 1)));
+                put(x, "▸", arrow, Some(Hit::On(i, KeyCode::Right, 1)));
+            }
+            Value::Typed {
+                buf,
+                ghost,
+                most,
+                after,
+                picked,
+            } => {
+                let w = if *most == 0 { at.width } else { *most };
+                let place = Rect::new(at.x, at.y, w.min(at.width), 1);
+                put(place.right() + 2, after, dim, None);
+                Field {
+                    buf,
+                    caret: app.caret,
+                    ghost,
+                    active: on,
+                    picked: *picked,
+                }
+                .draw(f, place, t);
+            }
+        }
+    }
+}
+
+/// A box that asks for one line: a name, a title, a folder. What it comes to
+/// is said under the field as it's typed.
+#[derive(Default)]
+pub(super) struct Ask<'a> {
+    pub title: &'a str,
+    pub says: &'a str,
+    pub buf: &'a str,
+    pub ghost: &'a str,
+    pub picked: bool,
+    pub below: Vec<Line<'a>>,
+    pub foot: &'a str,
+}
+
+impl Ask<'_> {
+    pub fn draw(self, f: &mut Frame, app: &App, area: Rect, t: &Theme) {
+        let under = match self.below.len() as u16 {
+            0 => 0,
+            n => n + 1,
+        };
+        let body = Sheet {
+            title: self.title,
+            says: self.says,
+            foot: self.foot,
+            width: ASK_W,
+            rows: 2 + under,
+        }
+        .open(f, app, area, t);
+        Field {
+            buf: self.buf,
+            caret: app.caret,
+            ghost: self.ghost,
+            active: true,
+            picked: self.picked,
+        }
+        .draw(f, body.intersection(Rect { height: 1, ..body }), t);
+        for (i, l) in self.below.into_iter().enumerate() {
+            let at = Rect::new(body.x, body.y + 2 + i as u16, body.width, 1);
+            f.render_widget(l, at.intersection(body));
+        }
+    }
+}
+
+/// How wide a box is that asks for one line.
+pub(super) const ASK_W: u16 = 64;
+
+/// `words` with the first letter a capital, for a box's sentence.
+pub(super) fn sentence(words: &str) -> String {
+    let mut c = words.chars();
+    match c.next() {
+        Some(first) => first.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
+/// `p` as ~/…, cut down from the left to `room` columns.
+pub(super) fn short_path(p: &Path, room: usize) -> String {
+    tail(&books::pretty(p), room)
+}

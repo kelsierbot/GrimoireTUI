@@ -311,7 +311,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 ## Writing
 
 - **Focus mode** (`Ctrl-D`) hides everything but the prose: centred, no
-  frame, a quiet status line. `Esc` still opens the menu.
+  frame, one quiet row at the bottom. `Esc` still opens the menu.
 - **A readable line.** Prose wraps at 72 columns, centred in the pane.
   *Line width* in the menu's Settings cycles 60 / 72 / 80 / 100 / full. In
   focus mode the line you're writing stays mid-screen (*Typewriter scrolling*);
@@ -321,7 +321,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
   of every word count, compile and export, and kept on disk exactly as typed.
   `Ctrl-T` lists them all.
 - **Sprints and targets.** *Start a sprint…* sets a word goal and minutes and
-  starts the timer; the status bar counts `sprint 212/500 · 14:32`. A scene's
+  starts the timer; the bottom row counts `sprint 212/500 · 14:32`. A scene's
   `target:` shows as progress in the editor's title.
 - **Read aloud.** *Esc › Writing tools › Read aloud* reads the scene out loud
   from where you are, highlighting each sentence, because hearing prose catches
@@ -526,7 +526,7 @@ Vertical movement in the editor is **visual, not logical**: Down moves one
 screen row inside a wrapped paragraph rather than jumping the whole paragraph,
 which is the only behaviour that feels right for prose.
 
-Grimoire accepts `Ctrl` or `Cmd`, and the status bar labels whichever your
+Grimoire accepts `Ctrl` or `Cmd`, and the bottom row labels whichever your
 terminal can actually deliver. Cmd only reaches a terminal application through
 the Kitty keyboard protocol: Ghostty, Kitty, WezTerm and foot support it,
 Apple Terminal cannot send it at all. Ctrl always works.

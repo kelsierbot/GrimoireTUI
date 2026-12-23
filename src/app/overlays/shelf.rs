@@ -6,6 +6,7 @@
 use grimoire_core::import;
 
 use super::*;
+use crate::app::click::Hit;
 
 /// What a typed folder would do, said before ↵ is pressed.
 enum Where {
@@ -379,235 +380,146 @@ impl App {
     }
 }
 
-/// `p` as ~/…, cut down from the left to `width` characters.
-fn short_path(p: &Path, width: usize) -> String {
-    let s = books::pretty(p);
-    let n = s.chars().count();
-    if n <= width {
-        return s;
-    }
-    let tail: String = s.chars().skip(n + 1 - width).collect();
-    format!("…{tail}")
+/// What a line under the field says: quiet words, then the ones that matter.
+fn under<'a>(quiet: &str, name: String, t: &Theme) -> Line<'a> {
+    Line::from(vec![
+        Span::styled(quiet.to_string(), Style::default().fg(t.dim)),
+        Span::styled(name, Style::default().fg(t.accent)),
+    ])
 }
 
-/// One line of typing, with where it will go (or what's there) under it,
-/// and the keys that work.
-fn typed_box(
-    f: &mut Frame,
-    area: Rect,
-    t: &Theme,
-    (title, lead): (&str, &str),
-    (buf, caret): (&str, Option<usize>),
-    (below, keys): (Line, &str),
-    extra: Vec<Line>,
-) {
-    let box_area = centred(area, 64, 9 + extra.len() as u16);
-    f.render_widget(Clear, box_area);
-    let block = pane_block(title, true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    // A long path slides along to keep the typing in view.
-    let room = (inner.width as usize).saturating_sub(5);
-    let lines = vec![
-        Line::from(Span::styled(format!(" {lead}"), Style::default().fg(t.dim))),
-        Line::from(""),
-        Line::from(
-            std::iter::once(Span::styled(" ▸ ", Style::default().fg(t.accent)))
-                .chain(line::spans(
-                    buf,
-                    caret,
-                    room,
-                    Style::default().fg(t.text),
-                    t,
-                ))
-                .collect::<Vec<_>>(),
-        ),
-        Line::from(""),
-        below,
-    ]
-    .into_iter()
-    .chain(extra)
-    .chain([Line::from(""), hint_line(keys, t)])
-    .collect::<Vec<_>>();
-    f.render_widget(Paragraph::new(lines), inner);
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 pub(super) fn draw_new_book(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::NewBook { buf, shape } = &app.overlay else {
         return;
     };
-    let dim = Style::default().fg(t.dim);
+    let room = (kit::ASK_W - kit::EDGES) as usize;
+    let quiet = |words: &str| Line::styled(words.to_string(), Style::default().fg(t.dim));
     let found = look(&app.books_home, buf);
-    // The shapes, one chosen, and what the chosen one starts with; a draft
-    // brings its own shape, so they step aside for one.
-    let mut extra = Vec::new();
-    if !matches!(found, Where::Draft(_) | Where::Book(_) | Where::Copy(_)) {
-        extra.push(Line::from(""));
-        let mut row = vec![Span::styled(" ", dim)];
-        for t_ in project::Template::ALL {
-            let on = t_ == *shape;
-            row.push(Span::styled(
-                format!("{} {}   ", if on { "●" } else { "○" }, t_.name()),
-                if on {
-                    Style::default().fg(t.accent)
-                } else {
-                    dim
-                },
-            ));
-        }
-        extra.push(Line::from(row));
-        let mut line = String::new();
-        let mut said = Vec::new();
-        for word in shape.about().split(' ') {
-            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > 58 {
-                said.push(std::mem::take(&mut line));
-            }
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
-        said.push(line);
-        for l in said {
-            extra.push(Line::from(Span::styled(
-                format!(" {l}"),
-                Style::default().fg(t.dim).add_modifier(Modifier::ITALIC),
-            )));
-        }
-    }
-    let under = match found {
+    // A draft brings its own shape, so the shapes step aside for one.
+    let shapes = !matches!(found, Where::Draft(_) | Where::Book(_) | Where::Copy(_));
+    let (line, foot) = match found {
         Where::Nothing => (
-            Line::from(Span::styled(
-                " parts, chapters and scenes come ready to fill in",
-                dim,
-            )),
-            " type a name   tab shape   esc cancel",
+            quiet("Any name will do. You can change it later."),
+            "Tab another shape   Esc cancel",
         ),
         Where::Free(p) => (
-            Line::from(vec![
-                Span::styled(" it'll live in ", dim),
-                Span::styled(short_path(&p, 46), Style::default().fg(t.accent)),
-            ]),
-            " ↵ start it   tab shape   esc cancel",
+            under("It'll live in ", kit::short_path(&p, room - 14), t),
+            "Enter start it   Tab another shape   Esc cancel",
         ),
         Where::Book(p) => (
-            Line::from(Span::styled(
-                format!(" there's already a book there: {}", books::title(&p)),
-                dim,
-            )),
-            " ↵ open that one   esc cancel",
+            under("There's already a book there: ", books::title(&p), t),
+            "Enter open that one   Esc cancel",
         ),
         Where::Taken(_) => (
-            Line::from(Span::styled(
-                " that folder is already there, and has other things in it",
+            Line::styled(
+                "That folder is there already, with other things in it.",
                 Style::default().fg(t.warn),
-            )),
-            " try another name   esc cancel",
+            ),
+            "try another name   Esc cancel",
         ),
         Where::Draft(p) => draft_line(&p, t),
         Where::Copy(p) => copy_line(&p, t),
     };
-    typed_box(
-        f,
-        area,
-        t,
-        (
-            "START A NEW BOOK",
-            "What's it called? Or a draft's path, to bring it in.",
-        ),
-        (buf, app.caret),
-        under,
-        extra,
-    );
+    let mut below = vec![line];
+    if shapes {
+        below.push(Line::default());
+        let mut row = Vec::new();
+        for one in project::Template::ALL {
+            let on = one == *shape;
+            row.push(Span::styled(
+                format!("{} {}   ", if on { "●" } else { "○" }, one.name()),
+                Style::default().fg(if on { t.accent } else { t.dim }),
+            ));
+        }
+        below.push(Line::from(row));
+        for l in wrap_words(&format!("{}.", kit::sentence(shape.about())), room) {
+            below.push(quiet(&l));
+        }
+    }
+    kit::Ask {
+        title: "START A NEW BOOK",
+        says: "What's it called? Or a draft's path, to bring it in.",
+        buf,
+        ghost: "the name of your book",
+        below,
+        foot,
+        ..Default::default()
+    }
+    .draw(f, app, area, t);
 }
 
 pub(super) fn draw_book_path(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let Overlay::BookPath { buf, draft } = &app.overlay else {
         return;
     };
-    let dim = Style::default().fg(t.dim);
-    let under = match look(&app.books_home, buf) {
+    let quiet = |words: &str| Line::styled(words.to_string(), Style::default().fg(t.dim));
+    let (line, foot) = match look(&app.books_home, buf) {
         Where::Nothing if *draft => (
-            Line::from(Span::styled(
-                " it comes in split into chapters and scenes",
-                dim,
-            )),
-            " type or drop in a file   esc cancel",
+            quiet("It comes in split into its chapters and scenes."),
+            "drop a file here, or type where it is   Esc cancel",
         ),
-        Where::Nothing => (Line::from(""), " type a folder   esc cancel"),
+        Where::Nothing => (Line::default(), "type a folder   Esc cancel"),
         Where::Draft(p) => draft_line(&p, t),
         Where::Copy(p) => copy_line(&p, t),
         Where::Book(p) => (
-            Line::from(vec![
-                Span::styled(" ✓ ", Style::default().fg(t.accent)),
-                Span::styled(books::title(&p), Style::default().fg(t.text)),
-            ]),
-            " ↵ open it   esc cancel",
+            under("✓ ", books::title(&p), t),
+            "Enter open it   Esc cancel",
         ),
         Where::Free(_) | Where::Taken(_) if *draft => (
-            Line::from(Span::styled(
-                " not a draft yet: a Word file, Markdown or text",
-                dim,
-            )),
-            " keep typing   esc cancel",
+            quiet("Not a draft yet: a Word file, Markdown or text."),
+            "keep typing   Esc cancel",
         ),
         Where::Free(_) | Where::Taken(_) => (
-            Line::from(Span::styled(" no book there yet", dim)),
-            " keep typing   esc cancel",
+            quiet("There's no book there yet."),
+            "keep typing   Esc cancel",
         ),
     };
-    typed_box(
-        f,
-        area,
-        t,
-        if *draft {
-            (
-                "BRING IN A DRAFT",
-                "A Word file (.docx), Markdown (.md) or text (.txt)",
-            )
+    let (title, says) = if *draft {
+        (
+            "BRING IN A DRAFT",
+            "Which file? A Word file (.docx), Markdown (.md) or text (.txt).",
+        )
+    } else {
+        (
+            "OPEN A BOOK",
+            "Where is it? The book's folder, or a copy of a book (a .zip file).",
+        )
+    };
+    kit::Ask {
+        title,
+        says,
+        buf,
+        ghost: if *draft {
+            "~/Documents/My Draft.docx"
         } else {
-            (
-                "OPEN A BOOK",
-                "The book's folder, or a copy of a book (a .zip file)",
-            )
+            "~/Documents/Grimoire Books/My Book"
         },
-        (buf, app.caret),
-        under,
-        Vec::new(),
-    );
+        below: vec![line],
+        foot,
+        ..Default::default()
+    }
+    .draw(f, app, area, t);
 }
 
-/// A draft that's there to bring in, by its file name.
-/// What a copy typed into a box says before ↵ is pressed.
+/// What a copy typed into a box says before Enter is pressed.
 fn copy_line<'a>(p: &Path, t: &Theme) -> (Line<'a>, &'static str) {
     (
-        Line::from(vec![
-            Span::styled(" a copy of a book: ", Style::default().fg(t.dim)),
-            Span::styled(
-                p.file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default(),
-                Style::default().fg(t.accent),
-            ),
-        ]),
-        " ↵ open it as a book of its own   esc cancel",
+        under("A copy of a book: ", file_name(p), t),
+        "Enter open it as a book of its own   Esc cancel",
     )
 }
 
+/// A draft that's there to bring in, by its file name.
 fn draft_line<'a>(p: &Path, t: &Theme) -> (Line<'a>, &'static str) {
-    let name = p
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
     (
-        Line::from(vec![
-            Span::styled(" ✓ ", Style::default().fg(t.accent)),
-            Span::styled(
-                name.chars().take(52).collect::<String>(),
-                Style::default().fg(t.text),
-            ),
-        ]),
-        " ↵ bring it in as a new book   esc cancel",
+        under("✓ ", truncate(&file_name(p), 52), t),
+        "Enter bring it in as a new book   Esc cancel",
     )
 }
 
@@ -622,69 +534,45 @@ pub(super) fn draw_books(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     rows.push(("A book in another folder…".into(), String::new()));
     rows.push(("Bring in a draft…".into(), "Word, Markdown or text".into()));
     rows.push(("Start a new book…".into(), String::new()));
-    let width = 64;
-    let empty = others.is_empty();
-    let box_area = centred(area, width, rows.len() as u16 + 5 + u16::from(empty));
-    f.render_widget(Clear, box_area);
-    let block = pane_block("OPEN ANOTHER BOOK", true, t);
-    let inner = block.inner(box_area);
-    f.render_widget(block, box_area);
-    let mut lines: Vec<Line> = Vec::new();
-    if empty {
-        lines.push(Line::from(Span::styled(
-            " No other books yet. Ones you open show up here.",
-            Style::default().fg(t.dim),
-        )));
+    let body = kit::Sheet {
+        title: "OPEN ANOTHER BOOK",
+        says: if others.is_empty() {
+            "No other books yet. The ones you open show up here."
+        } else {
+            "The book you have open is saved and put away first."
+        },
+        foot: "↑↓ choose   Enter open   Esc close",
+        width: 72,
+        rows: rows.len() as u16,
     }
-    let room = (inner.height as usize)
-        .saturating_sub(2 + usize::from(empty))
-        .max(1);
-    let start = (*sel + 1).saturating_sub(room);
-    let name_w = (inner.width as usize).saturating_sub(4) / 2;
-    for (i, (name, path)) in rows.iter().enumerate().skip(start).take(room) {
-        let on = i == *sel;
-        let name: String = name.chars().take(name_w.max(10)).collect();
-        lines.push(
-            Line::from(vec![
-                Span::styled(
-                    if on { " ▸ " } else { "   " },
-                    Style::default().fg(if on { t.accent } else { t.dim }),
-                ),
-                Span::styled(
-                    format!("{name:<w$} ", w = name_w),
-                    Style::default().fg(if on { t.accent } else { t.text }),
-                ),
-                Span::styled(
-                    short_path(
-                        Path::new(path),
-                        (inner.width as usize).saturating_sub(name_w + 4),
-                    ),
-                    Style::default().fg(t.dim),
-                ),
-            ])
-            .style(if on {
-                Style::default().bg(t.sel)
-            } else {
-                Style::default()
-            }),
-        );
-    }
-    lines.push(Line::from(""));
-    lines.push(hint_line(" j/k move   ↵ open   esc close", t));
-    f.render_widget(Paragraph::new(lines), inner);
+    .open(f, app, area, t);
+    kit::list(
+        f,
+        app,
+        body,
+        (*sel, rows.len()),
+        Hit::Choose,
+        t,
+        |i, on, room| {
+            let (name, at) = &rows[i];
+            let at = crate::text::tail(at, room / 2);
+            kit::row(on, name, &at, room, t)
+        },
+    );
 }
 
 pub(super) fn draw_book_title(f: &mut Frame, app: &App, area: Rect, t: &Theme, buf: &str) {
-    typed_box(
-        f,
-        area,
-        t,
-        ("RENAME BOOK", "The title on your book and its exports"),
-        (buf, app.caret),
-        (
-            Line::from(" Your book stays in the same folder."),
-            " ↵ save title   esc cancel",
-        ),
-        vec![],
-    );
+    kit::Ask {
+        title: "RENAME THIS BOOK",
+        says: "The title goes on the title page and on everything you export.",
+        buf,
+        ghost: "the name of your book",
+        below: vec![Line::styled(
+            "The book stays in the same folder.",
+            Style::default().fg(t.dim),
+        )],
+        foot: "Enter save it   Esc cancel",
+        ..Default::default()
+    }
+    .draw(f, app, area, t);
 }
