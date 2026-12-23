@@ -18,7 +18,7 @@ When the book is ready to send, *Export…* in the menu (*Export for readers* in
 `↑` `↓` move, a click picks, and `Space` ticks. It reads from top to bottom:
 
 - **What to make**: a Word document, a PDF, a paperback, an ebook or Markdown. Tick as many as you like.
-- **What goes in**: each part can stay in or out. On **How much**, `←` `→` choose the whole book, the first chapters, chapters 1-3 or the first 10,000 words (the samples agents ask for). Type a number to change it. The title page still gives the whole book's word count.
+- **What goes in**: each act can stay in or out. On **How much**, `←` `→` choose the whole book, the first chapters, chapters 1-3 or the first 10,000 words (the samples agents ask for). Type a number to change it. The title page still gives the whole book's word count.
 - **How it looks**: four boxes, and what you pick in them is kept with the book. *Manuscript look…* and *Author details…* are below; *Paperback look…* and *Ebook details…* are in *Paperback & EPUB*.
 - `x` exports from any row. So does `Enter` on the **Export** button, which says what it's about to make.
 

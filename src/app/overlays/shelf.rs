@@ -1,15 +1,14 @@
-//! Books: starting a new one, bringing in a draft written elsewhere, and
-//! switching to another. The book that's open is saved and put away first,
+//! Books: bringing in a draft written elsewhere, and switching to another. The book that's open is saved and put away first,
 //! just as quitting would, and the music, the Pomodoro and the look carry
 //! across.
 
-use grimoire_core::import;
+use grimoire_core::{import, names};
 
 use super::*;
 use crate::app::click::Hit;
 
 /// What a typed folder would do, said before ↵ is pressed.
-enum Where {
+pub(super) enum Where {
     Nothing,
     /// Free, or an empty folder: a new book goes here.
     Free(PathBuf),
@@ -23,8 +22,22 @@ enum Where {
     Copy(PathBuf),
 }
 
-fn look(home: &Path, typed: &str) -> Where {
-    let Some(p) = books::typed_path(home, typed) else {
+/// Where a book of this name goes. A name can hold marks that a folder can't
+/// have on every drive ("Who Goes There?"), so the folder does without them.
+fn on_any_drive(p: PathBuf) -> PathBuf {
+    let name = file_name(&p);
+    let odd = name.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])
+        || name.ends_with(['.', ' '])
+        || names::is_reserved(&name);
+    if odd && !p.exists() {
+        p.with_file_name(names::stem(&name).replace('-', " "))
+    } else {
+        p
+    }
+}
+
+pub(super) fn look(home: &Path, typed: &str) -> Where {
+    let Some(p) = books::typed_path(home, typed).map(on_any_drive) else {
         return Where::Nothing;
     };
     if books::is_book(&p) {
@@ -40,7 +53,7 @@ fn look(home: &Path, typed: &str) -> Where {
     }
 }
 
-fn edit_path(buf: &mut String, caret: &mut Option<usize>, key: Key) {
+pub(super) fn edit_path(buf: &mut String, caret: &mut Option<usize>, key: Key) {
     line::edit(buf, caret, key, usize::MAX, |_| true);
 }
 
@@ -91,25 +104,6 @@ impl App {
         }
     }
 
-    pub(super) fn on_new_book_key(&mut self, key: Key) {
-        let Overlay::NewBook { buf, shape } = &mut self.overlay else {
-            return;
-        };
-        let all = project::Template::ALL;
-        let at = all.iter().position(|t| t == shape).unwrap_or(0);
-        match key {
-            Key::Enter => {
-                let (typed, shape) = (buf.clone(), *shape);
-                self.create_book(&typed, shape);
-            }
-            // Tab steps through the shapes; the name stays as typed.
-            Key::Tab => *shape = all[(at + 1) % all.len()],
-            Key::BackTab => *shape = all[(at + all.len() - 1) % all.len()],
-            Key::Esc => self.overlay = Overlay::None,
-            k => edit_path(buf, &mut self.caret, k),
-        }
-    }
-
     pub(super) fn on_books_key(&mut self, key: Key) {
         let Overlay::Books { sel, others } = &mut self.overlay else {
             return;
@@ -138,10 +132,7 @@ impl App {
                         draft: true,
                     };
                 } else {
-                    self.overlay = Overlay::NewBook {
-                        buf: String::new(),
-                        shape: project::Template::Novel,
-                    };
+                    self.overlay = Overlay::new_book();
                 }
             }
             Key::Esc => self.overlay = Overlay::None,
@@ -179,55 +170,6 @@ impl App {
         }
     }
 
-    /// Start a whole new book from what was typed, and switch to it. It opens
-    /// on the page that shows how a book is laid out.
-    fn create_book(&mut self, typed: &str, shape: project::Template) {
-        let root = match look(&self.books_home, typed) {
-            Where::Nothing => return,
-            Where::Copy(file) => {
-                self.open_copy(&file);
-                return;
-            }
-            Where::Taken(p) => {
-                self.msg = format!(
-                    "{} already has other things in it · try another name",
-                    books::pretty(&p)
-                );
-                return;
-            }
-            Where::Book(p) => {
-                self.overlay = Overlay::None;
-                if self.open_book(&p) {
-                    self.msg = format!(
-                        "there was already a book at {}, so here it is",
-                        books::pretty(&p)
-                    );
-                }
-                return;
-            }
-            Where::Draft(file) => {
-                self.bring_in(&file);
-                return;
-            }
-            Where::Free(p) => p,
-        };
-        if let Err(e) = fs::create_dir_all(&root)
-            .map_err(anyhow::Error::from)
-            .and_then(|()| project::scaffold_with(&root, None, &shape.shape()))
-        {
-            self.msg = format!("couldn't start a book at {}: {e:#}", books::pretty(&root));
-            return;
-        }
-        self.overlay = Overlay::None;
-        if self.open_book(&root) {
-            self.msg = format!(
-                "{} is ready ({}) · this first page shows how a book is laid out · Tab to read it, Esc for the menu",
-                self.project.meta.title,
-                shape.name().to_lowercase()
-            );
-        }
-    }
-
     /// Open a copy of a book (one .zip): it's unpacked into the books folder
     /// as a book of its own, and that book is opened. The copy stays as it
     /// was, and nothing already in the books folder is touched.
@@ -250,7 +192,7 @@ impl App {
 
     /// Bring in the draft at `file` as a new book in the books folder, and
     /// switch to it.
-    fn bring_in(&mut self, file: &Path) {
+    pub(super) fn bring_in(&mut self, file: &Path) {
         let draft = match import::read(file) {
             Ok(d) => d,
             Err(e) => {
@@ -390,70 +332,10 @@ fn under<'a>(quiet: &str, name: String, t: &Theme) -> Line<'a> {
     ])
 }
 
-fn file_name(p: &Path) -> String {
+pub(super) fn file_name(p: &Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default()
-}
-
-pub(super) fn draw_new_book(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
-    let Overlay::NewBook { buf, shape } = &app.overlay else {
-        return;
-    };
-    let room = (kit::ASK_W - kit::EDGES) as usize;
-    let quiet = |words: &str| Line::styled(words.to_string(), Style::default().fg(t.dim));
-    let found = look(&app.books_home, buf);
-    // A draft brings its own shape, so the shapes step aside for one.
-    let shapes = !matches!(found, Where::Draft(_) | Where::Book(_) | Where::Copy(_));
-    let (line, foot) = match found {
-        Where::Nothing => (
-            quiet("Any name will do. You can change it later."),
-            "Tab another shape   Esc cancel",
-        ),
-        Where::Free(p) => (
-            under("It'll live in ", kit::short_path(&p, room - 14), t),
-            "Enter start it   Tab another shape   Esc cancel",
-        ),
-        Where::Book(p) => (
-            under("There's already a book there: ", books::title(&p), t),
-            "Enter open that one   Esc cancel",
-        ),
-        Where::Taken(_) => (
-            Line::styled(
-                "That folder is there already, with other things in it.",
-                Style::default().fg(t.warn),
-            ),
-            "try another name   Esc cancel",
-        ),
-        Where::Draft(p) => draft_line(&p, t),
-        Where::Copy(p) => copy_line(&p, t),
-    };
-    let mut below = vec![line];
-    if shapes {
-        below.push(Line::default());
-        let mut row = Vec::new();
-        for one in project::Template::ALL {
-            let on = one == *shape;
-            row.push(Span::styled(
-                format!("{} {}   ", if on { "●" } else { "○" }, one.name()),
-                Style::default().fg(if on { t.accent } else { t.dim }),
-            ));
-        }
-        below.push(Line::from(row));
-        for l in wrap_words(&format!("{}.", kit::sentence(shape.about())), room) {
-            below.push(quiet(&l));
-        }
-    }
-    kit::Ask {
-        title: "START A NEW BOOK",
-        says: "What's it called? Or a draft's path, to bring it in.",
-        buf,
-        ghost: "the name of your book",
-        below,
-        foot,
-        ..Default::default()
-    }
-    .draw(f, app, area, t);
 }
 
 pub(super) fn draw_book_path(f: &mut Frame, app: &App, area: Rect, t: &Theme) {

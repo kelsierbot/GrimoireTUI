@@ -384,8 +384,9 @@ pub(super) fn line_of(body: Rect, n: u16) -> Rect {
 
 /// What a list says when there's nothing in it.
 pub(super) fn nothing(f: &mut Frame, body: Rect, words: &str, t: &Theme) {
-    let said: Vec<Line> = wrap_words(words, body.width as usize)
-        .into_iter()
+    let said: Vec<Line> = words
+        .lines()
+        .flat_map(|l| wrap_words(l, body.width as usize))
         .map(|l| Line::styled(l, Style::default().fg(t.dim)))
         .collect();
     f.render_widget(Paragraph::new(said), body);
@@ -443,6 +444,28 @@ pub(super) fn choices(f: &mut Frame, app: &App, body: Rect, sel: usize, all: &[C
     let about = all.get(sel).map_or("", |c| c.about);
     let under = below(body, all.len() as u16 + 1);
     nothing(f, under, about, t);
+}
+
+/// An upright line at column `x`, as tall as `body` and on down to the line
+/// that ends the box's contents, joined to the lines it meets.
+pub(super) fn upright(f: &mut Frame, x: u16, body: Rect, t: &Theme) {
+    let line = Style::default().fg(t.border);
+    let buf = f.buffer_mut();
+    let across = |buf: &ratatui::buffer::Buffer, y: u16| {
+        let at = ratatui::layout::Position { x, y };
+        buf.cell(at).is_some_and(|c| c.symbol() == "─")
+    };
+    if body.y > 0 && across(buf, body.y - 1) {
+        buf.set_string(x, body.y - 1, "┬", line);
+    }
+    // Past the contents there may be a row of air before the line.
+    let end = (body.bottom()..=body.bottom() + 1).find(|&y| across(buf, y));
+    for y in body.y..end.unwrap_or(body.bottom()) {
+        buf.set_string(x, y, "│", line);
+    }
+    if let Some(y) = end {
+        buf.set_string(x, y, "┴", line);
+    }
 }
 
 /// A click that presses `key`.
@@ -528,10 +551,21 @@ impl Form<'_> {
     /// How many rows what's said about the picked row may take.
     const ABOUT: u16 = 2;
 
+    /// The rows a form with `len` rows in it takes, `step` apart.
+    pub const fn tall(len: u16, step: u16) -> u16 {
+        (step * len).saturating_sub(step - 1) + 1 + Self::ABOUT
+    }
+
     pub fn draw(self, f: &mut Frame, app: &App, area: Rect, t: &Theme) {
-        let len = self.rows.len();
-        let sel = self.sel.min(len.saturating_sub(1));
-        let change = match self.rows.get(sel).map(|r| &r.value) {
+        let body = self.open(f, app, area, 0, t);
+        self.fill(f, app, body, t);
+    }
+
+    /// The box around the form, at least `least` rows tall inside where the
+    /// window has them. Gives back the inside.
+    pub fn open(&self, f: &mut Frame, app: &App, area: Rect, least: u16, t: &Theme) -> Rect {
+        let len = self.rows.len() as u16;
+        let change = match self.rows.get(self.sel).map(|r| &r.value) {
             Some(Value::Typed { .. }) => "type to change it",
             _ => "←→ change it",
         };
@@ -541,22 +575,33 @@ impl Form<'_> {
         };
         // Air between the rows only when the box's own sentence has its room
         // too, and what's said about a row before the rows run out of view.
-        let tall = |step: u16| (step * len as u16).saturating_sub(step - 1) + 1 + Self::ABOUT;
         let room = self.width.min(area.width).saturating_sub(EDGES) as usize;
         let says = match wrap_words(self.says, room).len() as u16 {
             0 => 0,
             n => n + 1,
         };
         let most = area.height.saturating_sub(FRAME + says);
-        let body = Sheet {
+        let step = if Self::tall(len, 2) > most { 1 } else { 2 };
+        Sheet {
             title: self.title,
             says: self.says,
             foot: &format!("{change}   ↑↓ choose   {enter}Esc {}", self.esc),
             width: self.width,
-            rows: tall(if tall(2) > most { 1 } else { 2 }),
+            rows: Self::tall(len, step).max(least.min(most)),
         }
-        .open(f, app, area, t);
-        let step = if tall(2) > body.height { 1 } else { 2 };
+        .open(f, app, area, t)
+    }
+
+    /// The rows, and at the bottom of `body` what the picked one is for.
+    /// Gives back where that is said.
+    pub fn fill(&self, f: &mut Frame, app: &App, body: Rect, t: &Theme) -> Rect {
+        let len = self.rows.len();
+        let sel = self.sel.min(len.saturating_sub(1));
+        let step = if Self::tall(len as u16, 2) > body.height {
+            1
+        } else {
+            2
+        };
         let mut under = 1 + Self::ABOUT;
         if (len as u16) + under > body.height {
             under = body.height.saturating_sub(len as u16);
@@ -581,18 +626,13 @@ impl Form<'_> {
             let place = Rect::new(x, at.y, at.right() - x, 1);
             row.value.draw(f, app, place, (i, on), step == 1, t);
         }
-        if under > 1 {
-            let words = self.rows.get(sel).map_or("", |r| r.about);
-            let y = body.bottom() - (under - 1);
-            let said: Vec<Line> = wrap_words(words, body.width as usize)
-                .into_iter()
-                .map(|l| Line::styled(l, Style::default().fg(t.dim)))
-                .collect();
-            f.render_widget(
-                Paragraph::new(said),
-                Rect::new(body.x, y, body.width, under - 1),
-            );
-        }
+        let about = Rect {
+            y: body.bottom() - under.saturating_sub(1),
+            height: under.saturating_sub(1),
+            ..body
+        };
+        nothing(f, about, self.rows.get(sel).map_or("", |r| r.about), t);
+        about
     }
 }
 

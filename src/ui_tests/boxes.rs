@@ -211,7 +211,7 @@ fn sessions_are_offered_in_plain_words() {
     let mut d = desk(&root, 80, 24);
     d.app.open_sessions();
     d.draw();
-    assert!(d.shows("Part Two · 1,240 words"), "{}", d.screen());
+    assert!(d.shows("Act Two · 1,240 words"), "{}", d.screen());
     d.key(KeyCode::Esc);
     assert!(!sessions::is_enabled(&root), "Esc is no");
     d.app.open_sessions();

@@ -21,6 +21,7 @@ mod cork;
 mod dragging;
 mod keeping;
 mod menu;
+mod new_book;
 mod readers;
 mod welcome;
 
@@ -481,10 +482,11 @@ fn focus_mode_hides_the_panes_and_comes_back() {
 // ---- a new book --------------------------------------------------------------
 
 #[test]
-fn a_book_never_opened_starts_on_its_guide() {
+fn a_book_never_opened_starts_with_the_caret_in_its_first_scene() {
     let d = Desk::open(book("guide", false), 120, 35);
     let open = d.app.open.expect("something is open");
-    assert_eq!(d.app.project.nodes[open].area, project::Area::Format);
+    assert_eq!(d.app.project.nodes[open].title, "Scene One");
+    assert_eq!(d.app.focus, Focus::Editor);
     assert!(d.status().contains("a new book"), "{}", d.status());
 }
 
@@ -493,6 +495,11 @@ fn a_book_opened_before_starts_on_its_first_scene() {
     let d = Desk::open(book("no-guide", true), 120, 35);
     let open = d.app.open.expect("something is open");
     assert_eq!(d.app.project.nodes[open].title, "Scene One");
+    assert_eq!(
+        d.app.focus,
+        Focus::Tree,
+        "a stray key can't get into the words"
+    );
 }
 
 #[test]
@@ -765,7 +772,7 @@ fn a_tall_tree_is_headed_by_the_spellbook_and_clicks_still_land() {
     let art = rows.iter().position(|r| r.contains("┴")).unwrap();
     let novel = rows
         .iter()
-        .position(|r| r.contains("Novel Format"))
+        .position(|r| r.contains("How this book works"))
         .unwrap();
     assert!(novel > art, "the tree starts below the book");
     // Clicking Scene Two's row opens Scene Two, not whatever is a book's
@@ -787,7 +794,7 @@ fn a_short_tree_keeps_its_rows_and_skips_the_book() {
     let d = Desk::open(book("art-short", true), 80, 24);
     assert!(!d.shows("┴───"), "no book on a short terminal");
     assert!(
-        d.rows()[1].contains("Novel Format"),
+        d.rows()[1].contains("How this book works"),
         "the tree starts at the top"
     );
 }
@@ -2409,7 +2416,7 @@ fn a_new_book_never_lands_in_a_folder_with_other_things_in_it() {
     let mut d = Desk::open(first.clone(), 120, 35);
     d.app.run_action(palette::Action::NewBook);
     d.typed(&name);
-    assert!(d.shows("with other things in it"), "{}", d.screen());
+    assert!(d.shows("Another name will do."), "{}", d.screen());
     d.key(KeyCode::Enter);
     assert_eq!(d.app.project.root, first, "still the same book");
     assert!(!taken.join("manuscript").exists());
@@ -2539,7 +2546,7 @@ fn progress_shows_the_weeks_and_the_pace_and_a_click_on_the_count_opens_it() {
 }
 
 #[test]
-fn tab_picks_a_short_story_and_it_starts_with_three_chapters() {
+fn a_short_story_starts_with_three_chapters() {
     let first = book("shape-home", true);
     let name = format!("grimoire-ui-shape-{}", std::process::id());
     let story = first.parent().unwrap().join(&name);
@@ -2547,13 +2554,16 @@ fn tab_picks_a_short_story_and_it_starts_with_three_chapters() {
     let mut d = Desk::open(first.clone(), 120, 35);
     d.app.run_action(palette::Action::NewBook);
     d.draw();
-    assert!(d.shows("● Novel"));
-    d.key(KeyCode::Tab);
-    assert!(d.shows("● Short story"), "{}", d.rows().join("\n"));
-    assert!(d.shows("a beginning, a middle and an end"));
     d.typed(&name);
+    d.key(KeyCode::Tab);
+    d.key(KeyCode::Right);
+    assert!(
+        d.shows("A beginning, a middle and an end"),
+        "{}",
+        d.screen()
+    );
     d.key(KeyCode::Enter);
-    assert!(d.said().contains("(short story)"), "{}", d.screen());
+    assert!(d.said().contains("is ready"), "{}", d.screen());
     let p = &d.app.project;
     let top: Vec<String> = fs::read_dir(story.join("manuscript"))
         .unwrap()
@@ -2985,7 +2995,7 @@ fn u_in_the_trash_puts_a_deleted_scene_back_where_it_was() {
     let root = book("restore", true);
     let scene = first_scene(&root);
     let mut d = Desk::open(root.clone(), 150, 40);
-    // Delete Scene One (the tree starts on it after Novel Format).
+    // Delete Scene One (the outline starts on it).
     for _ in 0..30 {
         if d.app
             .visible

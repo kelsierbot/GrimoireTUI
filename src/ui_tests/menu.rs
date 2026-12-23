@@ -121,7 +121,7 @@ fn every_row_can_be_read_whole_in_a_small_window() {
                 assert!(screen.contains(&format!("▸ {}", row.name)), "{screen}");
                 assert!(screen.contains(&row.is), "{} › {}", row.name, row.is);
                 assert!(screen.contains(&row.key), "{} › {}", row.name, row.key);
-                let (says, _) = about_row(&row.action, "part");
+                let (says, _) = about_row(&row.action, "act");
                 assert!(d.said().contains("GRIMOIRE"));
                 for l in wrap_words(&says, 70) {
                     assert!(screen.contains(&l), "{} lost {l:?}:\n{screen}", row.name);

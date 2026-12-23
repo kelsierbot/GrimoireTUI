@@ -3271,7 +3271,7 @@ mod tests {
 
         // One scene written in Chapter Two: one chapter, no blank pages for
         // the other twenty-six, no stray scene breaks, and it's Chapter One.
-        let two = d.join("manuscript/01-Part-One/02-Chapter-Two/02-Scene-Two.md");
+        let two = d.join("manuscript/01-Act-One/02-Chapter-Two/02-Scene-Two.md");
         let text = fs::read_to_string(&two).unwrap();
         fs::write(&two, format!("{text}\nThe only words so far.\n")).unwrap();
         let p = Project::load(&d).unwrap();
@@ -3289,7 +3289,7 @@ mod tests {
             .filter(|(s, _)| s.starts_with("Heading"))
             .map(|(_, t)| t.as_str())
             .collect();
-        assert_eq!(headings, ["Part One", "Chapter One"]);
+        assert_eq!(headings, ["Act One", "Chapter One"]);
         assert!(!paras.iter().any(|(s, _)| s == "SceneBreak"));
         fs::remove_dir_all(&d).unwrap();
     }

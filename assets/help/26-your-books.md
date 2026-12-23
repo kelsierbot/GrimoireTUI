@@ -39,15 +39,16 @@ A copy is an ordinary zip, too. Unpack it by hand and the book's folder is insid
 
 *Esc › Books › Start a new book…*.
 
-Type a name and press `Enter`. That's all. `Tab` first picks what it starts as:
+Type a name and press `Enter`. That's all: you're in the first scene, and what you type next is its first line. No name yet? Leave it empty. It's *Untitled* until you know, and *Esc › Books › Rename this book…* changes it any time.
 
-- **Novel**: three parts of nine chapters, three scenes in each, aiming for 80,000 words.
-- **Short story**: three chapters (a beginning, a middle and an end), three scenes in each, aiming for 5,000 words.
-- **Blank**: one chapter with one empty scene, to build your own way.
+Beside the name, the box draws the outline you'll start with. Two rows change it. `Tab` or `↓` goes down to them, and `←` `→` or a click picks:
 
-Whichever you pick, you can add, rename and delete anything later. The book you had open is saved and put away first, and the new one opens on a page that shows how a book is laid out. It comes with parts, chapters and scenes already in place, ready to fill in, rename or delete.
+- **Shape**. A *novel* is three acts of nine chapters, three scenes in each, aiming for 80,000 words. A *short story* is three chapters (a beginning, a middle and an end), three scenes in each, aiming for 5,000. *Blank* is one chapter with one empty scene, to build your own way.
+- **Split into**. What a novel's big pieces are called: acts, parts or books. Grimoire uses your word everywhere.
 
-A plain name goes in your books folder: *The Long Night* becomes *~/Documents/Grimoire Books/The Long Night*. The box shows exactly where before you press `Enter`, and a path (like `~/Writing/The Long Night`) puts it anywhere you like.
+Whichever you pick, you can add, rename, move and delete anything later. The book you had open is saved and put away first. At the top of the new outline, *How this book works* is a short tour of what's in there.
+
+A plain name goes in your books folder: *The Long Night* becomes *~/Documents/Grimoire Books/The Long Night*. The box shows exactly where before you press `Enter`, and a path (like `~/Writing/The Long Night`) puts it anywhere you like. Marks a folder can't have, like the question mark in *Who Goes There?*, stay in the title and are left out of the folder's name.
 
 If there's already a book by that name, `Enter` opens it instead of making a second one. A folder that already has other things in it is left alone, so try another name.
 
@@ -66,7 +67,7 @@ You can paste the full path even if it is longer than the box. The text scrolls 
 Here's how it's split up:
 
 - **Chapters** start at headings. In Word that's the *Heading 1* (or *Heading 2*) style; in Markdown it's `#` or `##`. With no headings at all, a line on its own like *Chapter Three* or *Prologue* counts.
-- **Parts** are headings that start with *Part*, *Book* or *Act* and a number, like *Part Two*.
+- **Parts** are headings that start with *Part*, *Book* or *Act* and a number, like *Part Two*. The new book keeps your word for them.
 - **Scenes** start at a scene break: `***`, `* * *`, `#` or `~` on a line of its own. A heading one level below the chapters starts a titled scene.
 - *Italics* and **bold** come across.
 - Anything before the first chapter, like a title page, is kept in **Notes**, so it doesn't turn into a chapter.

@@ -11,8 +11,8 @@ The outline is the book's folders and files, shown as a tree. Every change you m
 ## Making things
 
 - `n` a new **scene**, at the end of the chapter you're in. In *Characters* it makes a character, in *Places* a place, and in the other sections a note.
-- `c` a new **chapter**, named for you ("Chapter Four"), at the end of the part you're in.
-- `p` a new **part**, at the end of the manuscript. If your book calls its parts something else, like Acts, `part_label` in `novel.toml` says so and Grimoire uses that word everywhere.
+- `c` a new **chapter**, named for you ("Chapter Four"), at the end of the act you're in.
+- `p` a new **act**, at the end of the manuscript. A book can be split into parts or books instead: you pick the word when you start one, and Grimoire uses it everywhere. (It's `part_label` in `novel.toml`, and any word will do.)
 - `N` a new **folder** beside the one selected.
 
 Each asks for a name, with a suggestion already filled in. Type to replace it, or press `Enter` to take it. To mend the name instead, `←` `→` `Home` and `End` move through it and `Delete` works too, as in every box you type in. Nothing is ever renumbered to make room: a new item goes at the end.
@@ -34,6 +34,8 @@ Each asks for a name, with a suggestion already filled in. Type to replace it, o
 - **What happens**: the scene in a line. The corkboard shows it on the card.
 - **Word goal**: how long you mean it to be. The page's title shows how far you are.
 - **When you export**: *left out* keeps the scene in the book and out of every export and compile.
+
+On a page that goes before or after the story (a title page, a dedication), `i` asks one thing: whether it *goes in* when you export, or is *left out*.
 
 On a note in the notebook, `i` sets its **other names**, with commas between (*Kae, the Wren*). The notebook lights those up in your prose too.
 

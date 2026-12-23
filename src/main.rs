@@ -891,11 +891,7 @@ fn run(
         };
 
         if let Event::Paste(text) = &ev {
-            if matches!(app.overlay, Overlay::None) {
-                app.paste(text);
-            } else if app.overlay_takes_text() {
-                app.paste_in_box(text);
-            }
+            app.on_paste(text);
             continue;
         }
 

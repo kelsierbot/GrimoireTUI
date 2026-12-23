@@ -7,7 +7,7 @@ A book is an ordinary folder you can open, copy and back up without Grimoire. *E
 | Path | What it is |
 |---|---|
 | `novel.toml` | the title, author, word targets, and export details |
-| `Novel-Format.md` | the guide to how the book is laid out |
+| `Novel-Format.md` | *How this book works*, the short tour at the top of the outline |
 | `manuscript/` | the story: parts, chapters and scenes |
 | `characters/`, `places/` | the notebook |
 | `notes/`, `research/` | more of the notebook |
@@ -41,13 +41,13 @@ The lines between `---` at the top of a scene:
 - `title`: its name in the outline.
 - `pov`, `status`, `synopsis`: shown on the corkboard. Statuses are idea, outline, draft, revised and done.
 - `target`: the scene's word target.
-- `compile: false`: keep it in the outline but out of exports.
+- `compile: false`: keep it in the outline but out of exports. In its details that's *left out*.
 
 A note can have `aliases` too. Grimoire only changes the one field it means to, so Obsidian and anything else can keep fields of their own there. A synopsis that runs over several lines is fine, and so is a remark of yours after a `#`.
 
 ## novel.toml
 
-`title`, `author`, `target_words`, `daily_target`, `finish_by` (a day to be done by, like `"2027-03-01"`, if you set one), and `part_label` (what the book calls its parts: Part, Act, Book). Below them, tables Grimoire writes for you: `[contact]` (author details), `[manuscript]` (the manuscript's look), `[paperback]` (the paperback's look) and `[ebook]` (ebook details).
+`title`, `author`, `target_words`, `daily_target`, `finish_by` (a day to be done by, like `"2027-03-01"`, if you set one), and `part_label` (what the book's big pieces are called: Act, Part, Book, or a word of your own). Below them, tables Grimoire writes for you: `[contact]` (author details), `[manuscript]` (the manuscript's look), `[paperback]` (the paperback's look) and `[ebook]` (ebook details).
 
 You can write in this file yourself. When you change something in a box, Grimoire changes that one line: your own comments, and lines it doesn't know, stay as you left them. If there's a mistake in the file, Grimoire leaves it alone and tells you which line it's in.
 

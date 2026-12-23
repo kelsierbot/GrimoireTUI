@@ -18,6 +18,9 @@ fn chapters(tag: &str, files: &[&str]) -> Desk {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, format!("The words of {file}.\n")).unwrap();
     }
+    let settings = root.join("novel.toml");
+    let said = fs::read_to_string(&settings).unwrap();
+    fs::write(&settings, said.replace("\"Act\"", "\"Part\"")).unwrap();
     let mut d = Desk::open(root, 120, 90);
     d.app.focus = Focus::Tree;
     for i in 0..d.app.project.nodes.len() {

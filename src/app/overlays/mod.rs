@@ -28,6 +28,7 @@ mod looks;
 mod marks;
 mod menu;
 mod naming;
+mod new_book;
 mod pages;
 mod player;
 mod progress;
@@ -76,6 +77,7 @@ impl Overlay {
             Overlay::Menu { sel }
             | Overlay::Welcome { sel }
             | Overlay::Sub { sel, .. }
+            | Overlay::NewBook { sel, .. }
             | Overlay::Details { sel, .. }
             | Overlay::Goals { sel, .. }
             | Overlay::Sprint { sel, .. }
@@ -109,12 +111,25 @@ impl Overlay {
 }
 
 impl App {
+    /// Words pasted or dropped on the window: into the box that's up, when it
+    /// has somewhere for them, and onto the page when there's no box.
+    pub fn on_paste(&mut self, text: &str) {
+        if matches!(self.overlay, Overlay::None) {
+            self.paste(text);
+        } else if self.overlay_takes_text() {
+            self.paste_in_box(text);
+        }
+    }
+
     /// Paste into the box that's up. Its rows are one line each, so a line
     /// break in the middle becomes a space, and so does a tab: words that
     /// were apart stay apart.
     pub fn paste_in_box(&mut self, text: &str) {
         if matches!(self.overlay, Overlay::Welcome { .. }) {
             return self.paste_at_the_door(text);
+        }
+        if let Overlay::NewBook { sel, .. } = &mut self.overlay {
+            *sel = 0;
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         for c in text.trim_end_matches('\n').chars() {
@@ -134,8 +149,6 @@ impl App {
             Overlay::RenameBook { .. }
             | Overlay::Welcome { .. }
             | Overlay::NewBook { .. }
-            | Overlay::Details { .. }
-            | Overlay::Goals { .. }
             | Overlay::BookPath { .. }
             | Overlay::Custom { .. }
             | Overlay::Create { .. }
@@ -147,6 +160,8 @@ impl App {
             | Overlay::Ebook { .. }
             | Overlay::Author { .. } => true,
             Overlay::FindBook { confirm, .. } => !confirm,
+            Overlay::Details { sel, fields, .. } => details::typed_in(&fields[*sel]),
+            Overlay::Goals { sel, .. } => *sel != progress::START_FROM,
             Overlay::Look { sel, .. } => *sel == pages::KEYWORD,
             Overlay::Paperback { sel, .. } => pages::typed_on_paper(*sel),
             Overlay::Help { reading, .. } => !reading,
@@ -347,7 +362,7 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         Overlay::History { .. } => versions::draw_history(f, app, area, t),
         Overlay::Menu { .. } | Overlay::Sub { .. } => menu::draw_menu(f, app, area, t),
         Overlay::RenameBook { buf } => shelf::draw_book_title(f, app, area, t, buf),
-        Overlay::NewBook { .. } => shelf::draw_new_book(f, app, area, t),
+        Overlay::NewBook { .. } => new_book::draw_new_book(f, app, area, t),
         Overlay::Books { .. } => shelf::draw_books(f, app, area, t),
         Overlay::Progress => progress::draw_progress(f, app, area, t),
         Overlay::Reading => reading::draw_reading(f, app, area, t),

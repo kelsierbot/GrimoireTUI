@@ -49,9 +49,9 @@ For when there's something to go back over.
 These are for whatever is picked in the outline, and their letters work right there.
 
 - **New scene…** (`n`): at the end of the chapter you're in. You name it first. In the notebook this row makes a new character, place or note instead.
-- **New chapter…** (`c`): at the end of the part you're in, already named for you.
-- **New part…** (`p`): at the end of the manuscript. If your book calls its parts acts, this row says so.
-- **New folder…** (`N`): to keep notes together. It's there outside the manuscript, where folders are chapters and parts already.
+- **New chapter…** (`c`): at the end of the act you're in, already named for you.
+- **New act…** (`p`): at the end of the manuscript. If your book is split into parts or books, this row says so.
+- **New folder…** (`N`): to keep notes together. It's there outside the manuscript, where folders are chapters and acts already.
 - **Rename…** (`r`): the file is renamed to match.
 - **Scene details…** (`i`): status, point of view, synopsis, word target, and whether it goes in exports. See *The outline*.
 - **Move up** (`K`) and **Move down** (`J`): one place. You can also drag rows with the mouse.
@@ -77,7 +77,7 @@ These are for whatever is picked in the outline, and their letters work right th
 
 ## Books
 
-- **Start a new book…**: a novel, a short story or an empty book. See *Your books*.
+- **Start a new book…**: a name, a shape (a novel, a short story or an empty book), and you're in its first scene. See *Your books*.
 - **Open another book…**: one you've written in before, or one from any folder.
 - **Bring in a draft…**: a Word file, Markdown or plain text becomes a book of its own.
 - **Rename this book…**: changes the title on the book and its exports. Its folder keeps its name.

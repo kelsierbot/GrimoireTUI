@@ -750,20 +750,8 @@ pub(super) fn draw_menu(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         ..list
     };
     draw_doors(f, app, left, (door, row.is_some()), t);
-    // The line between the columns, joined to the ones above and below.
-    let line = Style::default().fg(t.border);
     let x = left.right();
-    let mut upright = |y: u16, glyph: &'static str| {
-        let at = Rect::new(x, y, 1, 1).intersection(f.area());
-        f.render_widget(Span::styled(glyph, line), at);
-    };
-    (list.y..list.bottom()).for_each(|y| upright(y, "│"));
-    if search {
-        upright(list.y - 1, "┬");
-    }
-    if says {
-        upright(list.bottom(), "┴");
-    }
+    kit::upright(f, x, list, t);
     let right = Rect {
         x: x + 2,
         width: body.right().saturating_sub(x + 2),

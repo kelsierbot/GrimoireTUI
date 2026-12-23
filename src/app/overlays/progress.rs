@@ -332,7 +332,7 @@ pub const PRESETS: [(&str, usize, usize, Option<i64>); 3] = [
 const BOOK: usize = 0;
 const BY: usize = 1;
 const DAY: usize = 2;
-const START_FROM: usize = 3;
+pub(super) const START_FROM: usize = 3;
 
 impl App {
     pub(in crate::app) fn open_progress(&mut self) {

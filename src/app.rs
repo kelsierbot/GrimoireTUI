@@ -436,10 +436,13 @@ pub enum Overlay {
     RenameBook {
         buf: String,
     },
-    /// A plain name starts a book on the shelf, a path starts it there.
+    /// A new book: its name (or a path, to start it there), its shape, and
+    /// which of [`project::PART_WORDS`] its largest pieces go by.
     NewBook {
+        sel: usize,
         buf: String,
         shape: project::Template,
+        part: usize,
     },
     /// Words each week, the pace lately, and when the book's goal comes.
     Progress,
@@ -816,22 +819,18 @@ impl App {
                 .unwrap_or_else(|| project.root.clone())
         };
         // A book no one has opened yet: no day's baseline, nowhere to resume,
-        // no words. It opens on the Novel Format guide instead of an empty
-        // scene. Checked before load_baseline writes the first baseline.
+        // no words. Checked before load_baseline writes the first baseline.
         let never_opened = !project.root.join(".grimoire/progress.toml").exists()
             && resume::read(&project.root).is_none()
             && project.total_words() == 0;
-        let guide = project
-            .nodes
-            .iter()
-            .position(|n| n.area == project::Area::Format && n.kind == Kind::Scene)
-            .filter(|_| never_opened);
         let baseline = load_baseline(&project)?;
         // Open the first scene straight away so launching lands you on prose
-        // rather than an empty pane. Focus stays on the tree, so a stray
-        // keystroke can't wander into the manuscript.
+        // rather than an empty pane. A new book is there to be written in, so
+        // the caret is in the page. In any other, the focus stays on the tree
+        // and a stray keystroke can't wander into the manuscript.
         let first_scene = (0..project.nodes.len())
             .find(|&i| project.nodes[i].kind == Kind::Scene && project.nodes[i].in_manuscript);
+        let begins = never_opened && first_scene.is_some();
         // A three-act book is a hundred rows fully open. Fold the manuscript
         // and then open only the way down to that first scene, so the shape of
         // the book is legible above the prose instead of burying it. A small
@@ -867,7 +866,11 @@ impl App {
             tree_seen: (usize::MAX, 0),
             open: None,
             editor: Editor::from_text(""),
-            focus: Focus::Tree,
+            focus: if begins {
+                Focus::Editor
+            } else {
+                Focus::Tree
+            },
             caret: None,
             menu_led: None,
             baseline,
@@ -978,16 +981,15 @@ impl App {
             if !items.is_empty() {
                 app.overlay = Overlay::Recover { items, sel: 0 };
             }
-            if let Some(i) = guide.or(first_scene) {
+            if let Some(i) = first_scene {
                 app.editor = Editor::from_text(&app.project.nodes[i].body);
                 app.open = Some(i);
                 if let Some(pos) = app.visible.iter().position(|&v| v == i) {
                     app.sel = pos;
                 }
             }
-            if guide.is_some() {
-                app.msg =
-                    "a new book, and this is how it's laid out · Tab to read, Esc for the menu".into();
+            if begins {
+                app.msg = "a new book · start typing, it saves itself as you go · Esc opens the menu".into();
             }
             app.resume_where_left();
             app.note_where_it_syncs(setup.background);
@@ -2076,12 +2078,7 @@ impl App {
             Action::Quit => self.quit = true,
             Action::FindAnything => self.open_palette(),
             Action::Submenu(sub) => self.overlay = Overlay::Sub { sub, sel: 0 },
-            Action::NewBook => {
-                self.overlay = Overlay::NewBook {
-                    buf: String::new(),
-                    shape: project::Template::Novel,
-                }
-            }
+            Action::NewBook => self.overlay = Overlay::new_book(),
             Action::RenameBook => {
                 self.overlay = Overlay::RenameBook {
                     buf: self.project.meta.title.clone(),

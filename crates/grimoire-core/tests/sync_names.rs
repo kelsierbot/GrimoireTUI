@@ -172,7 +172,7 @@ fn a_move_that_would_land_beside_a_case_twin_is_refused() {
 #[test]
 fn twins_already_on_disk_both_load_and_are_flagged() {
     let d = book("twins");
-    let ch = d.join("manuscript/01-Part-One/01-Chapter-One");
+    let ch = d.join("manuscript/01-Act-One/01-Chapter-One");
     if !case_sensitive(&ch) {
         // Twins can't exist on this disk to be found.
         fs::remove_dir_all(&d).unwrap();

@@ -17,6 +17,11 @@ pub enum Field {
     Aliases,
 }
 
+/// Whether a row is typed on, and not one of a few to choose from.
+pub(super) fn typed_in(field: &Field) -> bool {
+    !matches!(field, Field::Status | Field::InExports)
+}
+
 impl App {
     /// Details for the scene being written, or the scene or note the
     /// outline is on.
@@ -32,8 +37,7 @@ impl App {
         };
         let n = &self.project.nodes[idx];
         let get = |k: &str| n.meta(k).unwrap_or_default();
-        let manuscript = n.in_manuscript;
-        let fields = if manuscript {
+        let fields = if n.in_manuscript {
             vec![
                 Field::Status,
                 Field::Pov,
@@ -41,6 +45,8 @@ impl App {
                 Field::Target,
                 Field::InExports,
             ]
+        } else if around_the_story(n) {
+            vec![Field::InExports]
         } else {
             vec![Field::Aliases, Field::Synopsis]
         };
@@ -194,6 +200,14 @@ impl App {
     }
 }
 
+/// A page of the finished book that isn't the story: a title page, thanks.
+fn around_the_story(n: &project::Node) -> bool {
+    matches!(
+        n.area,
+        project::Area::FrontMatter | project::Area::BackMatter
+    )
+}
+
 /// Write one line of what's known about a scene, only when it says something
 /// new: a key that nobody set isn't added. Says whether it did.
 pub(super) fn set(node: &mut project::Node, key: &str, now: &str) -> bool {
@@ -222,6 +236,20 @@ pub(super) fn draw_details(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     let node = app.project.nodes.iter().find(|n| &n.path == path);
     let title = node.map(|n| n.title.to_uppercase()).unwrap_or_default();
     let scene = node.is_none_or(|n| n.in_manuscript);
+    let page = node.is_some_and(around_the_story);
+    let (kind, says) = if scene {
+        (
+            "SCENE",
+            "What you know about this scene. Fill in what helps, and leave the rest.",
+        )
+    } else if page {
+        (
+            "PAGE",
+            "Does this page go into the finished book, or not yet?",
+        )
+    } else {
+        ("NOTE", "What the notebook knows about this note.")
+    };
     let rows = fields
         .iter()
         .map(|field| match field {
@@ -257,7 +285,11 @@ pub(super) fn draw_details(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
             Field::InExports => kit::Row {
                 label: "When you export",
                 value: kit::Value::yes_no(*compile, &["goes in", "left out"]),
-                about: "A scene that's left out stays here in the book, and only here.",
+                about: if page {
+                    "A page that's left out stays here, and no reader gets to see it."
+                } else {
+                    "A scene that's left out stays here in the book, and only here."
+                },
             },
             Field::Aliases => kit::Row {
                 label: "Other names",
@@ -267,12 +299,8 @@ pub(super) fn draw_details(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         })
         .collect();
     kit::Form {
-        title: &format!("{} DETAILS · {title}", if scene { "SCENE" } else { "NOTE" }),
-        says: if scene {
-            "What you know about this scene. Fill in what helps, and leave the rest."
-        } else {
-            "What the notebook knows about this note."
-        },
+        title: &format!("{kind} DETAILS · {title}"),
+        says,
         rows,
         sel: *sel,
         enter: "save",

@@ -31,6 +31,8 @@ The paperback's copyright page takes the rights, the ISBN and the publisher from
 
 ## Front and back matter
 
-The **Front Matter** section holds pages that go before the story (a title page, copyright, dedication) in folders for each edition: *Manuscript Format*, *Paperback* and *Ebook*. **Back Matter** holds pages after it (Acknowledgements, About the Author, Also By) in *Paperback* and *Ebook* folders. A page loose in the section goes into every edition, and a page marked `compile: false` stays out until you're ready.
+The **Front Matter** section holds pages that go before the story (a title page, copyright, dedication) in folders for each edition: *Manuscript Format*, *Paperback* and *Ebook*. **Back Matter** holds pages after it (Acknowledgements, About the Author, Also By) in *Paperback* and *Ebook* folders. A page loose in the section goes into every edition.
+
+The pages a new book comes with are left out until you've written them. Pick one in the outline, press `i`, and choose *goes in*.
 
 A sample or selected acts get their own EPUB and Markdown filenames, just like Word samples. Your full-book export keeps its name.

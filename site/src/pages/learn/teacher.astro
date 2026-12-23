@@ -157,7 +157,7 @@ const toc = [
             <tbody>
               <tr><td>0–5</td><td>Warm-up</td><td>Ask: where does your writing live? In an app, a website, a notebook? Most apps keep your work somewhere you can't see. This week, you can.</td></tr>
               <tr><td>5–12</td><td>Meet the terminal</td><td>Open a terminal on the projector. It's a window where you type commands instead of clicking. Everyone types <code>grimoire --version</code> and presses <kbd>Enter</kbd>.</td></tr>
-              <tr><td>12–20</td><td>Make a book</td><td>Together: <code>grimoire new --short-story ~/Documents/my-story</code>, then <code>grimoire ~/Documents/my-story</code>. The book opens on <em>Novel Format</em>, a short guide to how it's laid out. Read it aloud.</td></tr>
+              <tr><td>12–20</td><td>Make a book</td><td>Together: <code>grimoire new --short-story ~/Documents/my-story</code>, then <code>grimoire ~/Documents/my-story</code>. The book opens on its first scene, ready to type. Open <em>How this book works</em>, at the top of the outline, and read it aloud: it's a short tour.</td></tr>
               <tr><td>20–28</td><td>Tour the desk</td><td>Point out the outline (left), the page (right), the Pomodoro (under the outline) and the status bar. Show <kbd>Tab</kbd>, <kbd>Esc</kbd> for the menu, <kbd>F1</kbd> for help, and <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> in the outline.</td></tr>
               <tr><td>28–40</td><td>First words</td><td>Everyone opens <em>Chapter One › Scene One</em>, presses <kbd>Tab</kbd> and freewrites for ten minutes: <em>someone finds a door that shouldn't be open.</em></td></tr>
               <tr><td>40–45</td><td>Scavenger hunt</td><td>The checklist on the handout: find Quit in the menu, read a help topic, read what the <em>Write</em> rows do, try <kbd>Ctrl-K</kbd>, find the Trash, pick a theme.</td></tr>
@@ -180,8 +180,8 @@ const toc = [
           <ol class="steps">
             <li>Open a terminal. On Windows the command is <code>grimoire new --short-story $HOME\Documents\my-story</code>; the <code>~</code> form works on macOS and Linux.</li>
             <li>After <code>grimoire new</code>, Grimoire prints the command to open the book. Type it.</li>
-            <li>In the outline, move down to <em>Manuscript</em> and open <em>Part One › Chapter One › Scene One</em> with <kbd>Enter</kbd>.</li>
-            <li>Press <kbd>Tab</kbd> to move to the page. The empty page says <em>Start writing</em>. Type a sentence and wait for <em>saved</em>.</li>
+            <li>The book opens on <em>Chapter One › Scene One</em> with the caret on the page. The empty page says <em>Start writing</em>. Type a sentence and wait for <em>saved</em>.</li>
+            <li>Press <kbd>Shift-Tab</kbd> to go to the outline, open <em>How this book works</em> with <kbd>Enter</kbd>, and open <em>Scene One</em> again the same way.</li>
             <li>Press <kbd>Esc</kbd> to show the menu, then <kbd>Esc</kbd> to close it. Press <kbd>F1</kbd> for help, and <kbd>F1</kbd> to close it.</li>
           </ol>
 
@@ -529,8 +529,8 @@ const toc = [
             <li><strong>College and adult workshops</strong>: aim for 3,000 to 5,000 words, add the EPUB and paperback exports on Day 5, and turn on <em>Writing sessions</em> (it needs Git) to see what changed in each sitting.</li>
             <li><strong>Short on time</strong>: fold Day 4 into Day 3's second half and Day 5.</li>
             <li><strong>One computer per pair</strong>: one student types while the other plans and watches the clock, swapping each sprint.</li>
-            <li><strong>Longer projects</strong>: the same book keeps growing, with <kbd>c</kbd> for chapters and <kbd>p</kbd> for parts. Or start a novel-shaped book (leave off <code>--short-story</code>), with room for 81 scenes in three parts.</li>
-            <li><strong>Students with a story already started</strong>: <kbd>Esc</kbd> › <em>Open another book…</em> › <em>Bring in a draft…</em> brings in a Word, Markdown or text file, split into chapters and scenes. From Google Docs, download it as Word first.</li>
+            <li><strong>Longer projects</strong>: the same book keeps growing, with <kbd>c</kbd> for chapters and <kbd>p</kbd> for acts. Or start a novel-shaped book (leave off <code>--short-story</code>), with room for 81 scenes in three acts.</li>
+            <li><strong>Students with a story already started</strong>: <kbd>Esc</kbd> › <em>Books</em> › <em>Bring in a draft…</em> brings in a Word, Markdown or text file, split into chapters and scenes. From Google Docs, download it as Word first.</li>
           </ul>
         </section>
 

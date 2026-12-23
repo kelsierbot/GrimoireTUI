@@ -132,18 +132,20 @@ grimoire help                     the commands and flags, in short
 grimoire music-setup              install + connect YouTube Music
 ```
 
-Already inside Grimoire? *Esc › Start a new book…* asks for a name and opens it
-right there. *Esc › Open another book…* lists recent books first, then other books
-in your books folder. Each title shows its folder so you can tell two copies apart.
-A new book starts as a **novel** (three parts of nine chapters), a **short story**
-(three chapters: a beginning, a middle and an end) or **blank**; `Tab` picks.
+Already inside Grimoire? *Esc › Books › Start a new book…* asks for a name, draws
+the outline you'll start with, and opens it on its first scene, ready to type.
+A new book is a **novel** (three acts of nine chapters), a **short story** (three
+chapters: a beginning, a middle and an end) or **blank**, and a novel can be split
+into acts, parts or books. *Esc › Books › Open another book…* lists recent books
+first, then other books in your books folder. Each title shows its folder so you
+can tell two copies apart.
 
 **Got a draft already?** Grimoire brings in a Word file (`.docx`), Markdown or
 plain text and splits it into chapters and scenes for you: chapters at its
 headings, scenes at its scene breaks (`***`, `#`), with italics and bold kept.
 Anything before the first chapter, like a title page, lands in Notes, and every
 word comes across. From Google Docs, download it as Word first. In the app it's
-*Esc › Open another book… › Bring in a draft…*, or type the draft's path into
+*Esc › Books › Bring in a draft…*, or type the draft's path into
 *Start a new book…*. The terminal puts the new book in your books folder too.
 Give `grimoire import` a second path to choose another folder.
 
@@ -179,16 +181,16 @@ name: a leading `01-` sorts the file and is stripped for display.
 ```
 the-archive/
 ├─ novel.toml                    title, author, word targets, part_label
-├─ Novel-Format.md               how the book is laid out
+├─ Novel-Format.md               How this book works: a short tour
 ├─ manuscript/
-│  ├─ 01-Part-One/
+│  ├─ 01-Act-One/
 │  │  ├─ 01-Chapter-One/
 │  │  │  ├─ 01-Scene-One.md      a scene
 │  │  │  ├─ 02-Scene-Two.md
 │  │  │  └─ 03-Scene-Three.md
 │  │  └─ 02-Chapter-Two/ …
-│  ├─ 02-Part-Two/ …
-│  └─ 03-Part-Three/ …
+│  ├─ 02-Act-Two/ …
+│  └─ 03-Act-Three/ …
 ├─ characters/                   the notebook: names here teach the
 ├─ places/                         spellchecker and the codex
 ├─ front-matter/
@@ -204,23 +206,24 @@ the-archive/
    └─ trash/                     what you delete, still shown in the tree
 ```
 
-The tree shows each of those as a section (Novel Format, Manuscript,
+The tree shows each of those as a section (How this book works, Manuscript,
 Characters, Places, Front Matter, Notes, Research, Template Sheets, Trash),
 and every section and folder folds. A symbol beside each row is off to begin
 with; *Esc › Settings › Outline icons* turns them on. The pane is headed
 with the book's title and, when the window is tall enough to spare the rows,
 an open spellbook with light rising from its spine.
 
-**A new book arrives with its shape already standing:** three parts of nine
+**A new book arrives with its shape already standing:** three acts of nine
 chapters, three scenes in each: twenty-seven chapters, eighty-one scenes, all
 of them empty. The structure is a suggestion you rearrange; the writing is
-never presumed. `part_label` in `novel.toml` is what this book calls its
-largest division (`Part` to begin with, `Act` or `Book` if you prefer) and
+never presumed. You pick what the largest pieces are called when you start:
+acts, parts or books. It's `part_label` in `novel.toml`, any word will do, and
 the app says your word back everywhere it names one.
 
 **Front matter goes by edition.** Pages in `Manuscript Format` go into the Word
 export, pages in `Ebook` into the EPUB, and pages loose in `front-matter/` into
-both. The starter pages are `compile: false` until you set them to `true`.
+both. The starter pages are left out until you've written them: press `i` on one
+and choose *goes in* (`compile: false` in the file).
 
 **Books from earlier versions are brought into this shape once, when they
 open:** Characters, Places and Research move out of `notes/` into sections of
@@ -274,7 +277,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `→` `l` / `←` `h` | expand / collapse, or jump to parent |
 | `n` | new scene: at the end of the selected chapter (a selected part's last chapter); in another section, a character, place, note, document or sheet there |
 | `c` | new chapter: named for you ("Chapter Two"), at the end of the part you're in |
-| `p` | new part: named for you ("Part Two", or "Act Two" if `part_label` says so), at the end of the manuscript |
+| `p` | new act (or part, or book): named for you ("Act Two"), at the end of the manuscript |
 | `N` | new folder beside the selected one: outside the manuscript; in it, a chapter or part |
 | `r` | rename what's selected: the file is renamed to match and keeps its place |
 | `d` · `Delete` | delete what's selected: asks first, then moves it to `.grimoire/trash`. On the Trash itself, `d` empties it for good, after one question |
@@ -522,7 +525,7 @@ its own name) and laid out for its readers:
   own section and goes after the story, by edition like the front matter:
   pages in `back-matter/Paperback` only in the paperback, in `back-matter/Ebook`
   only in the EPUB, and loose ones in both. New books start with the three,
-  `compile: false` until they're written.
+  left out until they're written (`i` on a page puts it in).
 - **Resume.** `.grimoire/resume.md` remembers the scene and paragraph you were
   at, so opening the book on any computer the folder reaches lands you there.
 - **Writing sessions** (palette): turn on history for the book and each

@@ -3,7 +3,7 @@
 //! Structure on disk is the source of truth — no central index to conflict in git:
 //!
 //!   novel.toml                     project metadata
-//!   Novel-Format.md                how the book is laid out
+//!   Novel-Format.md                "How this book works": a short tour
 //!   manuscript/01-Page-One/01-Chapter-One/01-the-archive.md
 //!   characters/wren.md
 //!   places/  front-matter/  notes/  research/  template-sheets/
@@ -283,7 +283,7 @@ pub enum Kind {
 /// The sections of a book, top to bottom, the way the tree lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Area {
-    /// `Novel-Format.md`: one document, not a folder.
+    /// `Novel-Format.md`, shown as "How this book works": one page, not a folder.
     Format,
     Manuscript,
     Characters,
@@ -351,7 +351,7 @@ impl Area {
 
     pub fn title(self) -> &'static str {
         match self {
-            Area::Format => "Novel Format",
+            Area::Format => "How this book works",
             Area::Manuscript => "Manuscript",
             Area::Characters => "Characters",
             Area::Places => "Places",
@@ -1537,11 +1537,18 @@ pub fn trash_dir(root: &Path) -> PathBuf {
     root.join(".grimoire/trash")
 }
 
+/// What a book may call its largest division. A new one says the first
+/// unless its writer picks another.
+pub const PART_WORDS: [&str; 3] = ["Act", "Part", "Book"];
+
 /// What goes in a new book's manuscript. A part with no title isn't a
 /// folder: its chapters sit straight in `manuscript/`, a book with no parts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     pub parts: Vec<ShapePart>,
+    /// What the book calls its largest division, one of [`PART_WORDS`] as a
+    /// rule. It names the parts added later too.
+    pub part_label: String,
     /// The book's goal and a day's, written into novel.toml.
     pub target_words: usize,
     pub daily_target: usize,
@@ -1588,16 +1595,16 @@ impl Template {
         }
     }
 
-    /// What it starts with, in a line.
+    /// What it's for, in a sentence. What it holds is there to see.
     pub fn about(self) -> &'static str {
         match self {
             Template::Novel => {
-                "three parts of nine chapters, three scenes in each, aiming for 80,000 words"
+                "Room for a whole novel. Nothing in it is fixed: add, drop and move as you like."
             }
             Template::ShortStory => {
-                "three chapters (a beginning, a middle and an end), three scenes in each, aiming for 5,000 words"
+                "A beginning, a middle and an end, for something you can finish."
             }
-            Template::Blank => "one chapter with one empty scene: build the rest your way",
+            Template::Blank => "One empty scene. The rest is up to you.",
         }
     }
 
@@ -1646,6 +1653,7 @@ impl Shape {
                     })
                     .collect(),
             }],
+            part_label: PART_WORDS[0].into(),
             target_words: 5_000,
             daily_target: 500,
         }
@@ -1661,21 +1669,34 @@ impl Shape {
                     scenes: empty_scenes(1, None),
                 }],
             }],
+            part_label: PART_WORDS[0].into(),
             target_words: 80_000,
             daily_target: 1_000,
         }
     }
 
-    /// The three-part shape every new book starts with: every chapter named
+    /// This shape in a book that calls its largest division `word`.
+    pub fn calling_parts(mut self, word: &str) -> Shape {
+        let mut n = 0;
+        for title in self.parts.iter_mut().filter_map(|p| p.title.as_mut()) {
+            n += 1;
+            *title = crate::manuscript::numbered(word, n);
+        }
+        self.part_label = word.into();
+        self
+    }
+
+    /// The three-act shape every new book starts with: every chapter named
     /// and three empty scenes in each.
     pub fn novel() -> Shape {
         let mut chapter = 0usize;
         Shape {
+            part_label: PART_WORDS[0].into(),
             target_words: 80_000,
             daily_target: 1_000,
             parts: (1..=PARTS)
                 .map(|part| ShapePart {
-                    title: Some(crate::manuscript::numbered("Part", part)),
+                    title: Some(crate::manuscript::numbered(PART_WORDS[0], part)),
                     chapters: (1..=CHAPTERS_PER_PART)
                         .map(|_| {
                             // Chapters are numbered straight through the book,
@@ -1693,7 +1714,7 @@ impl Shape {
     }
 }
 
-/// Create a new book: every section, the three-part shape with every chapter
+/// Create a new book: every section, the three-act shape with every chapter
 /// named and three empty scenes in each, starter front matter for each
 /// edition, and the template sheets.
 pub fn scaffold(root: &Path) -> Result<()> {
@@ -1716,13 +1737,16 @@ pub fn scaffold_with(root: &Path, title: Option<&str>, shape: &Shape) -> Result<
         .unwrap_or_else(|| "Untitled".into());
     // A TOML string, escaped as TOML wants (a `\` in a title would otherwise
     // leave a novel.toml that can't be read).
-    let toml_title = toml::Value::String(title.clone()).to_string();
+    let quoted = |words: &str| toml::Value::String(words.to_string()).to_string();
 
     write_new(
         &root.join("novel.toml"),
         &format!(
-            "title = {}\nauthor = \"\"\ndraft = \"1\"\ntarget_words = {}\ndaily_target = {}\n\n# What this book calls its largest division: Part, Act, Book…\npart_label = \"Part\"\n",
-            toml_title, shape.target_words, shape.daily_target
+            "title = {}\nauthor = \"\"\ndraft = \"1\"\ntarget_words = {}\ndaily_target = {}\n\n# What this book calls its largest division: Act, Part, Book…\npart_label = {}\n",
+            quoted(&title),
+            shape.target_words,
+            shape.daily_target,
+            quoted(&shape.part_label)
         ),
     )?;
 
@@ -1983,23 +2007,28 @@ fn is_page_folder(dir: &Path) -> bool {
 mod starter {
     // Written to be read in Grimoire's editor, which shows Markdown as typed:
     // plain prose, no emphasis marks or code quotes.
-    pub const NOVEL_FORMAT: &str = "---\ntitle: \"Novel Format\"\n---\n\n\
-How this book is laid out. Every section of the tree folds: Enter or Space \
-opens and closes one. Esc opens the menu, from anywhere.\n\n\
-MANUSCRIPT is the book itself: parts hold chapters, chapters hold scenes. In \
-the tree, p makes a part, c a chapter and n a scene. Only what's in here counts \
-toward your word count and goes into an export. If your book says Act or Book \
-rather than Part, change part_label in novel.toml.\n\n\
-CHARACTERS and PLACES are your notebook. Their names teach the spellchecker, \
-and Ctrl-O on a name in a scene opens its note beside the scene.\n\n\
-FRONT MATTER holds the pages before chapter one, one folder per edition: \
-Manuscript Format for a Word submission, Ebook for the EPUB, Paperback for print. \
-The starter pages stay out of the book until you want them: each begins with \
-the line compile: false, and changing it to compile: true puts it in.\n\n\
-NOTES and RESEARCH are for everything else you gather. Sample Output, in \
-Research, is a place to keep exports you want to compare.\n\n\
-TEMPLATE SHEETS are blank forms. In the tree, f on one makes a copy in Characters or Places to fill in.\n\n\
-TRASH keeps whatever you delete until you delete it from there too.\n";
+    pub const NOVEL_FORMAT: &str = "---\ntitle: \"How this book works\"\n---\n\n\
+A short tour. This page isn't part of your story and never goes into an export.\n\n\
+The list on the left is the whole book. Tab goes there and back. In the list, \
+Enter opens a page, and folds or unfolds whatever holds more pages. Esc opens \
+the menu from anywhere, and everything Grimoire does is in there.\n\n\
+MANUSCRIPT is the story itself: scenes sit in chapters, and chapters can sit in \
+something bigger, like acts or parts. In the list, n adds a scene, c a chapter, \
+and p one of those bigger pieces. Only what's in here is counted, and only \
+what's in here becomes your book.\n\n\
+CHARACTERS and PLACES are your notebook. The spellchecker learns their names. \
+Put the caret on a name in a scene and press Ctrl-O, and its page opens beside \
+the scene.\n\n\
+FRONT MATTER and BACK MATTER hold the pages around the story: a title page, a \
+dedication, your thanks. There's a set for each kind of book you can make. They \
+stay out of it until you want them. To put one in, pick it in the list, press i \
+and choose \"goes in\".\n\n\
+NOTES and RESEARCH are for everything else you gather.\n\n\
+TEMPLATE SHEETS are blank forms for people and places. Press f on one and you \
+get a fresh copy to fill in.\n\n\
+TRASH keeps whatever you delete, until you delete it from there too.\n\n\
+All of it is plain text in one folder on your computer, so it's yours, with or \
+without Grimoire.\n";
 
     pub const CHARACTER_SKETCH: &str = "---\ntitle: \"Character Sketch\"\n---\n\n\
 Name:\nAlso called:\nRole in the story:\nAge:\nAppearance:\n\n\
@@ -2012,9 +2041,10 @@ Name:\nWhere it is:\nWhen:\n\n## First impression\nWhat someone notices walking 
 ## What happens here\nScenes that use it, and why the story needs it.\n";
 
     pub const SUBMISSION_TITLE: &str = "---\ntitle: \"Title Page\"\ncompile: false\n---\n\n\
-While this says compile: false, the Word export makes a standard title page \
-from novel.toml: your name, the title and a rounded word count. Change it to \
-compile: true and write your own here to use it instead.\n";
+While this page is left out, the Word export makes a title page the way \
+publishers like it: your name, the title and a rounded word count. To use your \
+own instead, write it here, press i on this page in the list, and choose \
+\"goes in\".\n";
 
     pub const TITLE_PAGE: &str =
         "---\ntitle: \"Title Page\"\ncompile: false\n---\n\n# Title\n\nAuthor Name\n";
@@ -3392,15 +3422,15 @@ mod tests {
                 .map(|n| n.title.clone())
                 .collect()
         };
-        assert_eq!(titles(1), ["Part One", "Part Two", "Part Three"]);
+        assert_eq!(titles(1), ["Act One", "Act Two", "Act Three"]);
         assert_eq!(titles(2)[0], "Chapter One");
         assert_eq!(titles(2)[9], "Chapter Ten");
         assert_eq!(titles(2)[26], "Chapter Twenty-Seven");
-        assert_eq!(p.meta.part_word(), "Part", "a new book counts in parts");
+        assert_eq!(p.meta.part_word(), "Act", "a new book counts in acts");
         assert!(
             fs::read_to_string(d.join("novel.toml"))
                 .unwrap()
-                .contains("part_label = \"Part\""),
+                .contains("part_label = \"Act\""),
             "and says so, where it can be changed"
         );
         fs::remove_dir_all(&d).unwrap();
@@ -3644,7 +3674,7 @@ mod tests {
     fn the_novel_format_guide_reads_as_plain_prose() {
         let body = starter::NOVEL_FORMAT.split("---\n").nth(2).unwrap();
         assert!(!body.contains("**") && !body.contains('`'), "{body}");
-        assert!(body.contains("parts hold chapters"), "{body}");
+        assert!(body.contains("scenes sit in chapters"), "{body}");
     }
 
     #[test]
@@ -4197,7 +4227,7 @@ mod tests {
         save_section_order(&d, &order).unwrap();
         let toml = fs::read_to_string(d.join("novel.toml")).unwrap();
         assert!(
-            toml.contains("part_label = \"Part\""),
+            toml.contains("part_label = \"Act\""),
             "the rest of novel.toml stays"
         );
         let p = Project::load(&d).unwrap();
@@ -4526,7 +4556,7 @@ mod tests {
         let toml_text = fs::read_to_string(book.join("novel.toml")).unwrap();
         let table: toml::Table = toml::from_str(&toml_text).expect("novel.toml parses");
         assert_eq!(table["title"].as_str(), Some(title), "kept exactly");
-        assert!(toml_text.contains("part_label = \"Part\""));
+        assert!(toml_text.contains("part_label = \"Act\""));
         fs::remove_dir_all(&d).unwrap();
     }
 

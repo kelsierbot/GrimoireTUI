@@ -8,7 +8,7 @@ Your books are kept together in `Documents/Grimoire Books`. *Esc › Books › W
 
 There's no book yet the first time, so a page asks how you'd like to begin:
 
-- **Start a new book**: give it a name and start typing.
+- **Start a new book**: give it a name, press `Enter`, and you're in its first scene. What you type next is its first line.
 - **Bring in a draft**: a Word, Markdown or text file becomes a book, with its chapters and scenes in place. The file itself isn't touched. You can also just drop the file on the window.
 - **Open a book you already have**: one from another computer or a synced folder, or a copy you saved as a `.zip` file.
 
@@ -16,7 +16,7 @@ There's no book yet the first time, so a page asks how you'd like to begin:
 
 ## The desk
 
-- **The outline**, on the left, headed by the book's title: parts, chapters and scenes, then the notebook (Characters, Places, Notes, Research) and the rest of the book's sections.
+- **The outline**, on the left, headed by the book's title: *How this book works* (a short tour), then acts, chapters and scenes, then the notebook (Characters, Places, Notes, Research) and the rest of the book's sections.
 - **The page**, on the right: the scene you're writing.
 - **The Pomodoro**, under the outline: a timer drawn as a little world. `←` `→` turns it into the Visualizer.
 - **Music**, below that, when you've turned it on.

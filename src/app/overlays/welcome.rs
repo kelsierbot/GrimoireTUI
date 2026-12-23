@@ -25,12 +25,7 @@ const WAYS: [Way; 4] = [
         key: None,
         about: "Give it a name and start typing. The chapters are laid \
                 out for you, and all of it can change.",
-        go: |app| {
-            app.overlay = Overlay::NewBook {
-                buf: String::new(),
-                shape: project::Template::Novel,
-            }
-        },
+        go: |app| app.overlay = Overlay::new_book(),
     },
     Way {
         name: "Bring in a draft",

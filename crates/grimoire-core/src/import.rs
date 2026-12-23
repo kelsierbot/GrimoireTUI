@@ -3,7 +3,7 @@
 //! headings and scene breaks. Nothing is dropped: every word of the draft
 //! lands in a scene, and the scene files are ordinary Markdown.
 
-use crate::project::{Shape, ShapeChapter, ShapePart, ShapeScene};
+use crate::project::{PART_WORDS, Shape, ShapeChapter, ShapePart, ShapeScene};
 use crate::prose::is_scene_break;
 use anyhow::{Context, Result, bail};
 use std::io::Read;
@@ -662,10 +662,23 @@ fn build(mut blocks: Vec<Block>, front_title: Option<String>, fallback: String) 
                 80_000.max((words / 10_000 + 1) * 10_000)
             },
             daily_target: 1_000,
+            part_label: part_word(&parts).into(),
             parts,
         },
         before: before.join("\n\n"),
     }
+}
+
+/// What the draft itself calls its parts, or what a new book would.
+fn part_word(parts: &[ShapePart]) -> &'static str {
+    let titles = parts.iter().filter_map(|p| p.title.as_deref());
+    titles
+        .filter_map(|t| t.split_whitespace().next())
+        .find_map(|first| {
+            let says = |w: &&str| w.eq_ignore_ascii_case(first);
+            PART_WORDS.into_iter().find(says)
+        })
+        .unwrap_or(PART_WORDS[0])
 }
 
 // ---- Word ----------------------------------------------------------------
@@ -943,6 +956,20 @@ mod tests {
             "A note before it all. The rain had stopped. Oren had promised. She crossed the lot.",
         );
         assert_eq!(d.words(), body_words);
+    }
+
+    #[test]
+    fn a_draft_keeps_its_own_word_for_its_big_pieces() {
+        for (heading, word) in [
+            ("# Part One\n\n## Chapter 1\n\n", "Part"),
+            ("# Act 1\n\n## Chapter 1\n\n", "Act"),
+            ("# BOOK ONE\n\n## Chapter 1\n\n", "Book"),
+            ("# Chapter 1\n\n", "Act"),
+        ] {
+            let md = format!("{heading}Boats.\n");
+            let d = build(text_blocks(&md, true), None, "x".into());
+            assert_eq!(d.shape.part_label, word, "{heading}");
+        }
     }
 
     #[test]

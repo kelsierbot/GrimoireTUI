@@ -462,10 +462,11 @@ fn shots() {
     let mut s = Shot::new("shapes", "Nord", w, h, false);
     s.key(KeyCode::Tab, none);
     s.app.run_action(crate::palette::Action::NewBook);
-    s.key(KeyCode::Tab, none);
     for c in "The Long Night".chars() {
         s.key(KeyCode::Char(c), none);
     }
+    s.key(KeyCode::Tab, none);
+    s.key(KeyCode::Right, none);
     frames.push(s.json("shapes", None));
 
     // Starting a whole new book.
