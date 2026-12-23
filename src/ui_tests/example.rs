@@ -273,14 +273,11 @@ fn no_room_for_the_example_is_said_and_nothing_is_lost() {
     assert!(d.app.no_book());
 }
 
-/// Carroll made words up, and the first page names keys. None of them is a
-/// mistake, so none of them is underlined as one, whichever English somebody
-/// checks with.
-#[test]
-fn nothing_in_the_example_is_marked_as_misspelt() {
+/// Every word a book's own pages get underlined for, whichever English
+/// somebody checks with.
+fn marked_in(root: &Path) -> Vec<String> {
     use grimoire_core::spell::{Language, Speller, book_words, names_from_titles};
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("example");
-    let book = Project::load(&root).unwrap();
+    let book = Project::load(root).unwrap();
     let names: Vec<String> = book
         .nodes
         .iter()
@@ -291,7 +288,7 @@ fn nothing_in_the_example_is_marked_as_misspelt() {
     for language in Language::ALL {
         let mut speller = Speller::for_language(language);
         speller.add_words(names_from_titles(&names));
-        speller.add_words(book_words(&root));
+        speller.add_words(book_words(root));
         for page in &book.nodes {
             let lines: Vec<String> = page.body.lines().map(String::from).collect();
             let notes = grimoire_core::notes::line_spans(&lines);
@@ -304,5 +301,33 @@ fn nothing_in_the_example_is_marked_as_misspelt() {
             }
         }
     }
+    marked
+}
+
+/// Carroll made words up, and none of them is a mistake.
+#[test]
+fn nothing_in_the_example_is_marked_as_misspelt() {
+    let marked = marked_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("example"));
     assert!(marked.is_empty(), "{marked:#?}");
+}
+
+/// A stranger's first pages are Grimoire's own: the guide, the title pages,
+/// the blank forms. A line under a word there looks like a fault.
+#[test]
+fn nothing_in_a_new_book_is_marked_as_misspelt() {
+    use grimoire_core::project::{Shape, scaffold_with};
+    let home = std::env::temp_dir().join(format!("grimoire-own-words-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    for (name, shape) in [
+        ("A Novel", Shape::novel()),
+        ("A Story", Shape::short_story()),
+        ("A Blank", Shape::blank()),
+    ] {
+        let root = home.join(name);
+        fs::create_dir_all(&root).unwrap();
+        scaffold_with(&root, None, &shape).unwrap();
+        let marked = marked_in(&root);
+        assert!(marked.is_empty(), "{name}: {marked:#?}");
+    }
+    fs::remove_dir_all(&home).unwrap();
 }

@@ -8,6 +8,12 @@
 # forms for dialogue, and the everyday vocabulary of fantasy and science
 # fiction. A book's invented names belong in its own dictionary.txt instead.
 
+# Grimoire's own pages and keys
+acknowledgement/MS
+Ctrl
+ebook/MS
+Esc
+
 # Variant spellings
 amidst
 amongst
