@@ -48,8 +48,11 @@ pub(super) fn blocks(path: &Path) -> Result<Vec<Block>> {
         counted: HashMap::new(),
         noted: [0; 2],
         carried: Vec::new(),
+        quotes: false,
+        quoted: None,
         out: Vec::new(),
     };
+    reader.quotes = reader.styles.quote_some_of(&doc);
     reader.blocks(doc.root_element());
     reader.finish_paragraph(None, false, Found::default());
     if reader.out.is_empty() && doc.descendants().any(|n| word(n) == "altChunk") {
@@ -306,6 +309,37 @@ impl Styles {
         name.replace(' ', "").eq_ignore_ascii_case("chaptertitle")
     }
 
+    /// Whether `id` is a style for what stands apart from the story: a letter
+    /// that somebody reads, a song.
+    fn sets_apart(&self, id: &str) -> bool {
+        const WORDS: [&str; 5] = ["verse", "poem", "poetry", "epigraph", "extract"];
+        let apart = |name: &str| {
+            name.contains("quot")
+                || name.replace(' ', "") == "blocktext"
+                || name.split_whitespace().any(|w| WORDS.contains(&w))
+        };
+        if self.by_id.contains_key(id) {
+            self.chain(id).any(|(_, s)| apart(&s.name))
+        } else {
+            apart(&id.to_lowercase())
+        }
+    }
+
+    /// Whether such a style says anything in this file. One that most of the
+    /// book is written in is only how the book looks.
+    fn quote_some_of(&self, doc: &Document) -> bool {
+        let (mut apart, mut all) = (0, 0);
+        for p in doc.descendants().filter(|n| word(*n) == "p") {
+            let says = |n: Xml| word(n) == "t" && n.text().is_some_and(|t| !t.trim().is_empty());
+            if p.descendants().any(says) {
+                let style = child(p, "pPr").and_then(|p| val(p, "pStyle"));
+                apart += usize::from(style.is_some_and(|id| self.sets_apart(id)));
+                all += 1;
+            }
+        }
+        apart * 2 <= all
+    }
+
     fn look(&self, id: Option<&str>) -> Look {
         [0, 1].map(|kind| {
             self.chain(id.unwrap_or_default())
@@ -398,6 +432,8 @@ enum Piece {
 #[derive(Default)]
 struct Found<'a, 'i> {
     pieces: Vec<Piece>,
+    /// Whether its style sets it apart from the story.
+    apart: bool,
     /// Text boxes that hang on it.
     boxes: Vec<Xml<'a, 'i>>,
     notes: Vec<String>,
@@ -424,6 +460,11 @@ struct Reader<'a, 'i> {
     /// The start of the next paragraph: a big first letter that Word keeps in
     /// a frame of its own, or words whose Enter was deleted.
     carried: Vec<Piece>,
+    /// Whether this file's styles for quotes are used for quotes.
+    quotes: bool,
+    /// Where the next line of a quote would go: `out` had this many blocks
+    /// when the last one was read.
+    quoted: Option<usize>,
     out: Vec<Block>,
 }
 
@@ -463,7 +504,10 @@ impl<'a, 'i> Reader<'a, 'i> {
         let props = child(p, "pPr");
         let style = props.and_then(|p| val(p, "pStyle"));
         let look = self.styles.look(style);
-        let mut found = Found::default();
+        let mut found = Found {
+            apart: self.quotes && style.is_some_and(|id| self.styles.sets_apart(id)),
+            ..Found::default()
+        };
         let place = Place {
             paragraph: look,
             here: look,
@@ -554,6 +598,8 @@ impl<'a, 'i> Reader<'a, 'i> {
     ) {
         let mut pieces = std::mem::take(&mut self.carried);
         pieces.extend(found.pieces);
+        let before = self.out.len();
+        let under_a_quote = self.quoted.take() == Some(before);
         match heading {
             Some((level, number)) => self.heading(level, number, pieces),
             None => {
@@ -561,6 +607,9 @@ impl<'a, 'i> Reader<'a, 'i> {
                     pieces.push(Piece::Rule);
                 }
                 self.lines(pieces);
+                if found.apart {
+                    self.quote(before, under_a_quote);
+                }
             }
         }
         for note in found.notes {
@@ -650,6 +699,33 @@ impl<'a, 'i> Reader<'a, 'i> {
             name_the_heading(&mut self.out, &mut para);
         }
         self.push(&mut para);
+    }
+
+    /// What was read since `before` is a quote, or one line of it: a song has
+    /// a paragraph for each line, and an empty one between two verses.
+    fn quote(&mut self, before: usize, goes_on: bool) {
+        for block in &mut self.out[before..] {
+            if let Block::Para(text) = block
+                && !one_line(text).is_some_and(|t| is_heading_line(&t))
+            {
+                *text = format!("> {}", text.replace('\n', "\n> "));
+            }
+        }
+        // A paragraph with more lines is a verse of its own.
+        let (read, new) = self.out.split_at_mut(before);
+        let [Block::Para(line)] = new else { return };
+        if !line.starts_with("> ") || line.contains('\n') {
+            return;
+        }
+        if let Some(Block::Para(above)) = read.last_mut()
+            && goes_on
+            && above.starts_with("> ")
+        {
+            above.push('\n');
+            above.push_str(line);
+            self.out.truncate(before);
+        }
+        self.quoted = Some(self.out.len());
     }
 
     fn push(&mut self, para: &mut Vec<String>) {

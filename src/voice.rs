@@ -62,7 +62,13 @@ pub fn sentences(lines: &[String], name: impl Fn(&str) -> String) -> Vec<Sentenc
                 });
             }
         };
-        let (mut start, mut i) = (0, 0);
+        // The sign before a quoted line is how it looks on the page.
+        let sign = |c: &char| *c == '>' || c.is_whitespace();
+        let mut start = match text.trim_start().starts_with('>') {
+            true => chars.iter().take_while(|c| sign(c)).count(),
+            false => 0,
+        };
+        let mut i = start;
         while i < chars.len() {
             // No sentence ends in a note or in a link.
             if let Some(&(_, b)) = notes.iter().find(|&&(a, b)| (a..b).contains(&i)) {
@@ -917,6 +923,24 @@ mod tests {
         let s = sentences(&lines, str::to_string);
         assert_eq!(s.len(), 2);
         assert_eq!(&lines[0][s[1].start..s[1].end], "Two.");
+    }
+
+    #[test]
+    fn the_sign_before_a_quoted_line_is_not_said_or_marked() {
+        let lines = [
+            "> Dear Mara, come home. Bring the key.",
+            ">",
+            "> > She waited.",
+        ];
+        let lines = lines.map(String::from);
+        let said = sentences(&lines, str::to_string);
+        let page: Vec<_> = said
+            .iter()
+            .map(|s| &lines[s.line][s.start..s.end])
+            .collect();
+        let words: Vec<_> = said.iter().map(|s| s.text.as_str()).collect();
+        let want = ["Dear Mara, come home.", "Bring the key.", "She waited."];
+        assert_eq!((page, words), (want.to_vec(), want.to_vec()));
     }
 
     #[test]

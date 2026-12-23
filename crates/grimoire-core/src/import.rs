@@ -329,7 +329,7 @@ fn text_blocks(text: &str, markdown: bool) -> Vec<Block> {
     let flush = |para: &mut Vec<String>, out: &mut Vec<Block>| {
         if !para.is_empty() {
             out.push(Block::Para(if wrapped {
-                para.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ")
+                unwrapped(para)
             } else {
                 para.join("\n")
             }));
@@ -379,13 +379,57 @@ fn text_blocks(text: &str, markdown: bool) -> Vec<Block> {
         if para.is_empty() {
             under_a_heading = heading.is_some();
         }
-        para.push(typed(line.trim_end()));
+        let mut words = typed(line.trim_end());
+        if wrapped && markdown && breaks_here(line) {
+            words.push('\n');
+        }
+        para.push(words);
     }
     if under_a_heading {
         name_the_heading(&mut out, &mut para);
     }
     flush(&mut para, &mut out);
     out
+}
+
+/// Whether Markdown starts a new line after `line`, in a file where the end
+/// of a line says nothing: it ends in two spaces or in a backslash.
+fn breaks_here(line: &str) -> bool {
+    let backslashes = line.len() - line.trim_end_matches('\\').len();
+    line.ends_with("  ") || backslashes % 2 == 1
+}
+
+/// The paragraph that these lines of a hard-wrapped file make. A quote has a
+/// `>` before each of them: one stays, at the start, and a line with nothing
+/// else is a gap in the quote. A line that ends in `\n` was broken on purpose.
+fn unwrapped(lines: &[String]) -> String {
+    let mut out = String::new();
+    let (mut quoted, mut new_line) = (false, true);
+    for line in lines {
+        let t = line.trim();
+        let words = &t[quote_signs(t)..];
+        let sign = words.len() < t.len();
+        new_line |= sign && (!quoted || words.is_empty());
+        quoted |= sign;
+        if !out.is_empty() {
+            out.push(if new_line { '\n' } else { ' ' });
+        }
+        if new_line && quoted {
+            out.push_str(if words.is_empty() { ">" } else { "> " });
+        }
+        out.push_str(words);
+        new_line = words.is_empty() || line.ends_with('\n');
+    }
+    out
+}
+
+/// How much of the start of `line` only says that it's a quote.
+fn quote_signs(line: &str) -> usize {
+    let words = line.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+    match line.trim_start().starts_with('>') {
+        true => line.len() - words.len(),
+        false => 0,
+    }
 }
 
 /// A line of Markdown as Grimoire writes it. Web word processors put a
@@ -396,7 +440,8 @@ fn without_backslashes(line: &str) -> String {
         return line.to_string();
     }
     let at_end = line.len() - line.trim_end_matches('\\').len();
-    written(&inline(&line[..line.len() - at_end % 2]))
+    let (signs, words) = line[..line.len() - at_end % 2].split_at(quote_signs(line));
+    format!("{signs}{}", written(&inline(words)))
 }
 
 /// A line that ends a scene. The ornaments of a printed book do it too.
@@ -675,7 +720,7 @@ fn name_the_heading(out: &mut [Block], line: &mut Vec<String>) {
         && heading_text(&format!("{heading}\n{name}")).is_some()
     {
         heading.push('\n');
-        heading.push_str(name);
+        heading.push_str(name.trim_end());
         line.clear();
     }
 }
@@ -2860,5 +2905,189 @@ mod tests {
             chapters_of(&d),
             [("Chapter One", vec!["One.", "Two.", "Three."])]
         );
+    }
+
+    const WRAPPED: &str = "\
+She had read the letter so often that the paper was as soft as cloth, and
+she knew each word before her eyes came to the place where it stood:
+> Dear Mara, I have not much time, and the boat will not wait for me. The
+> lamp that you left on the stair is still there, and I have not put out
+> the light.
+>
+> Come home before the ice does. Bring the key with you, and bring Tom as
+> well, if he will come.
+
+She folded it along the old lines and put it back in the tin with the rest
+of them, where the mice could not get at it.
+";
+
+    #[test]
+    fn a_letter_in_a_hard_wrapped_draft_loses_no_line_and_no_sign_stays_in_it() {
+        for d in [md(WRAPPED), txt(WRAPPED)] {
+            assert_eq!(
+                all_text(&d),
+                "She had read the letter so often that the paper was as soft as cloth, and she knew each word before her eyes came to the place where it stood:\n\
+                > Dear Mara, I have not much time, and the boat will not wait for me. The lamp that you left on the stair is still there, and I have not put out the light.\n\
+                >\n\
+                > Come home before the ice does. Bring the key with you, and bring Tom as well, if he will come.\n\
+                \n\
+                She folded it along the old lines and put it back in the tin with the rest of them, where the mice could not get at it."
+            );
+        }
+        // The first line has the sign, and the rest of the paragraph has none.
+        let lazy = WRAPPED.replace("> lamp that", "lamp that");
+        assert_eq!(all_text(&md(&lazy)), all_text(&md(WRAPPED)));
+        let twice = WRAPPED.replace("\n> ", "\n> > ").replace("\n>\n", "\n>>\n");
+        assert_eq!(all_text(&md(&twice)), all_text(&md(WRAPPED)));
+    }
+
+    #[test]
+    fn a_quoted_line_with_a_backslash_in_it_stays_a_quote() {
+        let d = md("She read.\n\n> Come home\\!\n> > Tom \\- your Tom\n> \\> no quote\n");
+        assert_eq!(
+            all_text(&d),
+            "She read.\n\n> Come home!\n> > Tom - your Tom\n> \\> no quote"
+        );
+    }
+
+    #[test]
+    fn a_line_that_markdown_breaks_on_purpose_stays_a_line() {
+        let text = "\
+Nobody had sung it since the winter that the harbour froze from wall to wall,
+and Mara had to look for the words, one after the other, like dropped pins in
+the dark. Her mother had known every verse of it, and so had her mother before
+her, and between the two of them they had sung it to half of the children who
+were born on that side of the water, in the years when there were children on
+that side of the water, and when somebody still lit the lamp above the door at
+six, and carried the news down to the boats, and carried the bread up again.
+
+> The lamp is low,  
+> the tide is high,\\
+> and no one on the stair
+> replies.
+
+The board above the door had been painted by somebody who did not like guests:\\
+KEEP OUT  
+and under that, in chalk and in a much smaller hand, somebody had added please.
+";
+        assert_eq!(
+            all_text(&md(text)),
+            "Nobody had sung it since the winter that the harbour froze from wall to wall, and Mara had to look for the words, one after the other, like dropped pins in the dark. Her mother had known every verse of it, and so had her mother before her, and between the two of them they had sung it to half of the children who were born on that side of the water, in the years when there were children on that side of the water, and when somebody still lit the lamp above the door at six, and carried the news down to the boats, and carried the bread up again.\n\n\
+            > The lamp is low,\n\
+            > the tide is high,\n\
+            > and no one on the stair replies.\n\n\
+            The board above the door had been painted by somebody who did not like guests:\n\
+            KEEP OUT\n\
+            and under that, in chalk and in a much smaller hand, somebody had added please."
+        );
+        // In plain text the signs are only what they are.
+        let plain = all_text(&txt(text));
+        assert!(plain.contains("the tide is high,\\ and no one"), "{plain}");
+    }
+
+    /// The styles of a word processor that speaks German: only the names of
+    /// its own styles are the same everywhere.
+    const QUOTE_STYLES: &str = "<w:style w:type='paragraph' w:default='1' w:styleId='plain'><w:name w:val='Normal'/></w:style>\
+        <w:style w:type='paragraph' w:styleId='Zitat'><w:name w:val='Quote'/><w:basedOn w:val='plain'/></w:style>\
+        <w:style w:type='paragraph' w:styleId='lied'><w:name w:val='Lied'/><w:basedOn w:val='Zitat'/></w:style>\
+        <w:style w:type='paragraph' w:styleId='vers'><w:name w:val='Verse'/><w:basedOn w:val='plain'/></w:style>";
+
+    /// Paragraphs of a Word file in the style `id`: one for each line.
+    fn styled(id: &str, lines: &[&str]) -> String {
+        let props = format!("<w:pStyle w:val='{id}'/>");
+        lines.iter().map(|l| wps(&props, l)).collect()
+    }
+
+    #[test]
+    fn a_quote_in_a_word_draft_comes_in_as_a_quote() {
+        let verses = ["The lamp is low,", "the tide is high.", "", "Nobody comes."];
+        for id in ["Zitat", "lied", "vers"] {
+            let body = format!(
+                "{}{}{}{}{}",
+                wp("She read it out."),
+                styled(id, &verses),
+                wp("Then she put it away."),
+                styled(id, &["Come home."]),
+                ["That was all.", "It rained.", "She slept."]
+                    .map(wp)
+                    .concat(),
+            );
+            let d = word_with(
+                &format!("quote-{id}"),
+                &body,
+                &[("word/styles.xml", QUOTE_STYLES)],
+            );
+            assert_eq!(
+                all_text(&d),
+                "She read it out.\n\n\
+                > The lamp is low,\n\
+                > the tide is high.\n\n\
+                > Nobody comes.\n\n\
+                Then she put it away.\n\n\
+                > Come home.\n\n\
+                That was all.\n\n\
+                It rained.\n\n\
+                She slept."
+            );
+        }
+        // A file with no list of styles: their ids are all there is.
+        let body = wp("She read.")
+            + &styled("Quote", &verses)
+            + &["Then she slept.", "It rained."].map(wp).concat();
+        let d = word_with("quote-no-styles", &body, &[]);
+        assert_eq!(
+            all_text(&d),
+            "She read.\n\n> The lamp is low,\n> the tide is high.\n\n> Nobody comes.\n\nThen she slept.\n\nIt rained."
+        );
+    }
+
+    #[test]
+    fn the_lines_of_a_quoted_paragraph_stay_together_and_two_of_them_apart() {
+        let verse = |a: &str, b: &str| {
+            format!(
+                "<w:p><w:pPr><w:pStyle w:val='Zitat'/></w:pPr><w:r><w:t>{a}</w:t><w:br/><w:t>{b}</w:t></w:r></w:p>"
+            )
+        };
+        let body = [
+            wp("She sang."),
+            verse("The lamp is low,", "the tide is high."),
+            verse("Nobody comes,", "and nobody goes."),
+            wp("It was late. She sat down on the stair and she waited."),
+        ];
+        let styles = [("word/styles.xml", QUOTE_STYLES)];
+        let d = word_with("quote-verses", &body.concat(), &styles);
+        assert_eq!(
+            all_text(&d),
+            "She sang.\n\n\
+            > The lamp is low,\n> the tide is high.\n\n\
+            > Nobody comes,\n> and nobody goes.\n\n\
+            It was late. She sat down on the stair and she waited."
+        );
+    }
+
+    #[test]
+    fn a_style_for_quotes_hides_no_chapter_and_no_break() {
+        let styles = [("word/styles.xml", QUOTE_STYLES)];
+        let body = [
+            wp("Chapter One"),
+            wp("One."),
+            styled("Zitat", &["***"]),
+            wp("Two."),
+            styled("Zitat", &["Chapter Two"]),
+            wp("Three."),
+            wp("Four."),
+        ];
+        let d = word_with("quote-chapter", &body.concat(), &styles);
+        assert_eq!(
+            chapters_of(&d),
+            [
+                ("Chapter One", vec!["One.", "Two."]),
+                ("Chapter Two", vec!["Three.\n\nFour."]),
+            ]
+        );
+        // Somebody wrote the whole book in it: then it's how the book looks.
+        let body = styled("Zitat", &["One.", "Two.", "Three."]) + &wp("Four.");
+        let d = word_with("quote-whole-book", &body, &styles);
+        assert_eq!(all_text(&d), "One.\n\nTwo.\n\nThree.\n\nFour.");
     }
 }

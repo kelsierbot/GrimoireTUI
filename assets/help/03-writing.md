@@ -30,7 +30,7 @@ In the file, italics are `*stars*` and bold is `**double stars**`, the way Markd
 
 ## Letters, poems and signs
 
-Start a line with `>` and the finished book sets it in from both sides: a letter, a verse, the words on a door. Do the same on the next line and it stays a line of its own.
+Start a line with `>` and the finished book sets it in from both sides: a letter, a verse, the words on a door. Do the same on the next line and it stays a line of its own, right under the first. An empty line between two of them leaves a gap, as between two verses.
 
 ## Undo
 
