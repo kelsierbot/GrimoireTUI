@@ -255,8 +255,8 @@ fn other_words(action: &Action) -> &'static str {
         Action::Italic => "italics emphasis slanted",
         Action::Bold => "strong heavy",
         Action::MusicPlayer => "songs playlists queue radio",
-        Action::FindInScene => "search this scene",
-        Action::FindInBook => "find everywhere all scenes replace all project",
+        Action::FindInScene => "search scene",
+        Action::FindInBook => "find everywhere all scenes replace project",
         Action::NotesList => "tks todo comments annotations reminders placeholders",
         Action::NextTk => "tk todo placeholder jump",
         Action::NextDraft => "unfinished unrevised jump",
@@ -305,9 +305,9 @@ fn other_words(action: &Action) -> &'static str {
         Action::Icons => "tree symbols glyphs",
         Action::Typewriter => "typewriter scrolling centre center",
         Action::Voices => "speech tts piper speaker",
-        Action::Help => "manual guide how to",
+        Action::Help => "manual guide how to about",
         Action::HelpTopic("keys") => "keyboard shortcuts hotkeys bindings cheat sheet",
-        Action::About => "version credits catfinity",
+        Action::About => "help version credits catfinity",
         Action::License => "licence copyright terms",
         Action::Example => "sample demo tutorial tour learn try alice wonderland",
         Action::Donate => "kofi ko-fi tip support chip in",
@@ -477,14 +477,24 @@ pub fn score(query: &str, text: &str) -> Option<i32> {
 
 /// How well `query` matches the other words for something: each of its words
 /// has to be the start of one of them. No letters picked out here and there:
-/// so many words hold any few letters somewhere.
+/// so many words hold any few letters somewhere. A sign or a small word
+/// ("Notes & TKs", "find in this scene") asks for nothing by itself.
 fn score_words(query: &str, words: &str) -> Option<i32> {
-    let mut total = 0;
-    for asked in query.to_lowercase().split_whitespace() {
-        words.split(' ').find(|w| w.starts_with(asked))?;
-        total += 12 + 9 * (asked.chars().count() as i32 - 1);
+    const SMALL: [&str; 11] = [
+        "a", "an", "and", "for", "in", "my", "of", "on", "the", "this", "to",
+    ];
+    let between = |c: char| !c.is_alphanumeric();
+    let query = query.to_lowercase();
+    let mut asked: Vec<&str> = query.split(between).filter(|w| !w.is_empty()).collect();
+    if asked.iter().any(|w| !SMALL.contains(w)) {
+        asked.retain(|w| !SMALL.contains(w));
     }
-    Some(total)
+    let mut total = 0;
+    for word in &asked {
+        words.split(between).find(|w| w.starts_with(word))?;
+        total += 12 + 9 * (word.chars().count() as i32 - 1);
+    }
+    (!asked.is_empty()).then_some(total)
 }
 
 /// Whether `query` is the very key that does it: "n" asks for a new scene,

@@ -425,6 +425,36 @@ fn words_people_know_find_the_row() {
     }
 }
 
+/// Somebody who comes from an older version types the names they know.
+#[test]
+fn the_names_rows_used_to_have_still_find_them() {
+    let mut d = Desk::open(book("ctrlk-old-names", true), 120, 40);
+    d.key(KeyCode::Tab);
+    for (was, row) in [
+        ("Notes & TKs", "Notes to yourself…"),
+        ("Next TK", "Next note to yourself"),
+        ("Echo words", "Show repeated words"),
+        ("Find in this scene", "Find & replace…"),
+        ("Find in the whole book", "Search the whole book…"),
+        ("Check names for near-miss spellings", "Check names…"),
+        (
+            "Open the note for the name under the cursor",
+            "Look up the name here",
+        ),
+        ("Rename book", "Rename this book…"),
+        ("Compile to Markdown", "One Markdown file"),
+        ("Update the project map", "One-page map of the book"),
+        ("Typewriter scrolling", "Keep the line in the middle"),
+        ("Tree icons", "Outline icons"),
+        ("Pomodoro", "Start the timer"),
+        ("Help & about", "Help…"),
+        ("near-miss", "Check names…"),
+        ("ko-fi", "Donate…"),
+    ] {
+        assert_eq!(first_for(&d.app, was), row, "{was}");
+    }
+}
+
 #[test]
 fn nothing_in_ctrl_k_is_missing_from_the_menu() {
     use Action as A;

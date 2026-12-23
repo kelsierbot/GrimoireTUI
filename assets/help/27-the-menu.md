@@ -3,7 +3,7 @@
 `Esc` opens the menu from anywhere, and everything Grimoire can do is in it. The groups are at the left. What the picked group holds is at the right, so you can look around before you go in.
 
 - `↑` `↓` pick. `Enter` or `→` goes into a group, and `Enter` on a row does it. `←` or `Esc` comes back out.
-- **Or just type.** The menu looks for whatever comes to mind: *dark mode* finds the themes, *backup* finds the copy of your book. `Ctrl-K` opens the same search from anywhere.
+- **Or just type.** The menu looks for whatever comes to mind: *dark mode* finds the themes, *backup* finds the copy of your book, and the name a row had in an older version still finds it. `Ctrl-K` opens the same search from anywhere.
 - At the right of a row is its key, or how a setting stands now. The `Ctrl` and `F` keys work everywhere. A single letter, like the `n` beside *New scene…*, works in the outline.
 - The sentence at the bottom says what the picked row does. `?` opens the help on it.
 - A click on a group shows it, and a click on a row does it. Right-click something in the outline, and the menu opens on *Outline* for it.
