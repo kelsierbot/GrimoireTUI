@@ -194,7 +194,7 @@ thread_local! {
 }
 
 /// Keep the losing version rather than discarding it: write it beside the
-/// scene as "The Crossing (from bazzite, 2026-09-17 15-04).md". A writer can
+/// scene as "The Crossing (from laptop, 2026-09-17 15-04).md". A writer can
 /// open both in Grimoire and merge by hand — nothing is ever thrown away for
 /// them.
 pub fn write_conflict_copy(path: &Path, text: &str) -> Result<PathBuf> {

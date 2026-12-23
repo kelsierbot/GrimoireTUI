@@ -521,7 +521,7 @@ pub struct Node {
     /// never written — saving it would destroy the bytes that couldn't be read.
     pub read_only: bool,
     /// A version parked beside its scene after a clash — Grimoire's own
-    /// ("… (from bazzite, …).md") or a sync app's conflicted copy. Shown,
+    /// ("… (from laptop, …).md") or a sync app's conflicted copy. Shown,
     /// never compiled or counted.
     pub parked: bool,
     /// Another item in the same folder has this name but for capitals or

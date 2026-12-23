@@ -589,7 +589,7 @@ documented behaviour and tested on a real pCloud Drive.
 - **Changes made elsewhere are never overwritten.** If Obsidian, a sync app or
   the phone changes a scene while Grimoire is open, Grimoire shows the new
   version; if you had unsaved words in it too, they're kept beside it as
-  "Scene (from bazzite, …)", marked *parked copy* in the tree. Scenes added,
+  "Scene (from laptop, …)", marked *parked copy* in the tree. Scenes added,
   moved or deleted outside Grimoire show up by themselves; a deleted scene is
   never brought back, and any unsaved words from it go to the trash.
 - **One file that isn't UTF-8 no longer stops a book opening.** It's shown

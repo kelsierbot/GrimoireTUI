@@ -10,12 +10,12 @@
 //! scene: manuscript/02-Act-Two/14-Chapter-Fourteen/02-The-Crossing.md
 //! line: 41
 //! column: 17
-//! machine: bazzite
+//! machine: laptop
 //! when: 2026-09-16T21:41:07-04:00
 //! ---
 //!
 //! You were writing The Crossing (Act Two › Chapter Fourteen), paragraph 42,
-//! on bazzite, Wednesday 16 September, 9:41 pm.
+//! on laptop, Wednesday 16 September, 9:41 pm.
 //! ```
 
 use anyhow::Result;
@@ -132,13 +132,13 @@ mod tests {
             scene: "manuscript/02-Act-Two/14-Chapter-Fourteen/02-The-Crossing.md".into(),
             line: 41,
             column: 17,
-            machine: "bazzite".into(),
+            machine: "laptop".into(),
             when,
         };
         write(&d, &r, "The Crossing", "Act Two › Chapter Fourteen").unwrap();
         assert_eq!(read(&d), Some(r));
         let text = std::fs::read_to_string(path(&d)).unwrap();
-        assert!(text.contains("You were writing The Crossing (Act Two › Chapter Fourteen), paragraph 42, on bazzite, Wednesday 16 September, 9:41 pm."));
+        assert!(text.contains("You were writing The Crossing (Act Two › Chapter Fourteen), paragraph 42, on laptop, Wednesday 16 September, 9:41 pm."));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

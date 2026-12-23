@@ -123,7 +123,7 @@
       return !s ? null : {
         book: place_.book, book_title: shelf[place_.book].title, line:place_.line, column:place_.column,
         path: s.path, title: s.title, place: s.place,
-        paragraph: place_.line + 1, machine: "bazzite",
+        paragraph: place_.line + 1, machine: "laptop",
         when: place_.when,
       };
     },

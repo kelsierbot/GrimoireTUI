@@ -938,7 +938,7 @@ mod install_tests {
         }
         assert!(!built_for_another_cpu(&exe));
 
-        // First 20 bytes of the armv7l AppImage that was installed on bazzite.
+        // First 20 bytes of the armv7l AppImage that was installed on a test machine.
         let dir = std::env::temp_dir().join(format!("grimoire-elf-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let arm = dir.join("youtube-music");
