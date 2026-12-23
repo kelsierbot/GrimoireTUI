@@ -151,6 +151,7 @@ fn snapshot_at(
             return Ok(false);
         }
     }
+    crate::project::own_dir(root, "history")?;
     let dir = dir_for(root, scene);
     fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let stamp = now.format(STAMP).to_string();
@@ -290,7 +291,7 @@ mod tests {
     fn review_simultaneous_history_entries_survive() {
         let d = std::env::temp_dir().join(format!("grimoire-history-race-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
+        fs::create_dir_all(d.join("manuscript")).unwrap();
         let scene = d.join("chapter.md");
         BEFORE_HISTORY_WRITE
             .with(|hook| hook.set(Some(|path| fs::write(path, "other revision").unwrap())));
@@ -307,7 +308,7 @@ mod tests {
     fn root(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("grimoire-history-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
+        fs::create_dir_all(d.join("manuscript")).unwrap();
         d
     }
 

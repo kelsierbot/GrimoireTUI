@@ -28,7 +28,17 @@ struct Desk {
 
 /// A new book, scaffolded like `grimoire new`. `seen` makes it look opened
 /// before, so it launches on its first scene rather than the guide.
+/// What Grimoire keeps outside a book goes to a folder of the tests' own,
+/// never to that of whoever runs them.
+fn own_data() -> PathBuf {
+    static SET: std::sync::Once = std::sync::Once::new();
+    let dir = std::env::temp_dir().join(format!("grimoire-ui-data-{}", std::process::id()));
+    SET.call_once(|| grimoire_core::paths::set_data_dir(dir.clone()));
+    dir
+}
+
 fn book(tag: &str, seen: bool) -> PathBuf {
+    own_data();
     let name = format!("grimoire-ui-{tag}-{}", std::process::id());
     let root = std::env::temp_dir().join(&name).join(&name);
     let _ = fs::remove_dir_all(&root);
@@ -641,16 +651,28 @@ fn notes_and_tks_are_left_out_of_the_count() {
 
 // ---- recovered words ---------------------------------------------------------
 
+/// No safe place at all: neither in the book nor on this computer.
+fn no_recovery(root: &Path) {
+    fs::write(recovery::dir(root), "blocked").unwrap();
+    let here = recovery::away_dir(root);
+    fs::create_dir_all(here.parent().unwrap()).unwrap();
+    let _ = fs::remove_dir_all(&here);
+    fs::write(here, "blocked").unwrap();
+}
+
+/// Words a desk couldn't save before it went, as a crash leaves them.
+fn left_behind(root: &Path, scene: &Path, body: &str) {
+    let mut p = Project::load(root).unwrap();
+    let i = p.nodes.iter().position(|n| n.path == scene).unwrap();
+    p.nodes[i].body = body.into();
+    recovery::Keeper::default().keep(&p, i).unwrap();
+}
+
 #[test]
 fn letters_never_decide_what_happens_to_recovered_words() {
     let root = book("recover", true);
     let scene = first_scene(&root);
-    recovery::keep(
-        &root,
-        &scene,
-        "---\ntitle: Scene One\n---\nWords from before.\n",
-    )
-    .unwrap();
+    left_behind(&root, &scene, "Words from before.\n");
     let mut d = Desk::open(root.clone(), 120, 35);
     assert!(matches!(d.app.overlay, Overlay::Recover { .. }));
     for c in ['n', 'N', 'y', 'q', 'x'] {
@@ -673,7 +695,7 @@ fn letters_never_decide_what_happens_to_recovered_words() {
 fn deciding_later_keeps_the_recovered_words() {
     let root = book("recover-later", true);
     let scene = first_scene(&root);
-    recovery::keep(&root, &scene, "---\ntitle: Scene One\n---\nLater words.\n").unwrap();
+    left_behind(&root, &scene, "Later words.\n");
     let mut d = Desk::open(root.clone(), 120, 35);
     d.key(KeyCode::Esc);
     assert_eq!(d.app.overlay, Overlay::None);
@@ -1391,7 +1413,7 @@ fn a_synced_book_with_history_inside_offers_to_move_it_out() {
     let pid = std::process::id();
     let base = std::env::temp_dir().join(format!("grimoire-ui-synced-{pid}"));
     let _ = fs::remove_dir_all(&base);
-    grimoire_core::paths::set_data_dir(base.join("data"));
+    own_data();
     let root = base.join("Dropbox/Salt");
     fs::create_dir_all(&root).unwrap();
     project::scaffold(&root).unwrap();
@@ -4272,7 +4294,7 @@ fn review_waiting_quit_needs_a_durable_copy() {
     d.key(KeyCode::Tab);
     d.typed("My only words");
     fs::remove_file(scene).unwrap();
-    fs::write(root.join(".grimoire/recovery"), "blocked").unwrap();
+    no_recovery(&root);
     d.ctrl('q');
     assert!(!d.left);
     d.ctrl('q');
@@ -4288,7 +4310,7 @@ fn review_refresh_keeps_unrecoverable_node() {
     d.key(KeyCode::Tab);
     d.typed("My only words");
     fs::remove_file(scene).unwrap();
-    fs::write(root.join(".grimoire/recovery"), "blocked").unwrap();
+    no_recovery(&root);
     d.app.reload_for_shots();
     assert!(d.app.open.is_some());
     assert_eq!(d.app.project.dirty_count(), 1);
