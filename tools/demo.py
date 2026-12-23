@@ -26,7 +26,7 @@ def main():
     for f in frames:
         fr = f["frame"]
         img = window(paint(fr, fonts), BACKGROUNDS.get(fr["theme"], "#121212"),
-                     f"grimoire — The Salt Archive · {fr['theme']}")
+                     f"grimoire · {fr['title']}")
         img = img.convert("RGB")
         scale = WIDTH / img.width
         img = img.resize((WIDTH, round(img.height * scale)), Image.LANCZOS)

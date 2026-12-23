@@ -167,6 +167,12 @@ def paint(frame, fonts, crop=None):
                 d.text((px, py + 2), sym, font=f, fill=fg or "#cccccc")
             if style & 4:
                 d.line([px, py + fonts.ch - 3, px + fonts.cw, py + fonts.ch - 3], fill=fg or "#cccccc")
+    # The caret, as a terminal draws it: a thin bar before its letter.
+    if frame.get("caret"):
+        x, y = frame["caret"][0] - x0, frame["caret"][1] - y0
+        if 0 <= x < w and 0 <= y < h:
+            px, py = x * fonts.cw, y * fonts.ch
+            d.rectangle([px, py + 1, px + 1, py + fonts.ch - 2], fill="#e8e8e8")
     return img
 
 
@@ -305,7 +311,7 @@ def main():
             # (the scene inside its pane's frame), for the theme switchers.
             theme = name.split("/", 1)[1]
             os.makedirs(os.path.join(out, "themes"), exist_ok=True)
-            img = window(paint(fr, fonts), BACKGROUNDS.get(theme, "#121212"), f"grimoire — The Salt Archive · {theme}")
+            img = window(paint(fr, fonts), BACKGROUNDS.get(theme, "#121212"), f"grimoire · {fr['title']}")
             img.save(os.path.join(out, "themes", f"{slug(theme)}.png"), optimize=True)
             print(name)
             continue
@@ -318,7 +324,7 @@ def main():
                 inner = tile.crop((fonts.cw, fonts.ch, tile.width - fonts.cw, tile.height - fonts.ch))
                 inner.save(os.path.join(out, "themes", f"pomodoro-{slug(theme)}.png"), optimize=True)
             continue
-        img = window(paint(fr, fonts), BACKGROUNDS.get(fr["theme"], "#121212"), f"grimoire — The Salt Archive · {fr['theme']}")
+        img = window(paint(fr, fonts), BACKGROUNDS.get(fr["theme"], "#121212"), f"grimoire · {fr['title']}")
         img.save(os.path.join(out, f"{name}.png"), optimize=True)
         print(name)
     if pomos:
