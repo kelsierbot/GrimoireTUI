@@ -1030,6 +1030,10 @@ fn on_key(app: &mut App, k: KeyEvent, confirm_quit: &mut bool) -> bool {
             KeyCode::Char('o') if matches!(app.overlay, Overlay::None) => app.open_codex(),
             KeyCode::Char('t') if matches!(app.overlay, Overlay::None) => app.open_marks(),
             KeyCode::Char('d') if matches!(app.overlay, Overlay::None) => app.toggle_focus_mode(),
+            // On the corkboard, what was done to the cards.
+            KeyCode::Char(c @ ('z' | 'Z' | 'y')) if matches!(app.overlay, Overlay::Cork { .. }) => {
+                app.undo_on_board(c == 'z' && !shift);
+            }
             KeyCode::Char('z' | 'Z' | 'y')
                 if !matches!(app.overlay, Overlay::None | Overlay::Find { .. }) => {}
             KeyCode::Char('z') if shift => app.redo(),

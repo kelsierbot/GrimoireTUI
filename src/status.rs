@@ -188,13 +188,9 @@ fn standing(app: &App, t: &Theme) -> Vec<Piece> {
         ));
         words.hit = progress();
         out.push(words);
-        if let Some(done) = (total * BAR).checked_div(target) {
-            let done = done.min(BAR);
+        if target > 0 {
             out.push(Piece {
-                spans: vec![
-                    Span::styled("━".repeat(done), Style::default().fg(t.accent)),
-                    Span::styled("─".repeat(BAR - done), Style::default().fg(t.border)),
-                ],
+                spans: crate::ui::bar(total as f64 / target as f64, BAR, t).to_vec(),
                 keep: 2,
                 hit: progress(),
             });

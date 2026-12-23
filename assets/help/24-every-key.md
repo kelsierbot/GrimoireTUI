@@ -15,7 +15,7 @@ These shortcuts work with the desk in focus. An open box has its own keys.
 | `Tab` | the next pane; `Shift-Tab` the one before |
 | `Ctrl-S` | save now (autosave already does) |
 | `Ctrl-Q` | quit, saving everything first |
-| `Ctrl-Z` | undo: typing in the page; a delete, rename, move or new item in the outline |
+| `Ctrl-Z` | undo: typing in the page; a delete, rename, move, new item or changed details in the outline |
 | `Ctrl-Y` | redo |
 | `Ctrl-F` | find in the scene; again for the whole book |
 | `Ctrl-D` | focus mode |
@@ -60,6 +60,27 @@ These shortcuts work with the desk in focus. An open box has its own keys.
 | `/` | find in the whole book |
 | `t` | themes |
 | `q` | quit |
+
+## The corkboard
+
+| Key | Does |
+|---|---|
+| `↑` `↓` `←` `→` | move between cards; `h` `j` `k` `l` too |
+| `Home` | the first card; `End` the last |
+| `Enter` | open the scene |
+| `e` | what happens in it |
+| `v` | whose eyes it's seen through |
+| `s` | how far along it is: idea, outline, draft, revised, done |
+| `i` | all the scene's details |
+| `p` | light one person's scenes, then the next person's |
+| `n` | new scene |
+| `c` | new chapter |
+| `r` | rename |
+| `d` | delete, to the Trash |
+| `<` | move the card earlier; `>` later |
+| `[` | the part before; `]` the one after, and the whole book |
+| `Ctrl-Z` | undo the last thing done to a card; `Ctrl-Y` redo |
+| `b` | back to the desk |
 
 ## The page
 

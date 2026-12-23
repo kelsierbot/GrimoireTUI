@@ -129,6 +129,14 @@ enum TreeStep {
         what: String,
         scenes: Vec<(PathBuf, String, String)>,
     },
+    /// What's written about a scene or a note (how far along, what happens,
+    /// who tells it): all of its frontmatter, before and after.
+    Details {
+        what: String,
+        path: PathBuf,
+        before: Option<String>,
+        after: Option<String>,
+    },
     /// A conflict copy settled: what moved (to the trash, or into place as a
     /// scene of its own) and whole files whose text changed, so one Ctrl-Z
     /// puts both versions back as they were.
@@ -386,9 +394,6 @@ pub enum CardField {
     Synopsis,
     Pov,
 }
-
-/// Width of one index card, border included, plus the gap after it.
-pub const CARD_W: u16 = 30;
 
 /// Modal state. Only one can be up at a time.
 #[derive(Debug, Clone, PartialEq)]
@@ -3265,7 +3270,11 @@ impl App {
     /// Open the naming prompt for `n`, `c`, `p` or `N`, or say why not.
     /// Where things go is `create::plan`'s job.
     pub fn start_create(&mut self, want: New) {
-        let sel = self.visible.get(self.sel).copied();
+        self.start_create_by(self.visible.get(self.sel).copied(), want);
+    }
+
+    /// The same, judged from `sel` instead of the outline's highlight.
+    fn start_create_by(&mut self, sel: Option<usize>, want: New) {
         // Made in the Trash, a new scene would quietly land in the
         // manuscript instead. Say so, and make nothing.
         if sel.is_some_and(|i| self.project.in_trash(i)) {
@@ -3719,7 +3728,7 @@ impl App {
         let _ = self.reload_tree();
     }
 
-    fn reload_tree(&mut self) -> Result<()> {
+    pub(crate) fn reload_tree(&mut self) -> Result<()> {
         if !project::is_here(&self.project.root) {
             bail!(project::AWAY);
         }
@@ -3769,7 +3778,7 @@ impl App {
         for old in unsaved {
             if let Some(i) = self.project.nodes.iter().position(|n| n.path == old.path) {
                 let n = &mut self.project.nodes[i];
-                n.front = old.front;
+                n.put_front(old.front);
                 n.body = old.body;
                 n.seen = old.seen;
                 n.stat = None;
@@ -3814,46 +3823,6 @@ impl App {
         )
     }
 
-    // ---- the corkboard --------------------------------------------------
-
-    pub fn cork_cols(&self) -> usize {
-        ((self.screen.0.saturating_sub(4)) / CARD_W).max(1) as usize
-    }
-
-    pub fn cork_scope(&self, scope: &Option<PathBuf>) -> Option<usize> {
-        scope
-            .as_ref()
-            .and_then(|p| self.project.nodes.iter().position(|n| &n.path == p))
-    }
-
-    pub fn open_cork(&mut self) {
-        self.flush();
-        let at = match self.focus {
-            Focus::Editor => self.open,
-            _ => self.visible.get(self.sel).copied().or(self.open),
-        };
-        let parts = cork::parts(&self.project);
-        let part = at
-            .and_then(|i| cork::part_of(&self.project, &self.parents, i))
-            .or_else(|| parts.first().copied());
-        let groups = cork::board(&self.project, part);
-        if groups.is_empty() {
-            self.msg = "no scenes to put on the board yet".into();
-            return;
-        }
-        let sel = groups
-            .iter()
-            .flat_map(|g| &g.cards)
-            .position(|c| Some(c.idx) == at)
-            .unwrap_or(0);
-        self.overlay = Overlay::Cork {
-            scope: part.map(|i| self.project.nodes[i].path.clone()),
-            sel,
-            pov: None,
-            typing: None,
-        };
-    }
-
     // ---- undoing what the tree did ---------------------------------------
 
     fn record(&mut self, step: TreeStep) {
@@ -3868,6 +3837,70 @@ impl App {
             self.tree_undo.remove(0);
         }
         self.tree_redo.clear();
+    }
+
+    /// Whether it's the page that Ctrl-Z would be meant for.
+    fn on_the_page(&self) -> bool {
+        self.focus == Focus::Editor
+            && self.open.is_some()
+            && self.cork_back.is_none()
+            && !matches!(self.overlay, Overlay::Cork { .. })
+    }
+
+    /// Change what's written about a scene or a note, as one thing to undo.
+    /// `change` says whether it did anything. When this is false nothing was
+    /// written, and the message says why.
+    fn change_details(
+        &mut self,
+        i: usize,
+        what: String,
+        change: impl FnOnce(&mut project::Node) -> bool,
+    ) -> bool {
+        let before = self.project.nodes[i].front.clone();
+        if !change(&mut self.project.nodes[i]) {
+            self.msg = format!("{} · nothing changed", self.project.nodes[i].title);
+            return false;
+        }
+        let after = self.project.nodes[i].front.clone();
+        self.mark_changed(i);
+        if !self.project.nodes[i].dirty {
+            // A file that's only shown: it was put back, and the message
+            // says why.
+            return false;
+        }
+        let path = self.project.nodes[i].path.clone();
+        self.record(TreeStep::Details {
+            what,
+            path,
+            before,
+            after,
+        });
+        // Changed while writing, Ctrl-Z on the page takes it back until
+        // something is typed.
+        self.replace_undoable = self.on_the_page();
+        true
+    }
+
+    /// Give a scene the frontmatter `to` again, as long as it still has the
+    /// one that `to` was changed into.
+    fn put_details(
+        &mut self,
+        path: &Path,
+        from: &Option<String>,
+        to: &Option<String>,
+    ) -> Result<()> {
+        let Some(i) = self.project.nodes.iter().position(|n| n.path == path) else {
+            bail!("it isn't there any more");
+        };
+        if &self.project.nodes[i].front != from {
+            bail!("it was changed somewhere else since");
+        }
+        self.project.nodes[i].put_front(to.clone());
+        self.mark_changed(i);
+        if !self.commit_saves() {
+            bail!("it couldn't be saved");
+        }
+        Ok(())
     }
 
     /// Ctrl-Z (`back`) or Ctrl-Y outside the editor: take back the last thing
@@ -4026,6 +4059,29 @@ impl App {
                 self.replace_undoable = !back;
                 self.replace_redoable = back;
                 (result, TreeStep::Replaced { what, scenes }, None, label)
+            }
+            TreeStep::Details {
+                what,
+                path,
+                before,
+                after,
+            } => {
+                let result = if back {
+                    self.put_details(&path, &after, &before)
+                } else {
+                    self.put_details(&path, &before, &after)
+                };
+                let page = self.on_the_page();
+                self.replace_undoable = page && !back;
+                self.replace_redoable = page && back;
+                let show = Some(path.clone());
+                let step = TreeStep::Details {
+                    what: what.clone(),
+                    path,
+                    before,
+                    after,
+                };
+                (result, step, show, what)
             }
             TreeStep::Settled {
                 what,

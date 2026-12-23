@@ -158,7 +158,7 @@ impl App {
         if !closing_help && std::mem::discriminant(&self.overlay) != was {
             self.caret = None;
         }
-        // A card named, renamed or deleted from the corkboard: back to it.
+        // Something the corkboard asked for is done or answered: back to it.
         // (Help opened over one of those questions is still that question.)
         if self.cork_back.is_some()
             && !matches!(
@@ -166,6 +166,7 @@ impl App {
                 Overlay::Create { .. }
                     | Overlay::Rename { .. }
                     | Overlay::Confirm { .. }
+                    | Overlay::Details { .. }
                     | Overlay::Help { .. }
             )
         {
@@ -330,21 +331,7 @@ pub fn draw(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         Overlay::Ebook { .. } => pages::draw_ebook(f, app, area, t),
         Overlay::Author { .. } => pages::draw_author(f, app, area, t),
         Overlay::Spelling { .. } => spelling::draw_spelling(f, app, area, t),
-        Overlay::Cork {
-            scope,
-            sel,
-            pov,
-            typing,
-        } => cards::draw_cork(
-            f,
-            app,
-            area,
-            t,
-            scope,
-            *sel,
-            pov.as_deref(),
-            typing.as_ref(),
-        ),
+        Overlay::Cork { .. } => cards::draw_cork(f, app, area, t),
         Overlay::Names { .. } => spelling::draw_names(f, app, area, t),
         Overlay::Recover { .. } => recover::draw_recover(f, app, area, t),
         Overlay::History { .. } => versions::draw_history(f, app, area, t),

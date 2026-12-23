@@ -197,7 +197,7 @@ pub(super) fn draw_themes(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     f.render_widget(Span::styled(label, Style::default().fg(t.dim)), at);
     let x = (at.x + width(label) as u16).min(at.right());
     let place = Rect::new(x, at.y, at.right() - x, at.height);
-    kit::arrows(f, app, place, &shown, t);
+    kit::arrows(f, app, place, &shown, [KeyCode::Left, KeyCode::Right], t);
 }
 
 /// What each colour of a theme is for.

@@ -141,7 +141,7 @@ pub fn plan(
                         Some(c) => p.nodes[c].path.clone(),
                         None => {
                             return Err(format!(
-                                "{} has no chapters yet — press c to make one",
+                                "{} has no chapters yet · press c to make one",
                                 p.nodes[f].title
                             ));
                         }

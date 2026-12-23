@@ -553,20 +553,25 @@ impl Node {
     /// Replace this scene's text with `raw` (a whole file), as if just read.
     fn adopt(&mut self, raw: &str) {
         let (front, body) = split_frontmatter(raw);
-        self.pov = front.as_deref().and_then(|f| front_get(f, "pov"));
-        self.status = front.as_deref().and_then(|f| front_get(f, "status"));
+        self.put_front(front);
+        self.body = body;
+        self.dirty = false;
+    }
+
+    /// Give this scene a whole frontmatter block, and read from it what's
+    /// kept beside it: the title, who tells it, how far along it is, and
+    /// whether it goes in exports.
+    pub fn put_front(&mut self, front: Option<String>) {
+        let get = |key| front.as_deref().and_then(|f| front_get(f, key));
+        self.pov = get("pov");
+        self.status = get("status");
         // A parked copy is there to be read and merged by hand, never
         // compiled into the book beside the scene it came from.
         self.compile = !self.parked
-            && front
-                .as_deref()
-                .and_then(|f| front_get(f, "compile"))
-                .map(|v| !matches!(v.to_lowercase().as_str(), "false" | "no" | "0"))
-                .unwrap_or(true);
+            && get("compile")
+                .is_none_or(|v| !matches!(v.to_lowercase().as_str(), "false" | "no" | "0"));
         self.title = display_title(&self.path, front.as_deref());
         self.front = front;
-        self.body = body;
-        self.dirty = false;
     }
 
     /// After writing `text` ourselves: remember it as what the disk holds.
@@ -595,13 +600,13 @@ impl Node {
         self.front.as_deref().and_then(|f| front_get(f, key))
     }
 
-    /// Change one frontmatter value, leaving every other line of the block
-    /// exactly as it was, and keep the fields read from it in step.
     /// Set a list in the frontmatter (`aliases`), Obsidian's way.
     pub fn set_meta_list(&mut self, key: &str, items: &[String]) {
         self.front = Some(set_front_list(self.front.as_deref(), key, items));
     }
 
+    /// Change one frontmatter value, leaving every other line of the block
+    /// exactly as it was, and keep the fields read from it in step.
     pub fn set_meta(&mut self, key: &str, value: &str) {
         self.front = Some(set_front(self.front.as_deref(), key, value));
         let v = (!value.trim().is_empty()).then(|| value.trim().to_string());

@@ -48,7 +48,7 @@ On a note in the notebook, `i` sets its **other names**, with commas between (*K
 
 ## Taking it back
 
-`Ctrl-Z` in the outline undoes the last delete, rename, move or new item; `Ctrl-Y` redoes it. A deleted scene comes back out of the Trash to exactly where it was.
+`Ctrl-Z` in the outline undoes the last delete, rename, move, new item or change to a scene's details; `Ctrl-Y` redoes it. A deleted scene comes back out of the Trash to exactly where it was. It works on the corkboard too, and steps back through what you did, one thing at a time.
 
 ## Other keys here
 

@@ -16,6 +16,7 @@ use ratatui::style::Modifier;
 use std::fs;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod cork;
 mod keeping;
 mod readers;
 
@@ -2263,6 +2264,33 @@ const EVERY_KEY: &[(&str, &str, &[&str])] = &[
     ("The page", "Ctrl-C", &[]),
     ("The page", "Ctrl-X", &[]),
     ("The page", "Ctrl-Shift-Z", &["x", "Ctrl-Z"]),
+    ("The corkboard", "↑", &["End"]),
+    ("The corkboard", "↓", &[]),
+    ("The corkboard", "←", &["→"]),
+    ("The corkboard", "→", &[]),
+    ("The corkboard", "h", &["l"]),
+    ("The corkboard", "j", &[]),
+    ("The corkboard", "k", &["End"]),
+    ("The corkboard", "l", &[]),
+    ("The corkboard", "Home", &["l"]),
+    ("The corkboard", "End", &[]),
+    ("The corkboard", "Enter", &[]),
+    ("The corkboard", "e", &[]),
+    ("The corkboard", "v", &[]),
+    ("The corkboard", "s", &[]),
+    ("The corkboard", "i", &[]),
+    ("The corkboard", "p", &[]),
+    ("The corkboard", "n", &[]),
+    ("The corkboard", "c", &[]),
+    ("The corkboard", "r", &[]),
+    ("The corkboard", "d", &[]),
+    ("The corkboard", "<", &["l"]),
+    ("The corkboard", ">", &[]),
+    ("The corkboard", "[", &[]),
+    ("The corkboard", "]", &[]),
+    ("The corkboard", "Ctrl-Z", &["s"]),
+    ("The corkboard", "Ctrl-Y", &["s", "Ctrl-Z"]),
+    ("The corkboard", "b", &[]),
     ("The find bar", "Enter", &[]),
     ("The find bar", "↓", &[]),
     ("The find bar", "↑", &[]),
@@ -2349,6 +2377,7 @@ fn desk_for(section: &str) -> (Desk, std::sync::mpsc::Receiver<music::Cmd>) {
             d.ctrl('f');
             d.typed("the");
         }
+        "The corkboard" => d = cork::board_desk("keys-on-the-board", 120, 40),
         "The Pomodoro pane" => focus_on(&mut d, Focus::Clearing),
         "The music pane" => focus_on(&mut d, Focus::Music),
         "A note or scene beside" => {

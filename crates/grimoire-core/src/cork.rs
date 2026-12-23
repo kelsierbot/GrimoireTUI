@@ -20,6 +20,8 @@ pub struct Card {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
+    /// The chapter, or None for scenes that sit outside one.
+    pub node: Option<usize>,
     /// The chapter's name, or "" for scenes that sit outside one.
     pub title: String,
     pub cards: Vec<Card>,
@@ -80,20 +82,26 @@ pub fn board_all(p: &Project, scope: Option<usize>) -> Vec<Group> {
         None => p.manuscript(),
     };
     for s in starts {
-        walk(p, s, "", &mut groups);
+        walk(p, s, None, &mut groups);
     }
     groups
 }
 
-fn walk(p: &Project, idx: usize, chapter: &str, groups: &mut Vec<Group>) {
+fn walk(p: &Project, idx: usize, chapter: Option<usize>, groups: &mut Vec<Group>) {
     let n = &p.nodes[idx];
+    // A group is a chapter, never a name: two chapters may be called
+    // "Interlude", one right after the other.
+    let start = |groups: &mut Vec<Group>, node: Option<usize>| {
+        groups.push(Group {
+            node,
+            title: node.map_or(String::new(), |i| p.nodes[i].title.clone()),
+            cards: Vec::new(),
+        });
+    };
     match n.kind {
         Kind::Scene => {
-            if groups.last().is_none_or(|g| g.title != chapter) {
-                groups.push(Group {
-                    title: chapter.to_string(),
-                    cards: Vec::new(),
-                });
+            if groups.last().is_none_or(|g| g.node != chapter) {
+                start(groups, chapter);
             }
             groups.last_mut().unwrap().cards.push(Card {
                 idx,
@@ -109,20 +117,15 @@ fn walk(p: &Project, idx: usize, chapter: &str, groups: &mut Vec<Group>) {
             });
         }
         Kind::Container => {
-            let title = if manuscript::section_of(p, idx) == Section::Chapter {
-                // A chapter has its heading whether or not it has scenes.
-                if groups.last().is_none_or(|g| g.title != n.title) {
-                    groups.push(Group {
-                        title: n.title.clone(),
-                        cards: Vec::new(),
-                    });
-                }
-                n.title.as_str()
+            let chapter = if manuscript::section_of(p, idx) == Section::Chapter {
+                // It has its heading whether or not it has scenes.
+                start(groups, Some(idx));
+                Some(idx)
             } else {
                 chapter
             };
             for &c in &n.children {
-                walk(p, c, title, groups);
+                walk(p, c, chapter, groups);
             }
         }
         Kind::Category => {}
@@ -181,12 +184,17 @@ pub fn povs(groups: &[Group]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for c in groups.iter().flat_map(|g| &g.cards) {
         if let Some(p) = &c.pov
-            && !out.iter().any(|x| x.eq_ignore_ascii_case(p))
+            && !out.iter().any(|x| same_name(x, p))
         {
             out.push(p.clone());
         }
     }
     out
+}
+
+/// Whether two names are one person's, however they were capitalised.
+pub fn same_name(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 #[cfg(test)]
@@ -254,13 +262,35 @@ mod tests {
     }
 
     #[test]
+    fn two_chapters_with_one_name_are_still_two() {
+        let d = std::env::temp_dir().join(format!("grimoire-cork-same-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        for ch in ["01-Interlude", "02-Interlude"] {
+            let dir = d.join("manuscript/01-Act-One").join(ch);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("01-Rain.md"), "one two\n").unwrap();
+        }
+        let p = Project::load(&d).unwrap();
+        let g = board(&p, Some(parts(&p)[0]));
+        assert_eq!(
+            g.iter()
+                .map(|g| (g.title.as_str(), g.cards.len()))
+                .collect::<Vec<_>>(),
+            [("Interlude", 1), ("Interlude", 1)]
+        );
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn arrows_move_along_rows_and_between_chapters_by_column() {
         let g = vec![
             Group {
+                node: Some(10),
                 title: "A".into(),
                 cards: (0..5).map(card).collect(),
             },
             Group {
+                node: Some(11),
                 title: "B".into(),
                 cards: (5..7).map(card).collect(),
             },

@@ -245,6 +245,23 @@ pub(crate) fn pane_block<'a>(title: &'a str, focused: bool, t: &Theme) -> Block<
         .title(name)
 }
 
+/// How far along something is, `share` of the whole, over `room` columns.
+/// The two halves have different weights, not just different colours, so it
+/// still reads on a monochrome terminal. A little is never shown as nothing,
+/// and nearly there is never shown as there.
+pub(crate) fn bar(share: f64, room: usize, t: &Theme) -> [Span<'static>; 2] {
+    let done = match (share * room as f64).round() as usize {
+        0 if share > 0.0 => 1,
+        n if n >= room && share < 1.0 => room.saturating_sub(1),
+        n => n,
+    }
+    .min(room);
+    [
+        Span::styled("━".repeat(done), Style::default().fg(t.accent)),
+        Span::styled("─".repeat(room - done), Style::default().fg(t.border)),
+    ]
+}
+
 /// Words on the accent colour, in black or white, whichever reads better.
 pub(crate) fn chip(t: &Theme) -> Style {
     use ratatui::style::Color;
@@ -803,7 +820,7 @@ fn draw_music(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
                 badges.chars().count() + 1
             };
             let barw = w.saturating_sub(7 + extra).max(4);
-            let filled = (frac * barw as f64).round() as usize;
+            let [done, left] = bar(frac, barw, t);
             let mins = |s: f64| format!("{:.0}:{:02.0}", (s / 60.0).floor(), s % 60.0);
 
             vec![
@@ -811,14 +828,9 @@ fn draw_music(f: &mut Frame, app: &mut App, area: Rect, t: &Theme) {
                     truncate(&head, w),
                     Style::default().fg(if tr.playing { t.accent } else { t.dim }),
                 )),
-                // Different weights, not just different colours, so the bar
-                // still reads on a monochrome terminal.
                 Line::from(vec![
-                    Span::styled("━".repeat(filled.min(barw)), Style::default().fg(t.accent)),
-                    Span::styled(
-                        "─".repeat(barw.saturating_sub(filled)),
-                        Style::default().fg(t.border),
-                    ),
+                    done,
+                    left,
                     Span::styled(
                         format!(" {}", mins(tr.progress)),
                         Style::default().fg(t.dim),
@@ -1202,6 +1214,22 @@ pub(crate) fn centred(area: Rect, w: u16, h: u16) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A little is never shown as nothing, nearly there never as there, and
+    /// too much is only all of it.
+    #[test]
+    fn a_bar_tells_nothing_from_a_little_and_nearly_from_done() {
+        let t = crate::theme::default_theme();
+        let long = |share: f64| {
+            let [done, left] = bar(share, 10, &t);
+            assert_eq!(done.width() + left.width(), 10, "{share}");
+            done.width()
+        };
+        assert_eq!(
+            [0.0, 0.001, 0.5, 0.999, 1.0, 7.5].map(long),
+            [0, 1, 5, 9, 10, 10]
+        );
+    }
 
     #[test]
     fn the_view_switcher_names_both_views_inside_the_scene_pane() {

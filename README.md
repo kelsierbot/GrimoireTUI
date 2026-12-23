@@ -277,7 +277,7 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 | `d` · `Delete` | delete what's selected: asks first, then moves it to `.grimoire/trash`. On the Trash itself, `d` empties it for good, after one question |
 | `u` *(in the Trash)* | restore the selected item and show its destination. A top-level item gets its old folder back if needed. A single scene from a deleted chapter goes to the top of its section if its old folder is gone |
 | `i` *(in the tree)* | details: a scene's status, POV, synopsis and word target, and whether it goes in exports; on a note, the other names it's known by (*Esc › Writing tools › Scene details…* too) |
-| `Ctrl-Z` `Ctrl-Y` *(in the tree)* | undo · redo a delete, rename, move or new item: a delete comes back from the trash to where it was |
+| `Ctrl-Z` `Ctrl-Y` *(in the tree and on the corkboard)* | undo · redo a delete, rename, move, new item or changed details: a delete comes back from the trash to where it was |
 | `Alt-↑` `Alt-↓` · `K` `J` | move what's selected up or down: a scene or folder crosses chapters and parts at the ends, a section changes places with its neighbour; dragging a row in the tree does the same |
 | `H` | the scene's history: every kept version, what changed, restore any |
 | `b` | the corkboard |
@@ -418,12 +418,14 @@ row* goes through every row, and *Every key* lists every key. *About Grimoire…
 - **Template Sheets** are blank forms (a character sketch, a setting sketch).
   `f` on one in the outline starts a new note in Characters or Places as a
   copy of it, ready to fill in.
-- **The corkboard** (`b`) shows a part as index cards chapter by chapter:
-  POV (each character in its own colour), status, synopsis, words against
-  target. `p` filters to one POV; `s`, `e` and `v` edit the card, changing only
-  that line of the scene's frontmatter. `n` adds a card, `r` renames one, `d`
-  sends one to the Trash, and `<` `>` move a card to try a scene somewhere else.
-  `c` adds a chapter and its first scene without leaving the board.
+- **The corkboard** (`b`) shows a part, or the whole book, as index cards
+  chapter by chapter: what happens, how far along it is, words against target,
+  and whose point of view (each character in their own colour). `p` lights one
+  person's scenes; `s`, `e` and `v` write on the card, changing only that line
+  of the scene's frontmatter. `n` adds a card, `r` renames one, `d` sends one
+  to the Trash, and `<` `>` move a card to try a scene somewhere else. `c` adds
+  a chapter and its first scene without leaving the board. `Ctrl-Z` takes any
+  of it back, one step at a time.
 
 <p align="center"><img src="assets/screenshots/spelling.png" alt="Clicking a misspelt word in Rosé Pine: fixes under the word, and three ways to ignore it" width="100%"></p>
 

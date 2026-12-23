@@ -87,7 +87,7 @@ pub(super) fn draw_progress(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
     if left > 0 && !weeks.is_empty() {
         let first = weeks.len().saturating_sub(left);
         lines.push(Line::default());
-        lines.push(heading("Each week", "", room, t));
+        lines.push(kit::heading("Each week", t));
         lines.extend(week_bars(&weeks[first..], a_day, today, room, t));
     }
     if shape_rows > 0 && lines.len() + shape_rows <= body.height as usize {
@@ -95,18 +95,6 @@ pub(super) fn draw_progress(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
         lines.extend(chapter_columns(app, &shape, room, t));
     }
     f.render_widget(Paragraph::new(lines), body);
-}
-
-fn heading(left: &str, right: &str, room: usize, t: &Theme) -> Line<'static> {
-    let right = truncate(right, room.saturating_sub(width(left) + 2));
-    let gap = room.saturating_sub(width(left) + width(&right));
-    Line::from(vec![
-        Span::styled(left.to_string(), Style::default().fg(t.accent)),
-        Span::styled(
-            format!("{}{right}", " ".repeat(gap)),
-            Style::default().fg(t.dim),
-        ),
-    ])
 }
 
 /// "10,149 of 80,000 words … 12%" and the bar under it.
@@ -121,10 +109,6 @@ fn against_the_goal(app: &App, room: usize, t: &Theme) -> Vec<Line<'static>> {
     };
     let (n, of) = (thousands(total), format!(" of {}", count(goal, "word")));
     let gap = room.saturating_sub(width(&n) + width(&of) + width(&percent));
-    let filled = match (share * room as f64).round() as usize {
-        0 if total > 0 => 1,
-        n => n,
-    };
     vec![
         Line::from(vec![
             Span::styled(n, Style::default().fg(t.text).add_modifier(Modifier::BOLD)),
@@ -134,10 +118,7 @@ fn against_the_goal(app: &App, room: usize, t: &Theme) -> Vec<Line<'static>> {
                 Style::default().fg(t.accent),
             ),
         ]),
-        Line::from(vec![
-            Span::styled("━".repeat(filled), Style::default().fg(t.accent)),
-            Span::styled("─".repeat(room - filled), Style::default().fg(t.border)),
-        ]),
+        Line::from(crate::ui::bar(share, room, t).to_vec()),
     ]
 }
 
@@ -290,7 +271,10 @@ fn chapter_columns(
     let right = longest.map_or(String::new(), |&(_, i, n)| {
         format!("the longest: {}, {}", nodes[i].title, count(n, "word"))
     });
-    let mut out = vec![heading("Each chapter", &right, room, t), Line::default()];
+    let mut out = vec![
+        kit::heading_with("Each chapter", &right, room, t),
+        Line::default(),
+    ];
     let parts = all.windows(2).filter(|w| w[0].0 != w[1].0).count();
     // As wide as they fit: 3 and a gap, 2 and a gap, or 1 beside the next.
     let fits = |w: usize, gap: usize| all.len() * (w + gap) + parts * 2 <= room;

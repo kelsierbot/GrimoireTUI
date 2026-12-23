@@ -194,11 +194,11 @@ pub(super) fn draw_player(f: &mut Frame, app: &App, area: Rect, t: &Theme) {
             } else {
                 0.0
             };
-            let filled = ((frac * barw as f64).round() as usize).min(barw);
+            let [done, left] = crate::ui::bar(frac, barw, t);
             lines.push(Line::from(vec![
                 Span::raw(" "),
-                Span::styled("━".repeat(filled), accent),
-                Span::styled("─".repeat(barw - filled), Style::default().fg(t.border)),
+                done,
+                left,
                 Span::styled(times, dim),
             ]));
             // Repeat, shuffle, volume, like: what r, s, +/- and l change.

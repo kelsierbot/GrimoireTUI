@@ -239,6 +239,18 @@ pub(super) fn heading(words: &str, t: &Theme) -> Line<'static> {
     Line::styled(words.to_string(), Style::default().fg(t.accent))
 }
 
+/// The same with something said about it at the right end of the row.
+pub(super) fn heading_with(left: &str, right: &str, room: usize, t: &Theme) -> Line<'static> {
+    let right = truncate(right, room.saturating_sub(width(left) + 2));
+    let gap = room.saturating_sub(width(left) + width(&right));
+    let mut line = heading(left, t);
+    line.push_span(Span::styled(
+        format!("{}{right}", " ".repeat(gap)),
+        Style::default().fg(t.dim),
+    ));
+    line
+}
+
 /// Rows under headings: a line with a number can be picked, one without is
 /// a heading or the air before it. Short of room, the air goes first, and
 /// then the list scrolls. Gives back where the rows in view came out, for
@@ -523,8 +535,16 @@ impl Form<'_> {
     }
 }
 
-/// "◂ this one ▸": what ← and → change, and so does a click on it.
-pub(super) fn arrows(f: &mut Frame, app: &App, at: Rect, words: &str, t: &Theme) {
+/// "◂ this one ▸": what a pair of keys changes, and so does a click on it.
+/// Gives back how wide it came out.
+pub(super) fn arrows(
+    f: &mut Frame,
+    app: &App,
+    at: Rect,
+    words: &str,
+    [back, on]: [KeyCode; 2],
+    t: &Theme,
+) -> u16 {
     let words = truncate(words, (at.width as usize).saturating_sub(4));
     let arrow = Style::default().fg(t.accent);
     let line = Line::from(vec![
@@ -534,11 +554,9 @@ pub(super) fn arrows(f: &mut Frame, app: &App, at: Rect, words: &str, t: &Theme)
     ]);
     let w = (line.width() as u16).min(at.width);
     f.render_widget(line, at);
-    app.lands(Rect::new(at.x, at.y, w, at.height), press(KeyCode::Right));
-    app.lands(
-        Rect::new(at.x, at.y, w.min(2), at.height),
-        press(KeyCode::Left),
-    );
+    app.lands(Rect::new(at.x, at.y, w, at.height), press(on));
+    app.lands(Rect::new(at.x, at.y, w.min(2), at.height), press(back));
+    w
 }
 
 impl Value<'_> {
