@@ -13,7 +13,9 @@ impl App {
             self.msg = "open a scene to read it aloud".into();
             return;
         }
-        let sentences = voice::sentences(&self.editor.lines);
+        let sentences = voice::sentences(&self.editor.lines, |link| {
+            grimoire_core::codex::link_name(&self.project, link)
+        });
         if sentences.is_empty() {
             self.msg = "there's nothing in this scene to read yet".into();
             return;

@@ -12,6 +12,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
+use grimoire_core::notes::MarkKind;
+use grimoire_core::prose::without_links;
+
 /// One sentence of the scene: where it sits in the editor (a line and a
 /// char range in it), and the words that are said.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,77 +27,115 @@ pub struct Sentence {
 
 /// Words that end in a full stop without ending the sentence.
 const ABBREVIATIONS: &[&str] = &[
-    "mr", "mrs", "ms", "dr", "st", "mt", "jr", "sr", "prof", "vs", "etc", "e.g", "i.e", "no",
+    "mr", "mrs", "ms", "dr", "st", "mt", "jr", "sr", "prof", "vs", "etc", "e.g", "i.e",
 ];
 
 /// The scene's sentences, in order. Notes (`%% … %%`) and Markdown's marks
-/// aren't said, and a sentence with nothing left to say is skipped.
-pub fn sentences(lines: &[String]) -> Vec<Sentence> {
+/// aren't said, a `[[link]]` is said as its words (`name` knows what a link
+/// to a file is called), and a sentence with nothing left to say is skipped.
+pub fn sentences(lines: &[String], name: impl Fn(&str) -> String) -> Vec<Sentence> {
     let mut out = Vec::new();
-    for (line, text) in lines.iter().enumerate() {
+    // Asked for the whole scene at once: a note can go on over the next line.
+    let notes = grimoire_core::notes::line_spans(lines);
+    for (line, (text, spans)) in lines.iter().zip(notes).enumerate() {
         let chars: Vec<char> = text.chars().collect();
-        let mut start = 0;
-        let mut i = 0;
+        let notes: Vec<(usize, usize)> = spans
+            .into_iter()
+            .filter(|(_, _, kind)| *kind == MarkKind::Note)
+            .map(|(a, b, _)| (a, b))
+            .collect();
+        let mut push = |start: usize, end: usize| {
+            let quiet = |i: usize| notes.iter().any(|&(a, b)| (a..b).contains(&i));
+            let raw: String = (start..end)
+                .filter(|&i| !quiet(i))
+                .map(|i| chars[i])
+                .collect();
+            let said = without_links(&raw, &name).replace(['*', '_', '#'], "");
+            let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            if said.chars().any(char::is_alphanumeric) {
+                let first = (start..end).find(|&i| !quiet(i) && !chars[i].is_whitespace());
+                out.push(Sentence {
+                    line,
+                    start: first.unwrap_or(start),
+                    end,
+                    text: said,
+                });
+            }
+        };
+        let (mut start, mut i) = (0, 0);
         while i < chars.len() {
-            let c = chars[i];
-            let mut end = None;
-            if matches!(c, '.' | '!' | '?' | '…') {
-                let mut j = i + 1;
-                while j < chars.len() && matches!(chars[j], '.' | '!' | '?' | '…') {
-                    j += 1;
-                }
-                while j < chars.len()
-                    && matches!(chars[j], '"' | '\'' | '”' | '’' | ')' | ']' | '*' | '_')
-                {
-                    j += 1;
-                }
-                if j == chars.len() || chars[j].is_whitespace() {
-                    let word: String = chars[start..i]
-                        .iter()
-                        .rev()
-                        .take_while(|c| !c.is_whitespace())
-                        .collect::<String>()
-                        .chars()
-                        .rev()
-                        .collect::<String>()
-                        .trim_start_matches(['"', '“', '(', '\''])
-                        .to_lowercase();
-                    if !(c == '.' && ABBREVIATIONS.contains(&word.as_str())) {
-                        end = Some(j);
-                    }
-                }
-                i = j.max(i + 1);
+            // No sentence ends in a note or in a link.
+            if let Some(&(_, b)) = notes.iter().find(|&&(a, b)| (a..b).contains(&i)) {
+                i = b;
+            } else if let Some(end) = link_end(&chars, i) {
+                i = end;
+            } else if let Some(end) = sentence_end(&chars, start, i) {
+                push(start, end);
+                start = end;
+                i = end;
             } else {
                 i += 1;
             }
-            if let Some(e) = end.or((i >= chars.len()).then_some(chars.len())) {
-                push(&mut out, line, &chars, start, e);
-                start = e;
-                while start < chars.len() && chars[start].is_whitespace() {
-                    start += 1;
-                }
-                i = i.max(start);
-            }
         }
+        push(start, chars.len());
     }
     out
 }
 
-fn push(out: &mut Vec<Sentence>, line: usize, chars: &[char], start: usize, end: usize) {
-    let raw: String = chars[start..end].iter().collect();
-    let said = grimoire_core::notes::strip_notes(&raw)
-        .replace(['*', '_', '#'], "")
-        .replace("%%", "");
-    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-    if said.chars().any(char::is_alphanumeric) {
-        let lead = raw.chars().take_while(|c| c.is_whitespace()).count();
-        out.push(Sentence {
-            line,
-            start: start + lead,
-            end,
-            text: said,
-        });
+/// Where the `[[link]]` that begins at `i` ends.
+fn link_end(chars: &[char], i: usize) -> Option<usize> {
+    let inside = chars[i..].strip_prefix(&['[', '['])?;
+    let len = inside.windows(2).position(|w| w == [']', ']'])?;
+    Some(i + 2 + len + 2)
+}
+
+/// Where the sentence from `start` ends, when the sign at `i` ends it: after
+/// all its signs, and the quotes and brackets that close with it.
+fn sentence_end(chars: &[char], start: usize, i: usize) -> Option<usize> {
+    let sign = |c: &char| matches!(c, '.' | '!' | '?' | '…' | '।' | '؟' | '۔');
+    // Pages in Chinese and Japanese have no spaces to wait for.
+    let wide = |c: &char| matches!(c, '。' | '！' | '？' | '．' | '｡');
+    let closing = |c: &char| {
+        matches!(
+            c,
+            '"' | '\'' | '”' | '’' | '“' | '‘' | '»' | '«' | '›' | '‹' | ')' | ']' | '*' | '_'
+        ) || matches!(c, '」' | '』' | '）' | '》' | '〉' | '】')
+    };
+    let c = chars[i];
+    if !sign(&c) && !wide(&c) {
+        return None;
     }
+    let run = |from: usize, of: &dyn Fn(&char) -> bool| {
+        from + chars[from..].iter().take_while(|c| of(c)).count()
+    };
+    let signs = run(i, &|c| sign(c) || wide(c));
+    let end = run(signs, &closing);
+    if end < chars.len() && !chars[end].is_whitespace() && !chars[i..signs].iter().any(wide) {
+        return None;
+    }
+    // French has a space before the mark that closes: « Oui. »
+    let gap = run(end, &|c| c.is_whitespace());
+    if gap > end && matches!(chars.get(gap), Some('»' | '›')) {
+        return Some(gap + 1);
+    }
+    if c != '.' {
+        return Some(end);
+    }
+    let from = chars[start..i]
+        .iter()
+        .rposition(|c| c.is_whitespace())
+        .map_or(start, |at| start + at + 1);
+    let word: String = chars[from..i].iter().collect();
+    let word = word.trim_start_matches(['"', '“', '„', '«', '(', '\'', '‘', '*', '_']);
+    let small = word.to_lowercase();
+    // `No. 7` is a number, and `No. Never.` is an answer.
+    let number = small == "no" && chars.get(gap).is_some_and(char::is_ascii_digit);
+    // The initials of J. R. Finch, but not the end of `It was I.`
+    let initials = word != "I"
+        && word
+            .split('.')
+            .all(|w| w.chars().count() == 1 && w.chars().all(char::is_uppercase));
+    (!number && !initials && !ABBREVIATIONS.contains(&small.as_str())).then_some(end)
 }
 
 /// A voice to read with.
@@ -422,13 +463,34 @@ fn one_at_a_time(
         Ok(child)
     };
     // Speech Dispatcher keeps talking after its client is gone.
+    let hushed = || {
+        if *engine == Engine::SpeechDispatcher {
+            let _ = Command::new("spd-say")
+                .arg("-C")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    };
+    each_in_turn(texts, from, cmds, events, spawn, hushed)
+}
+
+/// Say `texts` from the one at `from`, each with a program that `spawn`
+/// starts. `hushed` is called when one was stopped in the middle.
+fn each_in_turn(
+    texts: &[String],
+    from: usize,
+    cmds: &Receiver<Cmd>,
+    events: &Sender<Event>,
+    spawn: impl Fn(&str) -> Result<Child, String>,
+    hushed: impl Fn(),
+) -> Result<(), String> {
     let hush = |child: &mut Option<Child>| {
         if let Some(mut c) = child.take() {
             let _ = c.kill();
             let _ = c.wait();
-            if *engine == Engine::SpeechDispatcher {
-                let _ = Command::new("spd-say").arg("-C").status();
-            }
+            hushed();
         }
     };
     let (mut i, mut paused, mut child): (usize, bool, Option<Child>) = (from, false, None);
@@ -463,8 +525,13 @@ fn one_at_a_time(
             child = Some(spawn(&texts[i])?);
         }
         if let Some(c) = &mut child
-            && c.try_wait().ok().flatten().is_some()
+            && let Some(end) = c.try_wait().ok().flatten()
         {
+            // Said nothing: the next one would say nothing too, and the marks
+            // would race to the end of the scene.
+            if !end.success() {
+                return Err(format!("the voice stopped ({end})"));
+            }
             child = None;
             i += 1;
         }
@@ -487,8 +554,11 @@ fn windows(
         "Add-Type -AssemblyName System.Speech; \
         $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = {rate}; {LOOP}"
     );
+    // Read as UTF-8: the console's own way of reading is an old code page,
+    // where every curly apostrophe is three other signs.
     const LOOP: &str = "\
-        while ($null -ne ($l = [Console]::In.ReadLine())) { $s.Speak($l); [Console]::Out.WriteLine('done'); [Console]::Out.Flush() }";
+        $page = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8); \
+        while ($null -ne ($l = $page.ReadLine())) { $s.Speak($l); [Console]::Out.WriteLine('done'); [Console]::Out.Flush() }";
     struct Voice {
         child: Child,
         input: ChildStdin,
@@ -602,6 +672,23 @@ fn closed_voice_pipe_reports_the_process_exit() {
     );
 }
 
+#[cfg(all(test, unix))]
+#[test]
+fn a_voice_that_fails_says_so_and_does_not_race_through_the_scene() {
+    let texts: Vec<String> = ["One.", "Two.", "Three."].map(String::from).to_vec();
+    let (_tx, cmds) = mpsc::channel();
+    let (events, rx) = mpsc::channel();
+    let broken = |_: &str| {
+        Command::new("sh")
+            .args(["-c", "exit 3"])
+            .spawn()
+            .map_err(|e| e.to_string())
+    };
+    let end = each_in_turn(&texts, 0, &cmds, &events, broken, || {});
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), [Event::Reading(0)]);
+    assert!(end.unwrap_err().contains("exit status: 3"));
+}
+
 /// A window that was closed, or a crash, mid-sentence leaves that reading's
 /// audio behind. Anything of ours over half a day old goes.
 #[cfg(feature = "audio")]
@@ -626,6 +713,17 @@ fn sweep_stale_voice_dirs() {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
+}
+
+/// A new folder that only this person can look into: the scene, read aloud,
+/// is in it for a while.
+#[cfg(feature = "audio")]
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    #[allow(unused_mut, reason = "changed on Unix only")]
+    let mut make = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    make.create(dir)
 }
 
 /// Piper, kept running with the voice loaded, writes each line it's given
@@ -655,7 +753,7 @@ fn piper(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos())
     ));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make room for the voice ({e})"))?;
+    private_dir(&dir).map_err(|e| format!("couldn't make room for the voice ({e})"))?;
     let mut child = match Command::new(program)
         .arg("-m")
         .arg(model)
@@ -784,7 +882,11 @@ mod tests {
 
     fn said(lines: &[&str]) -> Vec<String> {
         let lines: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
-        sentences(&lines).into_iter().map(|s| s.text).collect()
+        let name = |file: &str| file.replace("characters/01-old-tom", "Old Tom");
+        sentences(&lines, name)
+            .into_iter()
+            .map(|s| s.text)
+            .collect()
     }
 
     #[test]
@@ -808,9 +910,13 @@ mod tests {
     #[test]
     fn a_sentence_knows_where_it_is_on_the_page() {
         let lines = vec!["One. Two three.".to_string()];
-        let s = sentences(&lines);
+        let s = sentences(&lines, str::to_string);
         assert_eq!((s[1].line, s[1].start, s[1].end), (0, 5, 15));
         assert_eq!(&lines[0][5..15], "Two three.");
+        let lines = vec!["One. %% Why? %%  Two. ".to_string()];
+        let s = sentences(&lines, str::to_string);
+        assert_eq!(s.len(), 2);
+        assert_eq!(&lines[0][s[1].start..s[1].end], "Two.");
     }
 
     #[test]
@@ -818,6 +924,56 @@ mod tests {
         assert_eq!(
             said(&["%% fix this later %%", "Then she left."]),
             ["Then she left."]
+        );
+    }
+
+    #[test]
+    fn the_end_of_a_note_is_not_read_aloud() {
+        assert_eq!(
+            said(&["He sat. %% Check this. Was it nine? %% She left."]),
+            ["He sat.", "She left."]
+        );
+        assert_eq!(
+            said(&["One. %% A note", "over two lines. Yes. %% Two.", "Three."]),
+            ["One.", "Two.", "Three."]
+        );
+    }
+
+    #[test]
+    fn a_link_is_read_as_its_words() {
+        assert_eq!(
+            said(&[
+                "Then [[Mara]] saw [[characters/02-finch|Vess]]. [[St. Anne. The wall|It]] fell.",
+                "He met [[characters/01-old-tom]] there."
+            ]),
+            ["Then Mara saw Vess.", "It fell.", "He met Old Tom there."]
+        );
+    }
+
+    #[test]
+    fn a_page_without_spaces_is_not_one_sentence() {
+        assert_eq!(
+            said(&["雨が止んだ。「早いね。」と声がした。本当に？"]),
+            ["雨が止んだ。", "「早いね。」", "と声がした。", "本当に？"]
+        );
+        assert_eq!(said(&["वह गया। वह आया।"]), ["वह गया।", "वह आया।"]);
+        assert_eq!(said(&["„Ja.“ Sie ging."]), ["„Ja.“", "Sie ging."]);
+        assert_eq!(
+            said(&["« Oui. » Elle sortit."]),
+            ["« Oui. »", "Elle sortit."]
+        );
+    }
+
+    #[test]
+    fn a_full_stop_is_not_always_an_end() {
+        assert_eq!(
+            said(&["Was it J. R. Finch, of No. 7? \"No. It was I.\" E.L. Marsh left."]),
+            [
+                "Was it J. R. Finch, of No. 7?",
+                "\"No.",
+                "It was I.\"",
+                "E.L. Marsh left."
+            ]
         );
     }
 
