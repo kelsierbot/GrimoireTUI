@@ -4,7 +4,8 @@
 //! move is a set of renames. It's worked out from the order the writer will
 //! see, and every name that already says the right thing stays as it is.
 
-use crate::project::{Area, apply_moves, rewrite_links, with_copies};
+use crate::manuscript::{Section, section_of};
+use crate::project::{Area, Kind, Project, apply_moves, rewrite_links, with_copies};
 use crate::walk::Trail;
 use crate::{names, sync, titles};
 use anyhow::{Context, Result, bail};
@@ -18,9 +19,22 @@ use std::path::{Path, PathBuf};
 /// item's own rename comes first, so taking the move back can show it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Moved {
+    /// Renames that came before the others: the folder it was in got another
+    /// number to make room for it. Mostly there are none.
+    pub room: Vec<(PathBuf, PathBuf)>,
     pub renames: Vec<(PathBuf, PathBuf)>,
     pub target: PathBuf,
     pub links: usize,
+}
+
+impl Moved {
+    /// The renames as they were done, one group after the other. None at all
+    /// when it was there already.
+    pub fn batches(&self) -> Vec<Vec<(PathBuf, PathBuf)>> {
+        let all = [&self.room, &self.renames];
+        let done = all.into_iter().filter(|b| !b.is_empty());
+        done.cloned().collect()
+    }
 }
 
 /// What the tree orders in a folder: subfolders and `.md` files, nothing
@@ -141,17 +155,8 @@ pub(crate) fn increment_number(number: usize) -> Result<usize> {
 /// start going down. Only files whose number has to change are renamed, and
 /// `[[links]]` to anything renamed are rewritten across the book.
 pub fn move_item(root: &Path, path: &Path, up: bool) -> Result<Moved> {
+    let section = section_that_holds(root, path)?;
     let parent = path.parent().context("that has no folder")?;
-    let section = Area::ALL
-        .iter()
-        .map(|a| a.path(root))
-        .find(|top| parent.starts_with(top));
-    if path.starts_with(root.join(".grimoire")) || Area::ALL.iter().any(|a| a.path(root) == path) {
-        bail!("that can't be moved");
-    }
-    if sync::copy_of_path(path).is_some() {
-        bail!("a conflict copy goes with its scene");
-    }
     let here = tree_entries(parent);
     let at = here
         .iter()
@@ -164,7 +169,10 @@ pub fn move_item(root: &Path, path: &Path, up: bool) -> Result<Moved> {
     if let Some(beside) = beside {
         return place(root, path, name_of(path), parent, beside);
     }
-    let homes = section.map_or_else(Vec::new, |top| homes(&top, parent, path.is_dir()));
+    let story = section == Some(Area::Manuscript);
+    let homes = section.map_or_else(Vec::new, |a| {
+        homes(&a.path(root), parent, path.is_dir(), story)
+    });
     let mine = homes.iter().position(|h| h == parent);
     let next = mine.and_then(|i| match up {
         true => homes[..i].last(),
@@ -178,6 +186,164 @@ pub fn move_item(root: &Path, path: &Path, up: bool) -> Result<Moved> {
     }
 }
 
+/// The section `path` is in, if it's something that has a place in the book.
+fn section_that_holds(root: &Path, path: &Path) -> Result<Option<Area>> {
+    if path.starts_with(root.join(".grimoire")) || Area::ALL.iter().any(|a| a.path(root) == path) {
+        bail!("that can't be moved");
+    }
+    if sync::copy_of_path(path).is_some() {
+        bail!("{COPY_STAYS}");
+    }
+    Ok(Area::ALL
+        .into_iter()
+        .find(|a| path.starts_with(a.path(root))))
+}
+
+const COPY_STAYS: &str = "a conflict copy goes with its scene";
+
+/// Where something goes when it's dropped on a row of the outline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Spot {
+    /// Before everything else in this folder.
+    First(PathBuf),
+    Before(PathBuf),
+    After(PathBuf),
+}
+
+/// Where `it` goes when it's dropped on the row `onto`, by what the outline
+/// shows. On a folder it can be in, it becomes the first thing there; on
+/// anything else it takes that row's place. `None` when it's dropped on
+/// itself, and the error says why it can't go there.
+///
+/// In the story a scene goes into a chapter, so on a part it goes into the
+/// part's first one. A chapter goes into a part or beside another chapter,
+/// and a part goes beside a part.
+pub fn spot_for(p: &Project, it: usize, onto: usize) -> Result<Option<Spot>, String> {
+    let (node, row) = (&p.nodes[it], &p.nodes[onto]);
+    if p.in_trash(it) {
+        return Err("things in the trash stay where they are".into());
+    }
+    if node.copy_of.is_some() {
+        return Err(COPY_STAYS.into());
+    }
+    let parents = p.parents();
+    let itself = std::iter::successors(Some(onto), |&i| parents[i]).any(|i| i == it);
+    if itself || parents[it].is_none() {
+        return Ok(None);
+    }
+    if row.area != node.area {
+        let home = p.roots.iter().find(|&&r| p.nodes[r].area == node.area);
+        let home = home.map_or("its own section", |&r| &p.nodes[r].title);
+        return Err(format!("{} stays in {home}", node.title));
+    }
+    // A conflict copy has no place of its own: its row is its scene's.
+    let (mut at, mut after) = (onto, it < onto);
+    if let Some(copy) = &row.copy_of
+        && let Some(scene) = original(p, parents[onto], &copy.original)
+    {
+        if scene == it {
+            return Ok(None);
+        }
+        (at, after) = (scene, true);
+    }
+    let beside = |at: usize, after: bool| {
+        let path = p.nodes[at].path.clone();
+        match after {
+            true => Spot::After(path),
+            false => Spot::Before(path),
+        }
+    };
+    if node.kind == Kind::Scene {
+        if row.kind == Kind::Scene {
+            return Ok(Some(beside(at, after)));
+        }
+        let home = match node.in_manuscript {
+            true => first_chapter(p, onto)
+                .ok_or_else(|| format!("there's no chapter in {} yet", row.title))?,
+            false => onto,
+        };
+        return Ok(Some(Spot::First(p.nodes[home].path.clone())));
+    }
+    let chapter = node.in_manuscript && section_of(p, it) == Section::Chapter;
+    let holds = |i: usize| {
+        let n = &p.nodes[i];
+        match n.kind {
+            Kind::Scene => false,
+            Kind::Category => true,
+            Kind::Container if n.in_manuscript => {
+                section_of(p, i) == Section::Part && (chapter || n.depth < node.depth)
+            }
+            Kind::Container => n.depth < node.depth,
+        }
+    };
+    loop {
+        if holds(at) {
+            return Ok(Some(Spot::First(p.nodes[at].path.clone())));
+        }
+        let Some(up) = parents[at] else {
+            return Ok(None);
+        };
+        if holds(up) {
+            return Ok(Some(beside(at, after)));
+        }
+        (at, after) = (up, it < up);
+    }
+}
+
+/// The scene called `stem` in the folder `dir`, a conflict copy's original.
+fn original(p: &Project, dir: Option<usize>, stem: &str) -> Option<usize> {
+    p.nodes[dir?].children.iter().copied().find(|&i| {
+        let n = &p.nodes[i];
+        n.copy_of.is_none() && n.path.file_stem().is_some_and(|s| *s == *stem)
+    })
+}
+
+/// The first folder at `from` or inside it where a scene can be: the one the
+/// first scene is in, or a chapter with nothing in it yet.
+fn first_chapter(p: &Project, from: usize) -> Option<usize> {
+    let children = &p.nodes[from].children;
+    if children.is_empty() {
+        return (section_of(p, from) == Section::Chapter).then_some(from);
+    }
+    children.iter().find_map(|&c| match p.nodes[c].kind {
+        Kind::Scene => Some(from),
+        _ => first_chapter(p, c),
+    })
+}
+
+/// Put a scene or a folder in the place [`spot_for`] gave, however far away
+/// that is, in one step. No renames when it's there already.
+pub fn move_to(root: &Path, path: &Path, spot: &Spot) -> Result<Moved> {
+    let section = section_that_holds(root, path)?;
+    let dir = match spot {
+        Spot::First(dir) => dir,
+        Spot::Before(other) | Spot::After(other) => other.parent().context("that has no folder")?,
+    };
+    if dir.starts_with(path) || !section.is_some_and(|a| dir.starts_with(a.path(root))) {
+        bail!("it can't go there");
+    }
+    let here = tree_entries(dir);
+    let place_of = |other: &Path| {
+        let mut others = here.iter().filter(|p| *p != path);
+        let at = others.position(|p| p == other);
+        at.context("the outline changed in the meantime, so try again")
+    };
+    let at = match spot {
+        Spot::First(_) => 0,
+        Spot::Before(other) => place_of(other)?,
+        Spot::After(other) => place_of(other)? + 1,
+    };
+    if here.iter().position(|p| p == path) == Some(at) {
+        return Ok(Moved {
+            room: Vec::new(),
+            renames: Vec::new(),
+            target: path.to_path_buf(),
+            links: 0,
+        });
+    }
+    place(root, path, name_of(path), dir, at)
+}
+
 /// Where something in `parent` can go when it leaves at the top or the bottom:
 /// every folder of the section that could hold it, `parent` too, in the order
 /// the book reads.
@@ -186,11 +352,12 @@ pub fn move_item(root: &Path, path: &Path, up: bool) -> Result<Moved> {
 /// and also the ones outside the parts, like a Prologue. A part with nothing
 /// in it yet is passed by. A chapter, or a scene that stands beside chapters,
 /// stays on its own level and goes from part to part.
-fn homes(top: &Path, parent: &Path, folder: bool) -> Vec<PathBuf> {
+fn homes(top: &Path, parent: &Path, folder: bool, story: bool) -> Vec<PathBuf> {
     let mut homes = Homes {
         level: depth(parent),
         parent,
         folder,
+        story,
         in_chapter: !folder && !tree_entries(parent).iter().any(|p| p.is_dir()),
         found: Vec::new(),
     };
@@ -204,6 +371,8 @@ struct Homes<'a> {
     level: usize,
     /// It's a folder that moves, and not a scene.
     folder: bool,
+    /// It's in the story, where a folder is a part or a chapter.
+    story: bool,
     /// It's a scene, and `parent` is a chapter.
     in_chapter: bool,
     found: Vec<PathBuf>,
@@ -219,7 +388,10 @@ impl Homes<'_> {
         let fits = if self.in_chapter {
             folders.is_empty() && (below || !entries.is_empty() || says_chapter(dir))
         } else if below {
-            !(self.folder && folders.is_empty() && says_chapter(dir))
+            // A chapter doesn't go into another one: that would make a part
+            // of it.
+            let chapter = folders.is_empty() && (!entries.is_empty() || says_chapter(dir));
+            !(self.folder && self.story && chapter)
         } else {
             !self.folder && folders.is_empty() && !entries.is_empty()
         };
@@ -315,9 +487,30 @@ fn place(root: &Path, path: &Path, name: String, dir: &Path, at: usize) -> Resul
         target = renames[i].1.clone();
         renames[..=i].rotate_right(1);
     }
-    apply_moves(root, &renames, false)?;
-    let links = rewrite_links(root, &renames);
+    // It can come out of a folder that gets another number to make room for
+    // it. Then that's done first, and it moves from where it is by then.
+    let around = |(from, _): &&(PathBuf, PathBuf)| from != path && path.starts_with(from);
+    let around = renames.iter().find(around).cloned();
+    let mut room = Vec::new();
+    if let Some((was, _)) = &around {
+        let inside = |p: &Path| p != was && p.starts_with(was);
+        (renames, room) = renames.into_iter().partition(|(from, _)| inside(from));
+    }
+    let all = [&renames[..], &room[..]].concat();
+    if let Some((was, is)) = &around {
+        for (from, _) in &mut renames {
+            *from = is.join(from.strip_prefix(was)?);
+        }
+        apply_moves(root, &room, false)?;
+    }
+    if let Err(e) = apply_moves(root, &renames, false) {
+        let back: Vec<_> = room.into_iter().map(|(from, to)| (to, from)).collect();
+        apply_moves(root, &back, false)?;
+        return Err(e);
+    }
+    let links = rewrite_links(root, &all);
     Ok(Moved {
+        room,
         renames,
         target,
         links,
@@ -631,6 +824,268 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// The node with this file or folder name. In the trash there's a date in
+    /// front of it.
+    fn node(p: &Project, name: &str) -> usize {
+        let is = |path: &Path| path.to_string_lossy().ends_with(name);
+        let at = p.nodes.iter().position(|n| is(&n.path));
+        at.unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    /// Drop the one on the other.
+    fn dropped(root: &Path, it: &str, onto: &str) -> Result<Moved, String> {
+        let p = Project::load(root).unwrap();
+        let (it, onto) = (node(&p, it), node(&p, onto));
+        let spot = spot_for(&p, it, onto)?.ok_or("nothing to do")?;
+        move_to(root, &p.nodes[it].path, &spot).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_chapter_that_leaves_its_part_passes_a_chapter_by() {
+        let files = [
+            "01-Part One/02-Bo/01-x.md",
+            "02-The Storm/01-y.md",
+            "03-Part Two/01-Cy/01-z.md",
+        ];
+        let root = book("pass", &files);
+        moved(&root, "01-Part One/02-Bo", false).unwrap();
+        assert_eq!(shown(&root, "02-The Storm"), ["01-y.md"]);
+        assert_eq!(shown(&root, "03-Part Two"), ["01-Bo", "02-Cy"]);
+        moved(&root, "03-Part Two/01-Bo", true).unwrap();
+        assert_eq!(shown(&root, "02-The Storm"), ["01-y.md"]);
+        assert_eq!(shown(&root, "01-Part One"), ["01-Bo"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The names in the order of the outline, without their numbers:
+    /// "Prologue(p) One(a b)".
+    fn names_in(dir: &Path) -> String {
+        let name = |path: &PathBuf| {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let name = titles::order_number(&name).map_or(&name[..], |(_, _, rest)| rest);
+            match path.is_dir() {
+                true => format!("{name}({})", names_in(path)),
+                false => name.to_string(),
+            }
+        };
+        let all: Vec<String> = tree_entries(dir).iter().map(name).collect();
+        all.join(" ")
+    }
+
+    #[test]
+    fn a_drop_puts_it_where_the_outline_says() {
+        let files = [
+            "01-Prologue/01-p.md",
+            "02-Part-One/01-One/01-a.md",
+            "02-Part-One/01-One/02-b.md",
+            "02-Part-One/02-Two/01-c.md",
+            "02-Part-One/02-Two/02-d.md",
+            "02-Part-One/02-Two/02-d (Ada's conflicted copy 2026-12-01).md",
+            "03-Part-Two/01-Three/01-e.md",
+            "03-Part-Two/02-Chapter-Four/",
+            "04-Part-Three/",
+        ];
+        let (one, two) = (
+            "Part-One(One(a b) Two(c d))",
+            "Part-Two(Three(e) Chapter-Four())",
+        );
+        for (it, onto, want) in [
+            // A scene on a scene takes its place.
+            (
+                "01-a.md",
+                "02-d.md",
+                "Prologue(p) Part-One(One(b) Two(c d a)) 2 Part-Three()",
+            ),
+            (
+                "01-e.md",
+                "01-c.md",
+                "Prologue(p) Part-One(One(a b) Two(e c d)) Part-Two(Three() Chapter-Four()) Part-Three()",
+            ),
+            (
+                "02-b.md",
+                "01-a.md",
+                "Prologue(p) Part-One(One(b a) Two(c d)) 2 Part-Three()",
+            ),
+            // A version of a scene is no place of its own.
+            (
+                "01-a.md",
+                "02-d (Ada's conflicted copy 2026-12-01).md",
+                "Prologue(p) Part-One(One(b) Two(c d a)) 2 Part-Three()",
+            ),
+            (
+                "01-e.md",
+                "02-d (Ada's conflicted copy 2026-12-01).md",
+                "Prologue(p) Part-One(One(a b) Two(c d e)) Part-Two(Three() Chapter-Four()) Part-Three()",
+            ),
+            // On a chapter it's the first scene there, from above and below.
+            (
+                "01-a.md",
+                "02-Two",
+                "Prologue(p) Part-One(One(b) Two(a c d)) 2 Part-Three()",
+            ),
+            (
+                "01-e.md",
+                "02-Two",
+                "Prologue(p) Part-One(One(a b) Two(e c d)) Part-Two(Three() Chapter-Four()) Part-Three()",
+            ),
+            (
+                "02-d.md",
+                "02-Two",
+                "Prologue(p) Part-One(One(a b) Two(d c)) 2 Part-Three()",
+            ),
+            (
+                "01-a.md",
+                "02-Chapter-Four",
+                "Prologue(p) Part-One(One(b) Two(c d)) Part-Two(Three(e) Chapter-Four(a)) Part-Three()",
+            ),
+            // On a part, or on the whole manuscript, the first in there.
+            (
+                "01-a.md",
+                "03-Part-Two",
+                "Prologue(p) Part-One(One(b) Two(c d)) Part-Two(Three(a e) Chapter-Four()) Part-Three()",
+            ),
+            (
+                "01-e.md",
+                "manuscript",
+                "Prologue(e p) 1 Part-Two(Three() Chapter-Four()) Part-Three()",
+            ),
+            // A chapter goes beside a chapter, and into a part.
+            (
+                "01-One",
+                "02-Two",
+                "Prologue(p) Part-One(Two(c d) One(a b)) 2 Part-Three()",
+            ),
+            (
+                "01-Three",
+                "02-d.md",
+                "Prologue(p) Part-One(One(a b) Three(e) Two(c d)) Part-Two(Chapter-Four()) Part-Three()",
+            ),
+            (
+                "01-One",
+                "04-Part-Three",
+                "Prologue(p) Part-One(Two(c d)) 2 Part-Three(One(a b))",
+            ),
+            (
+                "02-Two",
+                "02-Part-One",
+                "Prologue(p) Part-One(Two(c d) One(a b)) 2 Part-Three()",
+            ),
+            // Out of its part, which gets another number to make room.
+            (
+                "02-Two",
+                "01-Prologue",
+                "Two(c d) Prologue(p) Part-One(One(a b)) 2 Part-Three()",
+            ),
+            (
+                "01-One",
+                "manuscript",
+                "One(a b) Prologue(p) Part-One(Two(c d)) 2 Part-Three()",
+            ),
+            (
+                "01-Prologue",
+                "01-a.md",
+                "Part-One(One(a b) Prologue(p) Two(c d)) 2 Part-Three()",
+            ),
+            // A part goes beside a part, wherever in there it's dropped.
+            ("03-Part-Two", "01-a.md", "Prologue(p) 2 1 Part-Three()"),
+            ("02-Part-One", "01-Three", "Prologue(p) 2 1 Part-Three()"),
+            (
+                "04-Part-Three",
+                "01-Prologue",
+                "Part-Three() Prologue(p) 1 2",
+            ),
+        ] {
+            let root = book("drop", &files);
+            let done = dropped(&root, it, onto).unwrap_or_else(|e| panic!("{it} on {onto}: {e}"));
+            let ms = root.join("manuscript");
+            let want: Vec<&str> = want
+                .split(' ')
+                .map(|w| match w {
+                    "1" => one,
+                    "2" => two,
+                    w => w,
+                })
+                .collect();
+            assert_eq!(names_in(&ms), want.join(" "), "{it} on {onto}");
+            let mut all = Vec::new();
+            movable(&ms, &mut all);
+            let scene = all.iter().find(|p| p.to_string_lossy().ends_with("-d.md"));
+            assert_eq!(
+                sync::copies_of(scene.unwrap()).len(),
+                1,
+                "{it} on {onto}: its copy"
+            );
+            take_back(&root, &done);
+            assert_eq!(
+                names_in(&ms),
+                format!("Prologue(p) {one} {two} Part-Three()")
+            );
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_drop_that_cant_be_says_why_and_changes_nothing() {
+        let files = [
+            "01-Part-One/01-One/01-a.md",
+            "01-Part-One/01-One/01-a (Ada's conflicted copy 2026-12-01).md",
+            "02-Part-Two/",
+            "../characters/01-Family/01-Ada.md",
+            "../characters/02-Bo.md",
+        ];
+        let root = book("cant", &files);
+        trash(&root, &root.join("characters/02-Bo.md")).unwrap();
+        fs::write(root.join("characters/02-Cy.md"), "Cy.").unwrap();
+        let before = all_of(&root);
+        for (it, onto, why) in [
+            (
+                "01-a.md",
+                "02-Part-Two",
+                "there's no chapter in Part Two yet",
+            ),
+            ("01-a.md", "02-Cy.md", "A stays in Manuscript"),
+            ("02-Cy.md", "01-One", "Cy stays in Characters"),
+            (
+                "02-Bo.md",
+                "01-One",
+                "things in the trash stay where they are",
+            ),
+            (
+                "01-a (Ada's conflicted copy 2026-12-01).md",
+                "02-Part-Two",
+                COPY_STAYS,
+            ),
+            ("01-One", "01-a.md", "nothing to do"),
+            (
+                "01-a.md",
+                "01-a (Ada's conflicted copy 2026-12-01).md",
+                "nothing to do",
+            ),
+            ("manuscript", "characters", "nothing to do"),
+        ] {
+            assert_eq!(
+                dropped(&root, it, onto),
+                Err(why.to_string()),
+                "{it} on {onto}"
+            );
+        }
+        // It's the first one there already.
+        assert!(
+            dropped(&root, "01-a.md", "01-One")
+                .unwrap()
+                .batches()
+                .is_empty()
+        );
+        assert_eq!(all_of(&root), before);
+        // Notes go into a folder, and out of it.
+        let characters = root.join("characters");
+        dropped(&root, "02-Cy.md", "01-Family").unwrap();
+        assert_eq!(names_in(&characters), "Family(Cy Ada)");
+        dropped(&root, "02-Ada.md", "characters").unwrap();
+        assert_eq!(names_in(&characters), "Ada Family(Cy)");
+        fs::remove_dir_all(root).unwrap();
+    }
+
     /// The outline as the writer sees it: each thing by the mark it carries,
     /// so it's known again under any name, and what's inside it.
     #[derive(Debug, Clone, PartialEq)]
@@ -845,6 +1300,161 @@ mod tests {
         Ok(())
     }
 
+    /// The folders `mark` is in, the outermost first.
+    fn above(things: &[Thing], mark: &str) -> Option<Vec<String>> {
+        things.iter().find_map(|t| {
+            if t.mark == mark {
+                return Some(Vec::new());
+            }
+            let mut way = above(&t.inside, mark)?;
+            way.insert(0, t.mark.clone());
+            Some(way)
+        })
+    }
+
+    /// A chapter stays a chapter: `mark`, a folder, didn't go into one.
+    fn check_chapters(before: &[Thing], after: &[Thing], mark: &str) -> Result<(), String> {
+        let (things, now) = around(after, mark).unwrap();
+        let scenes = things.iter().any(|t| !t.folder);
+        let folders = things.iter().filter(|t| t.folder).count();
+        let was = above(before, mark).unwrap();
+        match things[now].folder && scenes && folders == 1 && above(after, mark).unwrap() != was {
+            true => Err("a chapter became a part".into()),
+            false => Ok(()),
+        }
+    }
+
+    /// `mark` was dropped on the row of `onto`, or on the section itself, and
+    /// it's where the help says. `down` when it came from above that row.
+    fn check_drop(
+        before: &[Thing],
+        after: &[Thing],
+        mark: &str,
+        onto: Option<&str>,
+        down: bool,
+    ) -> Result<(), String> {
+        let (mut rest, mut now) = (before.to_vec(), after.to_vec());
+        let it = take(&mut rest, mark).unwrap();
+        if take(&mut now, mark).as_ref() != Some(&it) || rest != now {
+            return Err("something else changed".into());
+        }
+        let (things, now) = around(after, mark).unwrap();
+        let beside = |other: &str, down: bool| {
+            let at = if down {
+                now.checked_sub(1)
+            } else {
+                Some(now + 1)
+            };
+            at.and_then(|i| things.get(i))
+                .is_some_and(|t| t.mark == other)
+        };
+        let folder_of = |mark: &str| around(after, mark).is_some_and(|(t, i)| t[i].folder);
+        let way = above(after, mark).unwrap();
+        let right = match onto {
+            Some(onto) if !it.folder && !folder_of(onto) => beside(onto, down),
+            _ if !it.folder => {
+                let mut scenes = Vec::new();
+                match onto.and_then(|onto| around(after, onto)) {
+                    Some((t, i)) => reading(&t[i].inside, &mut scenes),
+                    None => reading(after, &mut scenes),
+                }
+                now == 0 && scenes.first().is_some_and(|(m, _)| m == mark)
+            }
+            None => now == 0 && way.is_empty(),
+            Some(onto) => {
+                let mut near = above(after, onto).unwrap();
+                near.push(onto.to_string());
+                (now == 0 && way == near)
+                    || near
+                        .iter()
+                        .any(|m| m != mark && (beside(m, true) || beside(m, false)))
+            }
+        };
+        match right {
+            true => check_chapters(before, after, mark),
+            false => Err(format!("dropped on {onto:?}, it's in {way:?} at {now}")),
+        }
+    }
+
+    /// As undo does it: the last group of renames first.
+    fn take_back(root: &Path, done: &Moved) {
+        for batch in done.batches().iter().rev() {
+            let back: Vec<_> = batch.iter().map(|(a, b)| (b.clone(), a.clone())).collect();
+            apply_moves(root, &back, true).unwrap();
+        }
+    }
+
+    /// Drop anything on any row, and take it back.
+    fn drop_somewhere(d: &mut Dice, root: &Path, at: &str) {
+        let p = Project::load(root).unwrap();
+        let rows: Vec<usize> = p.visible();
+        let rows: Vec<usize> = rows
+            .into_iter()
+            .filter(|&i| p.nodes[i].in_manuscript)
+            .collect();
+        let (it, onto) = (*d.pick(&rows), *d.pick(&rows));
+        let path = p.nodes[it].path.clone();
+        let at = format!(
+            "{at}: {} on {}",
+            path.display(),
+            p.nodes[onto].path.display()
+        );
+        let ms = root.join("manuscript");
+        let (before, shown, copies) = (all_of(root), outline(&ms), versions(root));
+        let spot = match spot_for(&p, it, onto) {
+            Ok(Some(spot)) => spot,
+            Ok(None) => return,
+            Err(why) => {
+                let copy = p.nodes[it].copy_of.is_some();
+                assert!(
+                    copy || why.starts_with("there's no chapter in "),
+                    "{at}: {why}"
+                );
+                return;
+            }
+        };
+        let row = &p.nodes[onto];
+        let scene = match &row.copy_of {
+            Some(c) => row.path.with_file_name(format!("{}.md", c.original)),
+            None => row.path.clone(),
+        };
+        let mark = mark_of(&path);
+        let target = (row.kind != Kind::Category).then(|| mark_of(&scene));
+        let place = |i: usize| rows.iter().position(|&r| r == i);
+        let down = row.copy_of.is_some() || place(it) < place(onto);
+        let done = move_to(root, &path, &spot).unwrap_or_else(|e| panic!("{at}: {spot:?}: {e:#}"));
+        let after = outline(&ms);
+        if let Err(e) = check_drop(&shown, &after, &mark, target.as_deref(), down) {
+            panic!(
+                "{at}: {spot:?}: {e}\n{:#?}\n{:#?}",
+                before.keys(),
+                done.renames
+            );
+        }
+        let first = done.renames.first().map(|(_, to)| to == &done.target);
+        assert!(
+            first != Some(false) || done.target == path,
+            "{at}: the first"
+        );
+        let moved = !done.batches().is_empty();
+        assert!(moved || after == shown, "{at}: {:?}", done.renames);
+        assert_eq!(
+            titles::of(&done.target),
+            p.nodes[it].title,
+            "{at}: the title"
+        );
+        assert_eq!(
+            words_of(&all_of(root)),
+            words_of(&before),
+            "{at}: the words"
+        );
+        assert_eq!(versions(root), copies, "{at}: the versions");
+        if d.often(30) {
+            take_back(root, &done);
+            assert_eq!(all_of(root), before, "{at}: taken back");
+        }
+    }
+
     #[test]
     fn any_move_is_one_place_and_can_be_taken_back() {
         let books = if cfg!(windows) { 60 } else { 400 };
@@ -879,14 +1489,17 @@ mod tests {
                 }
                 let at = format!("{seed}/{turn} {}", path.display());
                 match d.below(10) {
-                    0..=6 => {
+                    0..=2 => drop_somewhere(d, &root, &format!("{seed}/{turn}")),
+                    3..=6 => {
                         let up = d.often(50);
                         let Ok(done) = move_item(&root, &path, up) else {
                             assert_eq!(all_of(&root), before, "{at}: refused, and changed");
                             continue;
                         };
                         let now = outline(&ms);
-                        if let Err(e) = check_step(&shown, &now, &mark, up) {
+                        let right = check_step(&shown, &now, &mark, up)
+                            .and_then(|()| check_chapters(&shown, &now, &mark));
+                        if let Err(e) = right {
                             panic!(
                                 "{at} up {up}: {e}\n{:#?}\n{:#?}",
                                 before.keys(),
@@ -902,12 +1515,7 @@ mod tests {
                         assert_eq!(after.len(), before.len(), "{at}");
                         assert_eq!(versions(&root), copies, "{at}: the versions");
                         if d.often(50) {
-                            let back: Vec<_> = done
-                                .renames
-                                .iter()
-                                .map(|(a, b)| (b.clone(), a.clone()))
-                                .collect();
-                            apply_moves(&root, &back, true).unwrap();
+                            take_back(&root, &done);
                             assert_eq!(all_of(&root), before, "{at}: taken back");
                         }
                     }

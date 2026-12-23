@@ -18,7 +18,7 @@
 use crate::front::{self, eol_of, get as front_get, one_line};
 pub use crate::front::{get as front_scalar, set as set_front, set_list as set_front_list};
 use crate::moving::{self, increment_number, split_number, tree_entries};
-pub use crate::moving::{Moved, move_item, order_names};
+pub use crate::moving::{Moved, Spot, move_item, move_to, order_names, spot_for};
 use crate::novel_toml::{self, Setting};
 use crate::submission::{Choice, Contact, Manuscript};
 use crate::sync::{self, Fingerprint, SaveOutcome, Stat};
