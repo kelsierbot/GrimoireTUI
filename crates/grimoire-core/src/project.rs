@@ -1279,7 +1279,7 @@ fn list_tree(dir: &Path, out: &mut std::collections::BTreeSet<PathBuf>) {
 }
 
 /// "Permission denied" rather than "writing /long/path: Permission denied (os error 13)".
-fn short_reason(e: &anyhow::Error) -> String {
+pub fn short_reason(e: &anyhow::Error) -> String {
     let root = e.root_cause().to_string();
     match root.find(" (os error") {
         Some(i) => root[..i].to_string(),
@@ -2340,7 +2340,13 @@ pub(crate) fn note_trash_origin(root: &Path, went: &Path, from: &Path) {
     if let (Ok(rel), Some(went)) = (from.strip_prefix(root), went.file_name()) {
         let line = format!("{}\t{}\n", went.to_string_lossy(), rel.to_string_lossy());
         let origins = trash_dir(root).join(ORIGINS);
-        let mut text = fs::read_to_string(&origins).unwrap_or_default();
+        let mut text = match fs::read_to_string(&origins) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            // Out of reach for a moment: what it says about the rest of the
+            // Trash is worth more than this one line.
+            Err(_) => return,
+        };
         text.push_str(&line);
         let _ = crate::atomic::write_text(&origins, &text);
     }
